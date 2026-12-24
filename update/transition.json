@@ -1,6 +1,6 @@
 {
-  "predecessor": "v0.18.3",
-  "predecessor_schema_sha256": "ee736f816630d21018b599d1b6c6e815d858c5d347a9233bef547543e4d2bb50",
-  "migration": "update/migration.php",
-  "rollback_compatible": false
+  "predecessor": "v0.19.0",
+  "predecessor_schema_sha256": "649da9d191ae38d067914fe3a5ac8c16e12fe852a7211f26ba73b596a0ec3a68",
+  "migration": null,
+  "rollback_compatible": true
 }

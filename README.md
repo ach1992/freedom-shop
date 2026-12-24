@@ -53,7 +53,9 @@ and [read-only readiness](docs/PAYMENT-READINESS-PREFLIGHT.md).
 These do not by themselves prove actual provider or customer acceptance.
 
 Current upgrade support is the release-owned adjacent transition described
-in the Updater guide. Historical pre-Updater migration procedures and
+in the [Updater guide](docs/UPDATER.md#release-owned-transition). See the
+[transition metadata](update/transition.json) for the exact predecessor.
+Historical pre-Updater migration procedures and
 retired implementation evidence are not current upgrade instructions;
 do not replay them. Existing original records remain valid data.
 

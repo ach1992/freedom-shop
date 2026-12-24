@@ -515,7 +515,7 @@ def main():
                 checks.append('canonical_invoice_facts_one_profile_no_raw_code_copy')
                 # Qualify the actual current writer schema before any
                 # new issuance/settlement, after historical DML/DDL proof.
-                owned.apply_current_adjacent_migration(w,env,DB)
+                owned.apply_v0190_migration(w,env,DB)
                 migrated_payment=owned.payment_transition_values(w,env,DB)
                 assert php('snapshot_all',root=ROOT)==snapshot
                 current=dump_database(w,env,DB)

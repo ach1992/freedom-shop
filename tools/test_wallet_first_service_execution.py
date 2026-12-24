@@ -5690,7 +5690,7 @@ DELIMITER ;
                 # before switching the historical source fixture to ROOT.
                 service_columns=owned.surviving_table_columns(work,env,DB,'service_operations',set())
                 prior_service=owned.table_value_projection(work,env,DB,'service_operations',service_columns)
-                owned.apply_current_adjacent_migration(work,env,DB)
+                owned.apply_v0190_migration(work,env,DB)
                 assert owned.table_value_projection(work,env,DB,'service_operations',service_columns)==prior_service
                 assert sql(f"SELECT IFNULL(successful_at_us,'NULL') FROM service_operations WHERE id={paid_op}")=='NULL'
                 execution_root=ROOT
