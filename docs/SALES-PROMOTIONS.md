@@ -1244,14 +1244,9 @@ from filtered historical amounts. No automatic clawback or retroactive payout.
 
 The consolidated fresh schema is canonical for new installations. For
 routine updates use the next published Stable through the [Updater](UPDATER.md)
-and its release-owned adjacent transition. This combined campaign, condition
-and reward source declares v0.18.3 as its predecessor in
-[transition.json](../update/transition.json). The updater verifies the exact
-predecessor schema and stages the additive migration with the private recovery
-point. The existing runtime cannot interpret the new linked-stage and award
-evidence; source-only rollback is incompatible. Recover the verified matching
-database/runtime pair or follow the supported forward recovery path. Do not
-run the migration against a live installation outside the authorized update.
+and its release-owned adjacent transition. The [transition metadata](../update/transition.json) identifies the
+supported predecessor. The v0.19.0 campaign and reward migration belongs
+only to the upgrade from v0.18.3. Do not replay it on later installations.
 
 ### Historical migration reference
 

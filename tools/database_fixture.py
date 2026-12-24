@@ -235,8 +235,8 @@ def owned_database(schema_path=ROOT/'database/current-schema.sql', *, databases=
                 except subprocess.TimeoutExpired:server.kill();server.wait(timeout=5)
 
 
-def apply_current_adjacent_migration(work:Path,env:dict,dbname:str):
-    """Advance a disposable predecessor fixture using the declared release-owned transition."""
+def apply_v0190_migration(work:Path,env:dict,dbname:str):
+    """Apply the historical v0.18.3 to v0.19.0 transition only in disposable fixtures."""
     import json
     assert (work/'.achbot-access-db').is_file() and (work/'mysql.sock').is_socket()
     # Compare original service bytes across the additive completion-clock
@@ -245,9 +245,7 @@ def apply_current_adjacent_migration(work:Path,env:dict,dbname:str):
     for table in ('service_operations','pays','payment_attempts','discount_redemptions','setting'):
         columns=surviving_table_columns(work,env,dbname,table,set())
         originals[table]=(columns,table_value_projection(work,env,dbname,table,columns))
-    transition=json.loads((ROOT/'update/transition.json').read_text())
-    migration=transition['migration']
-    assert migration == 'update/migration.php', transition
+    migration='tools/fixtures/migration_v0_19_0.php'
     code = r"""
 mysqli_report(MYSQLI_REPORT_ERROR|MYSQLI_REPORT_STRICT);
 $db=new mysqli('localhost','root','',$argv[2],0,$argv[1]);
@@ -319,7 +317,7 @@ def apply_and_verify_renewal_consent_migration(work,env,database):
     assert set(observed.values())=={'0','1'},observed
     clock="SELECT TIMESTAMPDIFF(MICROSECOND,'1970-01-01 00:00:00',UTC_TIMESTAMP(6))"
     before=int(sql(clock))
-    apply_current_adjacent_migration(work,env,database)
+    apply_v0190_migration(work,env,database)
     after=int(sql(clock))
     migrated=[row.split('\t') for row in sql(
         "SELECT id,IFNULL(auto_renew_since_us,'NULL'),auto_renew_start_known FROM orders_list ORDER BY id").splitlines()]

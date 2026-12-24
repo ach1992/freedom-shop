@@ -19,7 +19,7 @@ require_once $root.'/src/Subscription/PhysicalService.php';
 $s=json_decode($argv[4],true,512,JSON_THROW_ON_ERROR);
 try {
     if ($s['op']==='migration') {
-        $m=require $root.'/update/migration.php';
+        $m=require $root.'/tools/fixtures/migration_v0_19_0.php';
         $out=$m['inspect']($db);
         if (!empty($s['apply'])) {$m['apply']($db);$out=[$out,$m['inspect']($db)];}
     } elseif ($s['op']==='service_advance') {

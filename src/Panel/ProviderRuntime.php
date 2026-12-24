@@ -282,7 +282,7 @@ function achbotPasarGuardActionPreflightAdapter(mysqli $db,int $serverId,string 
     achbotPgActionPreflight($db,$serverId,$remark,$action,$expectedTarget);return true;
 }
 
-function achbotProviderAction($serverId,$remark,string $action,?array $expectedTarget=null): object {
+function achbotProviderAction($serverId,$remark,string $action,?array $expectedTarget=null,?callable $authorizeLocked=null): object {
     global $connection;
     $provider=achbotProviderType($connection,(int)$serverId);
     $adapter=achbotProviderDefinition($provider);
@@ -290,7 +290,7 @@ function achbotProviderAction($serverId,$remark,string $action,?array $expectedT
     if ($expectedTarget!==null && ($action!=='delete' ||
         !achbotProviderDeletionTargetMatches($connection,(int)$serverId,(string)$remark,$expectedTarget)))
         return achbotProviderFailure('delete_target_changed');
-    $result=($adapter['action'])($serverId,$remark,$action,$expectedTarget);
+    $result=($adapter['action'])($serverId,$remark,$action,$expectedTarget,$authorizeLocked);
     achbotDiagnosticEvent('achbot.native.account_action',[
         'server_id'=>(int)$serverId,'action'=>$action,
         'provider'=>$provider,
@@ -328,7 +328,7 @@ function achbotPgVerifiedRevokeReplay(mysqli $db,int $serverId,string $remark): 
         throw new RuntimeException('pg_revoke_original_view_unverified');
     return (object)array_merge((array)$remote,['success'=>true,'verified'=>true,'reconciled'=>true]);
 }
-function achbotPasarGuardActionAdapter($serverId,$remark,string $action,?array $expectedTarget=null): object {
+function achbotPasarGuardActionAdapter($serverId,$remark,string $action,?array $expectedTarget=null,?callable $authorizeLocked=null): object {
     global $connection;
     try {
         if ($action==='revoke') {
@@ -338,7 +338,7 @@ function achbotPasarGuardActionAdapter($serverId,$remark,string $action,?array $
         $admission=achbotPgActionPreflight($connection,(int)$serverId,(string)$remark,$action,$expectedTarget);
         $ctx=$admission['context'];$key=$admission['key'];
         $panel=$ctx['panel'];$identity=$ctx['identity'];
-        $intent=achbotPgBeginMutation($connection,$ctx,$key,$action,['phase'=>'claimed']);
+        $intent=achbotPgBeginMutation($connection,$ctx,$key,$action,['phase'=>'claimed'],authorizeLocked:$authorizeLocked);
         $read=achbotPgRead($panel,$identity);
         if (($read['success']??false)!==true) throw new RuntimeException('pg_action_read_unverified');
         $before=$read['user'];
@@ -571,7 +571,9 @@ function achbotPgResumeDelete(mysqli $db,int $orderId,int $serverId,string $rema
 
 function achbotProviderDelete($serverId,$remark,?array $expectedTarget=null): object { return achbotProviderAction($serverId,$remark,'delete',$expectedTarget); }
 function achbotProviderRevoke($serverId,$remark): object { return achbotProviderAction($serverId,$remark,'revoke'); }
-function achbotProviderToggle($serverId,$remark): object { return achbotProviderAction($serverId,$remark,'toggle'); }
+function achbotProviderToggle($serverId,$remark,callable $authorizeLocked): object {
+    return achbotProviderAction($serverId,$remark,'toggle',null,$authorizeLocked);
+}
 
 function achbotPgLoad(): void {
     require_once __DIR__.'/PasarGuard.php';
@@ -846,7 +848,7 @@ function achbotPgMutationAdmission(array $account,string $key): array {
 
 /** One durable account fence spans reset+modify and survives lost responses. */
 function achbotPgBeginMutation(mysqli $db,array $ctx,string $key,string $action,array $changes,
-    bool $useExistingTransaction=false,?bool $deleteRestoreCapacity=null,?array $deleteSubjects=null): array {
+    bool $useExistingTransaction=false,?bool $deleteRestoreCapacity=null,?array $deleteSubjects=null,?callable $authorizeLocked=null): array {
     if (!achbotPgValidMutationKey($key)) throw new RuntimeException('pg_mutation_source_invalid');
     if ($deleteRestoreCapacity!==null &&
         ($action!=='delete' || $changes!==['phase'=>'claimed'] || !$useExistingTransaction))
@@ -867,6 +869,7 @@ function achbotPgBeginMutation(mysqli $db,array $ctx,string $key,string $action,
         $s->bind_param('i',$id);$s->execute();$a=$s->get_result()->fetch_assoc();$s->close();
         if (!$a) throw new RuntimeException('pg_account_mutation_requires_review');
         $consumed=achbotPgMutationAdmission($a,$key);
+        if ($authorizeLocked!==null) $authorizeLocked($db,$id);
         $consumed[]=$key;
         $intent=['version'=>1,'key'=>$key,'consumed_keys'=>$consumed,'action'=>$action,'changes'=>$changes,'identity'=>$ctx['identity'],
             'requested_at'=>gmdate('c')];

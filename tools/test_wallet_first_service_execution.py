@@ -905,7 +905,10 @@ try {
     elseif (in_array($x['op'],['delete','local_delete'],true)) {
         $o=achbotProviderRow($db,'SELECT * FROM orders_list WHERE id=?','i',[$x['order']]);
         if (!$o) $r='missing';
-        elseif ($x['op']==='delete') $r=achbotSubscriptionDeleteConfirmed($db,$o,true);
+        elseif ($x['op']==='delete') {
+            $from_id=(int)$o['userid'];
+            $r=achbotSubscriptionDeleteConfirmed($db,$o,true,$from_id);
+        }
         else $r=achbotAutoRenewPrepareDeletion($db,(int)$o['id']) &&
             achbotAutoRenewFinalizeDeletion($db,(int)$o['id'],(int)$o['server_id'],false,'local',9001);
     }
@@ -5687,7 +5690,7 @@ DELIMITER ;
                 # before switching the historical source fixture to ROOT.
                 service_columns=owned.surviving_table_columns(work,env,DB,'service_operations',set())
                 prior_service=owned.table_value_projection(work,env,DB,'service_operations',service_columns)
-                owned.apply_current_adjacent_migration(work,env,DB)
+                owned.apply_v0190_migration(work,env,DB)
                 assert owned.table_value_projection(work,env,DB,'service_operations',service_columns)==prior_service
                 assert sql(f"SELECT IFNULL(successful_at_us,'NULL') FROM service_operations WHERE id={paid_op}")=='NULL'
                 execution_root=ROOT

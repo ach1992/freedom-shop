@@ -106,6 +106,12 @@ case 'toggle':
     } else $update->callback_query=(object)['id'=>$callbackId,'data'=>$data,
         'from'=>(object)['id'=>$from_id],'message'=>(object)['message_id'=>$message_id,
         'chat'=>(object)['id'=>$from_id,'type'=>'private']]];
+    if (isset($update->callback_query)) {
+        $botToken='123:fixture';
+        $update->callback_query->message->from=(object)['id'=>123,'is_bot'=>true];
+        $update->callback_query->message->reply_markup=(object)['inline_keyboard'=>[[(object)['callback_data'=>$data]]]];
+    }
+    if (!empty($spec['wrong_source'])) $update->callback_query->message->chat->id=777;
     function alert(...$args){$GLOBALS['events'][]=['alert',...$args];}
     function answerCallbackQuery(...$args){$GLOBALS['events'][]=['ack',...$args];}
     function bot($method,$args){
@@ -118,7 +124,8 @@ case 'toggle':
             echo json_encode(['result'=>null,'events'=>$GLOBALS['events']],JSON_THROW_ON_ERROR);
         });
     }
-    require $root.'/src/Subscription/CustomerRoutes.php';
+    if (str_starts_with($data,'quickUserOrderDetails_')) require $root.'/src/Subscription/OrderManagement.php';
+    else require $root.'/src/Subscription/CustomerRoutes.php';
     if ($spec['op']==='detail') exit;
     break;
 case 'original':
@@ -148,20 +155,20 @@ def check_toggle_routes(sql,call,server,check):
     """Preserve route admission, exact Native wire, journal and detail output."""
     prefix='subscription.customer_routes.cancel_search_keyboard.'
     wait=['alert',catalog_message('legacy_messages.please_wait_message')]
-    normal_denied=[wait,['alert',catalog_message(prefix+'alert.627f7fad2f'),True]]
+    normal_denied=[['ack','fixture',catalog_message('admin.roles.denied'),True]]
     agent_denied=[wait,['send',catalog_message(prefix+'message.f0a1fc755c'),None,'HTML']]
     unavailable=[wait,['alert',catalog_message(prefix+'alert.724ff90245'),True]]
     failed=[wait,['send',catalog_message(prefix+'message.b63b579845'),None,'HTML']]
     sql("DELETE FROM orders_list WHERE id=93; UPDATE orders_list SET date='1700000000'; UPDATE users SET isAdmin=0 WHERE userid=9002")
     server.mode='ok';server.user=copy.deepcopy(USER);server.links_requested=False
     transcript=[]
-    def invoke(label,callback,actor=1001,id=500,strict=True):
+    def invoke(label,callback,actor=1001,id=500,strict=True,wrong_source=False):
         # A toggle may only change the existing Native journal/remote status.
         orders=sql('SELECT * FROM orders_list ORDER BY id')
         users=sql('SELECT * FROM users ORDER BY id')
         money=sql('SELECT * FROM pays ORDER BY id')
         trace_start=len(server.trace);writes=server.write_count
-        r=call(callback=callback,actor=actor,id=id,strict=strict)
+        r=call(callback=callback,actor=actor,id=id,strict=strict,wrong_source=wrong_source)
         trace=server.trace[trace_start:];delta=server.write_count-writes
         state,key,snapshot=sql('SELECT provider_state,provider_mutation_key,provider_mutation_snapshot FROM service_effects WHERE id=1').strip().split('\t',2)
         if snapshot!='NULL':
@@ -181,7 +188,7 @@ def check_toggle_routes(sql,call,server,check):
         return r['events'],trace,delta
     def reject(label,callback,expected,**kw):
         events,trace,delta=invoke(label,callback,**kw)
-        check(label,events==expected and delta==0)
+        check(label,events==expected and delta==0 and (expected not in (normal_denied,agent_denied,[]) or not trace))
     for strict in (True,False):
         mode='strict' if strict else 'off'
         reject(mode+':missing_customer','changeUserConfigState999',normal_denied,strict=strict)
@@ -195,10 +202,10 @@ def check_toggle_routes(sql,call,server,check):
         for native_status in ('expired','limited','on_hold'):
             server.user['status']=native_status
             for callback in ('changeUserConfigState91','agentChangeUserConfigState91'):
-                reject(mode+':'+native_status+':'+callback,callback,unavailable,strict=strict)
+                reject(mode+':'+native_status+':'+callback,callback,unavailable,actor=9001 if callback.startswith("change") else 1001,strict=strict)
         server.user['status']='active';server.mode='foreign_created'
         for callback in ('changeUserConfigState91','agentChangeUserConfigState91'):
-            reject(mode+':foreign_native:'+callback,callback,unavailable,strict=strict)
+            reject(mode+':foreign_native:'+callback,callback,unavailable,actor=9001 if callback.startswith("change") else 1001,strict=strict)
         server.mode='ok'
         sql('UPDATE users SET is_agent=0 WHERE userid=1001; UPDATE orders_list SET agent_bought=0 WHERE id=91')
     def success(label,callback,id,status,actor=1001,admin_view=False,strict=True):
@@ -215,28 +222,49 @@ def check_toggle_routes(sql,call,server,check):
             check(label+':detail',buttons[-1]['callback_data'] in ('changeOrdersPage1','changeAgentOrder1'))
         check(label+':native_write',[(method,payload) for method,path,payload in trace if method=='PUT']==[('PUT',{'status':status})])
         check(label+':journal',sql('SELECT provider_mutation_key FROM service_effects WHERE id=1').strip()==f'telegram:{id}:toggle')
-    success('customer_historical_prefix','legacy_changeUserConfigState091_suffix',501,'disabled')
-    reject('same_update_no_second_write','changeUserConfigState91',failed,id=501)
+    reject('wrong_source','changeUserConfigState91',[],actor=9001,wrong_source=True)
+    reject('ordinary_owner','changeUserConfigState91',normal_denied)
+    for malformed in ('legacy_changeUserConfigState091_suffix','changeUserConfigState091',
+                      'changeUserConfigState91_extra','changeUserConfigState9223372036854775808',
+                      'agentChangeUserConfigState91_changeUserConfigState91','sConfigUpdate2'):
+        reject('invalid:'+malformed,malformed,[],actor=9001)
+    sql("UPDATE users SET isAdmin=1 WHERE userid=9002; INSERT INTO setting(type,value) VALUES ('ADMIN_ROLE_9002','invalid')")
+    reject('invalid_role','changeUserConfigState91',normal_denied,actor=9002)
+    sql("UPDATE setting SET value='support' WHERE type='ADMIN_ROLE_9002'")
+    sql("INSERT INTO setting(type,value) VALUES ('ADMIN_ROLE_9002','manager')")
+    reject('ambiguous_role','changeUserConfigState91',normal_denied,actor=9002)
+    sql("DELETE FROM setting WHERE type='ADMIN_ROLE_9002' AND value='manager'")
+    # A second DB session revokes access during the actual loopback preflight.
+    original=server.RequestHandlerClass
+    class RevokeDuringRead(original):
+        def do_GET(self):
+            sql('UPDATE users SET isAdmin=0 WHERE userid=9002')
+            super().do_GET()
+    before=sql('SELECT * FROM service_effects ORDER BY id')
+    writes=server.write_count
+    server.RequestHandlerClass=RevokeDuringRead
+    try:
+        response=call(callback='changeUserConfigState91',actor=9002,id=501)
+        check('role_revoked_before_claim',response['events']==failed and
+              sql('SELECT isAdmin FROM users WHERE userid=9002').strip()=='0' and
+              server.write_count==writes and sql('SELECT * FROM service_effects ORDER BY id')==before)
+    finally:
+        server.RequestHandlerClass=original
+        sql('UPDATE users SET isAdmin=1 WHERE userid=9002')
+    success('support','changeUserConfigState91',501,'disabled',actor=9002,admin_view=True)
+    reject('same_update_no_second_write','changeUserConfigState91',failed,id=501,actor=9002)
     sql('UPDATE users SET is_agent=1 WHERE userid=1001; UPDATE orders_list SET agent_bought=1 WHERE id=91')
     success('agent_reenable','agentChangeUserConfigState91',502,'active',strict=False)
     success('owner_admin_detail','changeUserConfigState91',503,'disabled',actor=9001,admin_view=True)
     # The historical agent callback also works for staff, but still opens
     # customer details; preserve that distinct renderer choice.
     success('owner_agent_callback','agentChangeUserConfigState91',504,'active',actor=9001)
-    # These historical regexes are deliberately unanchored and were two
-    # sequential checks, not mutually exclusive alternatives. A combined
-    # payload must keep the original ordering and once-only Native fence.
-    events,trace,delta=invoke('compound_historical_callback',
-        'agentChangeUserConfigState91_changeUserConfigState91',id=505)
-    check('compound_historical_callback',events[:2]==[wait,wait] and
-          events[2][0:2]==['edit',81] and events[3:]==failed and
-          delta==1 and server.user['status']=='disabled')
-    check('compound_native_write',[(method,payload) for method,path,payload in trace if method=='PUT']==[('PUT',{'status':'disabled'})])
+    success('agent_disable','agentChangeUserConfigState91',505,'disabled')
     server.mode='modify_lie'
-    events,trace,delta=invoke('unverified_native_write','changeUserConfigState91',id=506)
+    events,trace,delta=invoke('unverified_native_write','changeUserConfigState91',id=506,actor=9001)
     check('unverified_native_write',events==failed and delta==1 and server.user['status']=='disabled')
     server.mode='ok'
-    reject('unverified_write_same_update_fenced','changeUserConfigState91',normal_denied,id=506)
+    reject('unverified_write_same_update_fenced','changeUserConfigState91',[wait,['alert',catalog_message(prefix+'alert.627f7fad2f'),True]],id=506,actor=9001)
     reject('unverified_write_new_agent_update_fenced','agentChangeUserConfigState91',agent_denied,id=507)
     return hashlib.sha256(json.dumps(transcript,sort_keys=True,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
 
@@ -319,7 +347,7 @@ def main():
         orig=sql("SELECT link,token,uuid FROM orders_list WHERE id=91")
         # Other same-name rows have no Native identity. Remove the synthetic
         # search-only foreign duplicate before testing physical-account proof.
-        sql("DELETE FROM orders_list WHERE id=93; UPDATE users SET isAdmin=0 WHERE userid=9002")
+        sql("DELETE FROM orders_list WHERE id=93; UPDATE orders_list SET date='1700000000'; UPDATE users SET isAdmin=0 WHERE userid=9002")
         before=sql("SELECT * FROM orders_list ORDER BY id; SELECT * FROM wallet_entries ORDER BY id; SELECT * FROM pays ORDER BY id")
         for strict in (True,False):
             tag='strict' if strict else 'off'
@@ -333,6 +361,24 @@ def main():
                 r=call('detail',callback=callback,actor=actor,strict=strict)
                 check(tag+':completion_link_denied:'+str(actor),r['events']==[
                     ['alert',catalog_message('legacy_messages.no_order_found'),True]])
+        sql("UPDATE users SET isAdmin=1 WHERE userid=9002; INSERT INTO setting(type,value) VALUES ('ADMIN_ROLE_9002','support')")
+        for prefix,suffix,render in [('quickUserOrderDetails_','','send'),('userOrderDetails','_0','edit')]:
+            callback=prefix+'91'+suffix
+            result=call('detail',actor=9002,callback=callback)
+            check(prefix+'support',any(e[0]==render and 'fixture_user' in str(e) for e in result['events']))
+            trace=len(server.trace)
+            def deny_detail(label,value,**options):
+                events=call('detail',actor=9002,callback=value,**options)['events']
+                check(prefix+label,len(server.trace)==trace and all(e[0] in ('alert','ack') for e in events))
+            deny_detail('source',callback,wrong_source=True)
+            for bad in ('0','091','9223372036854775808','91extra'):
+                deny_detail(bad,prefix+bad+suffix)
+            sql("INSERT INTO setting(type,value) VALUES ('ADMIN_ROLE_9002','manager')")
+            deny_detail('ambiguous',callback)
+            sql("DELETE FROM setting WHERE type='ADMIN_ROLE_9002' AND value='manager'; UPDATE users SET isAdmin=0 WHERE userid=9002")
+            deny_detail('revoked',callback)
+            sql("UPDATE users SET isAdmin=1 WHERE userid=9002")
+        sql("DELETE FROM setting WHERE type='ADMIN_ROLE_9002'; UPDATE users SET isAdmin=0 WHERE userid=9002")
         check('completion_link_read_only',server.write_count==0 and before==sql(
             "SELECT * FROM orders_list ORDER BY id; SELECT * FROM wallet_entries ORDER BY id; SELECT * FROM pays ORDER BY id"))
         check('original_credential_current',call('original')['result'] is True)

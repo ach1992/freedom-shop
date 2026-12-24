@@ -325,7 +325,7 @@ GROUPS = (
      "wallet_first_service_execution current_subscription_actions current_native_provenance current_storage_integrity current_database_isolation pasarguard_http native_import_name_reuse native_import_alias_duplicate nonpaid_trial_bulk direct_gift_native scheduled_gift_native delete_reconfirmation subscription_status_copy"),
     ("src/Subscription/AccountDeletion.php",
      "delete_reconfirmation wallet_first_service_execution current_subscription_actions"),
-    ("src/Subscription/AccountDetails.php src/Subscription/CustomerRoutes.php src/Subscription/ConfigRefresh.php src/Subscription/LinkActions.php src/Subscription/Presentation.php src/Subscription/Search.php src/Subscription/ServerDisplaySettings.php src/Subscription/SubLinkSettings.php",
+    ("src/Subscription/AccountDetails.php src/Subscription/CustomerRoutes.php src/Subscription/LinkActions.php src/Subscription/Presentation.php src/Subscription/Search.php src/Subscription/ServerDisplaySettings.php src/Subscription/SubLinkSettings.php",
      "current_subscription_actions current_customer_routes subscription_status_copy simple_server_display management_menu_context"),
     ("src/Subscription/AccountTransfers.php src/Subscription/OrderManagement.php src/Subscription/ManualAccounts.php src/Subscription/ExternalAccounts.php src/Subscription/ImportPreview.php src/Subscription/ImportRetention.php",
      "current_subscription_actions current_customer_routes wallet_first_service_execution native_import_name_reuse native_import_alias_duplicate nonpaid_trial_bulk storage_maintenance"),

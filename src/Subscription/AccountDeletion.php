@@ -8,17 +8,22 @@ require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
 
 require_once __DIR__ . '/../Finance/ReceiptHelpers.php';
 require_once __DIR__.'/AccountDetails.php';
+require_once __DIR__.'/../Admin/Access.php';
 require_once __DIR__.'/../Panel/ServiceLifecycle.php';
 require_once __DIR__.'/PhysicalService.php';
 require_once __DIR__.'/../Presentation/Text.php';
 
-if (preg_match('/^(?:delUserConfig|yesDeleteUserConfig)/',(string)$data) &&
-    !\AchBot\Subscription\AccountDetails\canReadAdminOrderDetails()) {
-    alert(\achbotMessage('subscription.account_deletion.alert.a370755120'),true);
-    return;
+$deleteAction=null;
+if (preg_match('/^(deleteMyConfig|yesDeleteConfig|delUserConfig|yesDeleteUserConfig)([1-9][0-9]*)$/D',(string)$data,$deleteMatch)) {
+    [, $deleteAction, $deleteId]=$deleteMatch;
+    $staffDelete=in_array($deleteAction,['delUserConfig','yesDeleteUserConfig'],true);
+    if (!\AchBot\Subscription\AccountDetails\validOrderCallback($data,$deleteId) ||
+        !\AchBot\Subscription\AccountDetails\currentOrderDetailActor() ||
+        ($staffDelete && !\AchBot\Subscription\AccountDetails\canReadAdminOrderDetails())) {
+        alert(\achbotMessage('subscription.account_deletion.alert.a370755120'),true);
+        return;
+    }
 }
-
-
 
 /**
  * Only an explicitly resumable PasarGuard interruption may invite a second
@@ -39,7 +44,7 @@ function achbotSubscriptionDeleteRetryable(string $reason): bool {
  * local finalizer. A second confirmation resumes a PINNED originally claimed
  * DELETE, never a new purchase, payment, credential or free-standing DELETE.
  */
-function achbotSubscriptionDeleteConfirmed(mysqli $db,array $original,bool $ownerView,int $actor=0): string {
+function achbotSubscriptionDeleteConfirmed(mysqli $db,array $original,bool $ownerView,int $actor): string {
     $orderId=(int)$original['id'];$serverId=(int)$original['server_id'];
     $remark=(string)$original['remark'];$lease=null;$stage='preflight';$provider=null;
     try {
@@ -49,6 +54,9 @@ function achbotSubscriptionDeleteConfirmed(mysqli $db,array $original,bool $owne
         $lease=achbotPhysicalLockName($db,$original);
         achbotPhysicalAcquireLock($db,$lease);
         $fresh=\AchBot\Subscription\AccountDetails\readOrderRow($db,$orderId);
+        $current=\AchBot\Subscription\AccountDetails\currentOrderDetailActor();
+        if (!$current || (int)$current['userid']!==$actor ||
+            ($ownerView ? $actor!==(int)$original['userid'] : !achbotAdminCan('orders',$actor))) return 'blocked';
         if (!$fresh || (int)$fresh['userid']!==(int)$original['userid'] ||
             (int)$fresh['server_id']!==$serverId || $fresh['remark']!==$remark ||
             achbotPhysicalLockName($db,$fresh)!==$lease)
@@ -63,7 +71,16 @@ function achbotSubscriptionDeleteConfirmed(mysqli $db,array $original,bool $owne
             }
             if (!achbotProviderDeletionTargetMatches($db,$serverId,$remark,$target))
                 return 'blocked';
-            $claim=static function(mysqli $db,array $lockedOrder) use ($target): void {
+            $claim=static function(mysqli $db,array $lockedOrder) use ($target,$actor,$ownerView,$fresh,$lease): void {
+                if ((int)$lockedOrder['userid']!==(int)$fresh['userid'] ||
+                    (int)$lockedOrder['server_id']!==(int)$fresh['server_id'] ||
+                    $lockedOrder['remark']!==$fresh['remark'] ||
+                    achbotPhysicalLockName($db,$lockedOrder,true)!==$lease ||
+                    (!$ownerView && !achbotAdminCanLocked($db,$actor,(int)$GLOBALS['admin'],'orders')))
+                    throw new RuntimeException('delete_authority_changed');
+                $current=\AchBot\Subscription\AccountDetails\currentOrderDetailActor(true);
+                if (!$current || (int)$current['userid']!==$actor)
+                    throw new RuntimeException('delete_actor_changed');
                 achbotPgClaimOriginalDelete($db,$lockedOrder,$target,true);
             };
             if (!achbotAutoRenewPrepareDeletion($db,$orderId,null,$claim))
@@ -110,8 +127,8 @@ function achbotSubscriptionDeleteConfirmed(mysqli $db,array $original,bool $owne
     }
 }
 
-if(preg_match('/^deleteMyConfig(\d+)/', $data, $match)){
-    $oid = $match[1];
+if($deleteAction==='deleteMyConfig'){
+    $oid = $deleteId;
     $order = \AchBot\Subscription\AccountDetails\readOrderRow($connection,$oid);
     // The preview callback is user-controlled: do not expose another account.
     if (!$order || (int)$order['userid']!==(int)$from_id) {
@@ -124,7 +141,7 @@ if(preg_match('/^deleteMyConfig(\d+)/', $data, $match)){
         \achbotMessage('subscription.account_deletion.message.acb79596be', ['remark' => $remark]) . "\n\n" . \achbotMessage('subscription.account_deletion.shared_effect_notice'),
         json_encode([
             'inline_keyboard' => [
-                [['text'=>\achbotMessage('labels.confirm_yes'),'callback_data'=>"yesDeleteConfig" . $match[1]],['text'=>\achbotMessage('subscription.account_deletion.button.5f5c4c72bd'),'callback_data'=>"noDontDelete"]]
+                [['text'=>\achbotMessage('labels.confirm_yes'),'callback_data'=>"yesDeleteConfig" . $deleteId],['text'=>\achbotMessage('subscription.account_deletion.button.5f5c4c72bd'),'callback_data'=>"noDontDelete"]]
             ]
         ]),
         "HTML"
@@ -138,8 +155,8 @@ elseif($data=="noDontDelete"){
             ]
     ]));
 }
-elseif(preg_match('/^yesDeleteConfig(\d+)/',$data,$match)){
-    $oid = $match[1];
+elseif($deleteAction==='yesDeleteConfig'){
+    $oid = $deleteId;
     $order = \AchBot\Subscription\AccountDetails\readOrderRow($connection,$oid);
     if (!$order || (int)$order['userid']!==(int)$from_id) {
         alert(\achbotMessage('subscription.account_deletion.alert.a370755120'), true);
@@ -157,7 +174,7 @@ elseif(preg_match('/^yesDeleteConfig(\d+)/',$data,$match)){
         alert(\achbotMessage('subscription.account_deletion.no_dont_delete.alert.739703d8ae'), true);
         exit;
     }
-    $deleteOutcome=achbotSubscriptionDeleteConfirmed($connection,$order,true);
+    $deleteOutcome=achbotSubscriptionDeleteConfirmed($connection,$order,true,(int)$from_id);
     if ($deleteOutcome!=='complete') {
         $key=match($deleteOutcome) {
             'retry'=>'subscription.account_deletion.no_dont_delete.alert.9347ccc8b0',
@@ -176,20 +193,20 @@ elseif(preg_match('/^yesDeleteConfig(\d+)/',$data,$match)){
         ]));
     exit();
 }
-elseif(preg_match('/^delUserConfig(\d+)/',$data,$match) && ($from_id == $admin || $userInfo['isAdmin'] == true)){
-    $oid = $match[1];
+elseif($deleteAction==='delUserConfig'){
+    $oid = $deleteId;
     $order = \AchBot\Subscription\AccountDetails\readOrderRow($connection,$oid);
     if (!$order) {alert(\achbotMessage('subscription.account_deletion.no_dont_delete.alert.bd8e953385'),true);exit;}
     $remark = $order['remark'];
 
     editText($message_id, \achbotMessageHtml('subscription.account_deletion.no_dont_delete.message.2ddfbc22e4', ['remark' => $remark]) . "\n\n" . \achbotMessage('subscription.account_deletion.shared_effect_notice'),json_encode([
         'inline_keyboard' => [
-            [['text'=>\achbotMessage('labels.confirm_yes'),'callback_data'=>"yesDeleteUserConfig" . $match[1]],['text'=>\achbotMessage('subscription.account_deletion.button.5f5c4c72bd'),'callback_data'=>"noDontDelete"]]
+            [['text'=>\achbotMessage('labels.confirm_yes'),'callback_data'=>"yesDeleteUserConfig" . $deleteId],['text'=>\achbotMessage('subscription.account_deletion.button.5f5c4c72bd'),'callback_data'=>"noDontDelete"]]
             ]
     ]));
 }
-elseif(preg_match('/^yesDeleteUserConfig(\d+)/',$data,$match) && ($from_id == $admin || $userInfo['isAdmin'] == true)){
-    $oid = $match[1];
+elseif($deleteAction==='yesDeleteUserConfig'){
+    $oid = $deleteId;
     $order = \AchBot\Subscription\AccountDetails\readOrderRow($connection,$oid);
     if (!$order) { alert(\achbotMessage('subscription.account_deletion.no_dont_delete.alert.bd8e953385'), true); exit; }
     $userId = $order['userid'];

@@ -151,7 +151,7 @@ if ($searchStep!==null && !isset($update->callback_query) && $text!==achbotMessa
     return;
 }
 if (preg_match('/^userOrderDetails([1-9][0-9]*)_([0-9]+)$/D',(string)$data,$adminOrderDetailMatch)) {
-    if (!\AchBot\Telegram\Conversation\source($update,$searchActor,true) ||
+    if (!\AchBot\Subscription\AccountDetails\validOrderCallback($data,$adminOrderDetailMatch[1]) ||
         !\AchBot\Subscription\AccountDetails\canReadAdminOrderDetails()) return;
     $keys=getUserOrderDetailKeys((int)$adminOrderDetailMatch[1],(int)$adminOrderDetailMatch[2]);
     if (is_array($keys)) \AchBot\Subscription\AccountDetails\showMessage($keys,(int)$message_id);
@@ -209,20 +209,15 @@ if (preg_match('/^(updateConfigConnectionLink|changAccountConnectionLink)([1-9][
     return;
 }
 
-// Both historical callback families are unanchored and were evaluated in
-// this order. Share the operation without changing either route's admission,
-// failure presentation or choice of post-effect detail renderer.
-foreach (['/changeUserConfigState(\d+)/','/agentChangeUserConfigState(\d+)/'] as $stateAgentRoute=>$statePattern) {
-    if (!preg_match($statePattern,$data,$match)) continue;
+// Staff and agents share one operation but retain distinct detail views.
+if (preg_match('/^(changeUserConfigState|agentChangeUserConfigState)([1-9][0-9]*)$/D',(string)$data,$match)) {
+    $stateAgentRoute=$match[1]==='agentChangeUserConfigState';
+    $oid=$match[2];
+    if (!\AchBot\Subscription\AccountDetails\validOrderCallback($data,$oid)) return;
     alert(\achbotMessage('legacy_messages.please_wait_message'));
-    $stateActorAdmin=((int)$from_id===(int)$admin || !empty($userInfo['isAdmin']));
-    $oid = $match[1];
-
-    $order = \AchBot\Subscription\AccountDetails\readOrderRow($connection,$oid);
-
-    if (!$order || !achbotSupportsOrder($connection,(int)$oid,null,$stateActorAdmin?null:(int)$from_id) ||
-        ($stateAgentRoute && !$stateActorAdmin &&
-         ((int)($userInfo['is_agent']??0)!==1 || (int)($order['agent_bought']??0)!==1))) {
+    $order=\AchBot\Subscription\AccountDetails\readOrderRow($connection,$oid);
+    if (!$order || !\AchBot\Subscription\AccountDetails\mayToggle($order,$stateAgentRoute) ||
+        !achbotSupportsOrder($connection,(int)$oid,null,null)) {
         if ($stateAgentRoute)
             sendMessage(\achbotMessage('subscription.customer_routes.cancel_search_keyboard.message.f0a1fc755c'), null, 'HTML');
         else
@@ -247,19 +242,45 @@ foreach (['/changeUserConfigState(\d+)/','/agentChangeUserConfigState(\d+)/'] as
         return;
     }
     require_once __DIR__.'/../Panel/ServiceLifecycle.php';
-    $observed=achbotServiceObserve((int)$server_id,(string)$remark);
-    if (!$observed['verified'] || !in_array($observed['status'],['active','disabled'],true)) {
+    require_once __DIR__.'/PhysicalService.php';
+    $held=false;
+    try {
+        $lease=achbotPhysicalLockName($connection,$order);
+        achbotPhysicalAcquireLock($connection,$lease);
+        $held=true;
+        $authorize=static function(mysqli $db,?int $reference=null) use ($oid,$order,$lease,$stateAgentRoute): void {
+            $locked=$reference!==null;
+            $fresh=$db->execute_query('SELECT * FROM orders_list WHERE id=?'.($locked?' FOR UPDATE':''),[$oid])->fetch_assoc();
+            if (!$fresh || (int)$fresh['userid']!==(int)$order['userid'] ||
+                (int)$fresh['server_id']!==(int)$order['server_id'] || $fresh['remark']!==$order['remark'] ||
+                ($locked && achbotPhysicalJournalKey($reference)!==$lease) ||
+                achbotPhysicalLockName($db,$fresh,$locked)!==$lease ||
+                !\AchBot\Subscription\AccountDetails\mayToggle($fresh,$stateAgentRoute,$locked) ||
+                !achbotSupportsOrder($db,(int)$oid,null,null,$locked))
+                throw new RuntimeException('toggle_authority_changed');
+        };
+        $authorize($connection);
+        $observed=achbotServiceObserve((int)$server_id,(string)$remark);
+        if (!$observed['verified'] || !in_array($observed['status'],['active','disabled'],true)) {
+            alert(\achbotMessage('subscription.customer_routes.cancel_search_keyboard.alert.724ff90245'),true);
+            return;
+        }
+        $update_response=achbotProviderToggle($server_id,$remark,$authorize);
+    } catch (Throwable $error) {
+        error_log('achbot_toggle_deferred order_id='.$oid.' error='.get_class($error));
         alert(\achbotMessage('subscription.customer_routes.cancel_search_keyboard.alert.724ff90245'),true);
         return;
+    } finally {
+        if ($held) achbotPhysicalReleaseLock($connection,$lease);
     }
-    $update_response = achbotProviderToggle($server_id, $remark);
 
     if ($update_response->success) {
         alert(\achbotMessage('legacy_messages.please_wait_message'));
         $keys = $stateAgentRoute?getOrderDetailKeys($order['userid'],$oid):
-            ($stateActorAdmin?getUserOrderDetailKeys($oid):getOrderDetailKeys((int)$from_id,$oid));
+            getUserOrderDetailKeys($oid);
         \AchBot\Subscription\AccountDetails\showMessage($keys,(int)$message_id);
     } else {
         sendMessage(\achbotMessage('subscription.customer_routes.cancel_search_keyboard.message.b63b579845'), null, 'HTML');
     }
+    return;
 }

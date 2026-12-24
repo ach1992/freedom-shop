@@ -116,12 +116,12 @@ function getOrderStatusText(array $traffic,string $serverType): string {
 }
 
 /** Resolve the current actor from persisted roles before disclosing account secrets. */
-function currentOrderDetailActor(): ?array {
+function currentOrderDetailActor(bool $lock=false): ?array {
     global $connection, $from_id;
     $actor=(int)($from_id??0);
     if (!($connection instanceof \mysqli) || $actor<=0) return null;
     try {
-        $stmt=$connection->prepare('SELECT id,userid,isAdmin,step FROM users WHERE userid=? LIMIT 2');
+        $stmt=$connection->prepare('SELECT id,userid,isAdmin,is_agent,step FROM users WHERE userid=? LIMIT 2'.($lock?' FOR UPDATE':''));
         $stmt->bind_param('i',$actor);$stmt->execute();
         $rows=$stmt->get_result()->fetch_all(MYSQLI_ASSOC);$stmt->close();
         if (count($rows)!==1 || (string)$rows[0]['step']==='banned') return null;
@@ -129,9 +129,27 @@ function currentOrderDetailActor(): ?array {
     } catch (\Throwable $error) {return null;}
 }
 function canReadAdminOrderDetails(): bool {
-    global $admin;
-    $actor=currentOrderDetailActor();
-    return $actor!==null && ((int)$actor['userid']===(int)($admin??0) || (int)$actor['isAdmin']===1);
+    require_once __DIR__.'/../Admin/Access.php';
+    return currentOrderDetailActor()!==null && \achbotAdminCan('orders');
+}
+
+function validOrderCallback(string $data,string $id): bool {
+    global $update,$from_id,$message_id;
+    require_once __DIR__.'/../Telegram/Conversation.php';
+    return (int)$id>0 && (string)(int)$id===$id &&
+        ($update->callback_query->data??null)===$data &&
+        \AchBot\Telegram\Conversation\verifiedCallback($update,(int)$from_id,(int)$message_id,true);
+}
+
+function mayToggle(array $order,bool $agent,bool $lock=false): bool {
+    global $connection,$admin;
+    $actor=currentOrderDetailActor($lock);
+    if (!$actor) return false;
+    $staff=$lock ? \achbotAdminCanLocked($connection,(int)$actor['userid'],(int)$admin,'orders') :
+        \achbotAdminCan('orders');
+    return ($staff ||
+        ($agent && (int)$actor['is_agent']===1 && (int)$order['agent_bought']===1 &&
+         (int)$actor['userid']===(int)$order['userid']));
 }
 
 /** Missing/malformed origin evidence is not a free-trial inference. */

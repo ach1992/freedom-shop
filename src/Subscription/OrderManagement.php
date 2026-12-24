@@ -352,7 +352,23 @@ if (preg_match('/^confirmDeleteOrder_([1-9][0-9]*)$/D', (string)$data, $match)) 
     achbotOperationalReportDispatch($connection,'local-delete:'.$id);
 
     alert(\achbotMessage('subscription.order_management.show_order_management_panel.alert.1340fd2124'));
-    sendMessage(\achbotMessageHtml('subscription.order_management.show_order_management_panel.message.606600ccca', ['userid' => $userid, 'remark' => $remark]), null, "html");
+    // Retire only the bot's confirmation, never the separate audit report.
+    if (\AchBot\Telegram\Conversation\verifiedCallback($update,(int)$from_id,(int)$message_id,true) &&
+        $update->callback_query->data===$data) {
+        try {
+            $deleted=delMessage($message_id,$from_id);
+        } catch (Throwable $ignored) {
+            $deleted=null;
+        }
+        if (($deleted->ok??false)!==true || ($deleted->result??false)!==true)
+            \AchBot\Telegram\Conversation\retireTransientControls((int)$from_id,(int)$message_id);
+    }
+    $keys=json_encode(['inline_keyboard'=>[[[
+        'text'=>\achbotMessage('legacy_buttons.manage_order_database'),
+        'callback_data'=>'manageorderdatabase'
+    ]]]],JSON_THROW_ON_ERROR);
+    sendMessage(\achbotMessageHtml('subscription.order_management.show_order_management_panel.message.606600ccca', ['userid' => $userid, 'remark' => $remark]), $keys, "html");
+    return;
 
 }
 
@@ -564,8 +580,8 @@ if (preg_match('/^selectFileId_(\d+)_(\d+)$/', (string) ($data ?? ''), $match)) 
     return;
 }
 
-if (preg_match('/^quickUserOrderDetails_(\d+)$/D', $data, $match)) {
-    require_once __DIR__ . '/AccountDetails.php';
+if (preg_match('/^quickUserOrderDetails_([1-9][0-9]*)$/D', $data, $match)) {
+    if (!\AchBot\Subscription\AccountDetails\validOrderCallback($data,$match[1])) return;
     if (!\AchBot\Subscription\AccountDetails\canReadAdminOrderDetails()) {
         alert(\achbotMessage('subscription.order_management.show_order_management_panel.alert.afe3a5b10e'));return;
     }

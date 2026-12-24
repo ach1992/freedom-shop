@@ -31,7 +31,7 @@ function tx(mysqli $db,callable $f): mixed {
 try {
     $out=match($s['op']) {
         'migration'=>(function() use($db,$root,$s) {
-            $m=require $root.'/update/migration.php';$before=$m['inspect']($db);
+            $m=require $root.'/tools/fixtures/migration_v0_19_0.php';$before=$m['inspect']($db);
             if (!empty($s['apply'])) {$m['apply']($db);return [$before,$m['inspect']($db),$m['rollbackCompatible']($db)];}
             return $before;
         })(),
