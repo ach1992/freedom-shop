@@ -1016,7 +1016,6 @@ if ((require __DIR__ . '/src/Subscription/ManualAccounts.php') === null) return;
 
 if ((require __DIR__ . '/src/Subscription/OrderManagement.php') === null) return;
 
-if ((require __DIR__ . '/src/Subscription/ConfigRefresh.php') === null) return;
 
 if ((require __DIR__ . '/src/Plans/Administration.php') === null) return;
 if ((require __DIR__ . '/src/Subscription/CustomerRoutes.php') === null) return;

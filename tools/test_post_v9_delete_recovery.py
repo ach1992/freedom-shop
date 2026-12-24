@@ -52,7 +52,12 @@ $user->bind_param('i',$from_id);$user->execute();
 $userInfo=$user->get_result()->fetch_assoc()??['isAdmin'=>0];$user->close();
 $data=$case['callback'];$match=[];$first_name='Fixture';$username='fixture';
 $message_id=5;$update=(object)['callback_query'=>(object)[
- 'from'=>(object)['first_name'=>'Fixture','username'=>'fixture']]];
+ 'from'=>(object)['first_name'=>'Fixture','username'=>'fixture','id'=>$from_id],'data'=>$data,
+ 'message'=>(object)['message_id'=>$message_id,'chat'=>(object)['type'=>'private','id'=>$from_id]]]];
+    $botToken='123:fixture';
+    $update->callback_query->message->from=(object)['id'=>123,'is_bot'=>true];
+    $update->callback_query->message->reply_markup=(object)['inline_keyboard'=>[[(object)['callback_data'=>$data]]]];
+
 $buttonValues=['back_to_main'=>'Back'];
 $GLOBALS['events']=[];
 function achbotSupportsPanel($type){return in_array($type,['pasarguard','marzban'],true);}
@@ -945,13 +950,18 @@ def case_unauthorized():
         assert outcome(result)=='alert',result
         assert sql('SELECT status FROM orders_list WHERE id=41')=='1'
         assert provider.write_count==0
-        # Already-issued callbacks retain their raw numeric capture (including
-        # leading zeroes) and the original non-anchored suffix acceptance.
-        # Owner preview uses the original raw interpolation; staff uses HTML
-        # escaping. Neither path may alter the order or contact a mutation.
+        for family,actor in (('deleteMyConfig',1001),('yesDeleteConfig',1001),
+                             ('delUserConfig',9001),('yesDeleteUserConfig',9001)):
+            for bad in ('041','41legacy','0','41yesDeleteConfig41','9223372036854775808'):
+                assert not any(e['type']=='edit' for e in driver(run,family+bad,actor)['events'])
+        assert provider.write_count==0 and sql('SELECT status FROM orders_list WHERE id=41')=='1'
+        sql("INSERT INTO setting(type,value) VALUES ('ADMIN_ROLE_9002','invalid')")
+        for action in ('delUserConfig41','yesDeleteUserConfig41'):
+            assert outcome(driver(run,action,9002))=='alert'
+        sql("UPDATE setting SET value='support' WHERE type='ADMIN_ROLE_9002'")
         sql("UPDATE orders_list SET remark='fixture<&>' WHERE id=41")
         before=sql('SELECT * FROM orders_list WHERE id=41')
-        suffix='00041legacy'
+        suffix='41'
         shared=catalog_message('subscription.account_deletion.shared_effect_notice')
         for callback, actor, confirm, key, remark, mode in (
             ('deleteMyConfig',1001,'yesDeleteConfig','subscription.account_deletion.message.acb79596be','fixture<&>','HTML'),
@@ -964,7 +974,7 @@ def case_unauthorized():
             assert event['type']=='edit' and event['parse_mode']==mode,event
             assert event['text']==catalog_message(key,remark=remark)+'\n\n'+shared,event
             assert json.loads(event['keyboard'])=={'inline_keyboard':[[
-                {'text':catalog_message('labels.confirm_yes'),'callback_data':confirm+'00041'},
+                {'text':catalog_message('labels.confirm_yes'),'callback_data':confirm+'41'},
                 {'text':catalog_message('subscription.account_deletion.button.5f5c4c72bd'),'callback_data':'noDontDelete'},
             ]]},event
         for callback,actor,key in (

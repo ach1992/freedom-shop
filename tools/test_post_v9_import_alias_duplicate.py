@@ -282,6 +282,16 @@ def run() -> list[str]:
             # Recipient user row, not the initiating actor, owns serialization.
             customer_preview(9001,1004)
             customer_preview(9002,1004)
+            # Losing operations between recipient selection and confirmation
+            # must leave ownership, provider and financial state intact.
+            db("INSERT INTO setting(type,value) VALUES ('ADMIN_ROLE_9002','support')")
+            protected_state=snapshot()
+            trace_start=len(vendor.trace)
+            _,log=call('manual',actor=9002,data='addToOrders2')
+            assert 'reason=import_actor' in log and protected_state==snapshot()
+            assert len(vendor.trace)==trace_start
+            checks.append(provider+'_support_cannot_complete_stale_recipient_import')
+            db("DELETE FROM setting WHERE type='ADMIN_ROLE_9002'")
             financial_before=db('SELECT id,userid,wallet FROM users ORDER BY id;'
                 'SELECT * FROM pays ORDER BY id;SELECT * FROM increase_order ORDER BY id;'
                 'SELECT id,ucount FROM server_info ORDER BY id;')

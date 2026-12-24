@@ -707,7 +707,7 @@ function achbotAutoRenewPrepareDeletion(mysqli $db, int $orderId,?array $expecte
     if ($orderId<=0) return false;
     try {
         $db->begin_transaction();
-        $stmt=$db->prepare("SELECT id,server_id,remark,status,notif,expire_date FROM orders_list
+        $stmt=$db->prepare("SELECT id,userid,server_id,remark,status,notif,expire_date FROM orders_list
             WHERE id=? FOR UPDATE");
         $stmt->bind_param('i',$orderId);
         $stmt->execute();

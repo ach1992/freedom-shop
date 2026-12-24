@@ -412,12 +412,6 @@ return [
         // account_transfers.message
         'account_transfers.message.9d93daa0a7' => ['text' => '✅ اشتراک {remark} برای همه کاربران متصل به سرور {title} منتقل شد. پلن قدیمی همه آن‌ها خالی و تمدید خودکار غیرفعال شد. اکنون پلن مقصد را انتخاب کنید تا دسترسی Native بر اساس همان پلن تنظیم شود.', 'parameters' => ['remark', 'title']],
         'account_transfers.choose_destination_plan' => '📋 انتخاب پلن سرور جدید',
-        // config_refresh.alert
-        'config_refresh.alert.55dda26482' => '⛔️ این دکمه معتبر نیست؛ اشتراک را دوباره باز کنید.',
-        'config_refresh.alert.8cc7d4da88' => '⛔️ اطلاعات اشتراک را دوباره باز کنید.',
-        'config_refresh.alert.05e5654640' => '⛔️ به‌روزرسانی اطلاعات این اشتراک در حال حاضر امکان‌پذیر نیست.',
-        // config_refresh.message
-        'config_refresh.message.1d7cb7b50c' => '🔎 کانفیگی برای نمایش انتخاب نشده است؛ لینک اشتراک را در اطلاعات اشتراک بررسی کنید.',
         // customer_routes.cancel_search_keyboard
         'customer_routes.search_missing' => 'اشتراک موردنظر یافت نشد. نام اشتراک را بررسی و دوباره وارد کنید.',
         'customer_routes.search_ambiguous' => '⚠️ چند اشتراک با این نام پیدا شد. لطفاً نام کاربری دقیق اشتراک را وارد کنید یا اشتراک را از فهرست انتخاب کنید.',

@@ -905,7 +905,7 @@ try {
     elseif (in_array($x['op'],['delete','local_delete'],true)) {
         $o=achbotProviderRow($db,'SELECT * FROM orders_list WHERE id=?','i',[$x['order']]);
         if (!$o) $r='missing';
-        elseif ($x['op']==='delete') $r=achbotSubscriptionDeleteConfirmed($db,$o,true);
+        elseif ($x['op']==='delete') $r=achbotSubscriptionDeleteConfirmed($db,$o,true,$GLOBALS['from_id']=(int)$o['userid']);
         else $r=achbotAutoRenewPrepareDeletion($db,(int)$o['id']) &&
             achbotAutoRenewFinalizeDeletion($db,(int)$o['id'],(int)$o['server_id'],false,'local',9001);
     }
