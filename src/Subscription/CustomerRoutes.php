@@ -209,9 +209,7 @@ if (preg_match('/^(updateConfigConnectionLink|changAccountConnectionLink)([1-9][
     return;
 }
 
-// Both historical callback families are unanchored and were evaluated in
-// this order. Share the operation without changing either route's admission,
-// failure presentation or choice of post-effect detail renderer.
+// Staff and agents share one operation but retain distinct detail views.
 if (preg_match('/^(changeUserConfigState|agentChangeUserConfigState)([1-9][0-9]*)$/D',(string)$data,$match)) {
     $stateAgentRoute=$match[1]==='agentChangeUserConfigState';
     $oid=$match[2];

@@ -107,9 +107,9 @@ case 'toggle':
         'from'=>(object)['id'=>$from_id],'message'=>(object)['message_id'=>$message_id,
         'chat'=>(object)['id'=>$from_id,'type'=>'private']]];
     if (isset($update->callback_query)) {
-    $botToken='123:fixture';
-    $update->callback_query->message->from=(object)['id'=>123,'is_bot'=>true];
-    $update->callback_query->message->reply_markup=(object)['inline_keyboard'=>[[(object)['callback_data'=>$data]]]];
+        $botToken='123:fixture';
+        $update->callback_query->message->from=(object)['id'=>123,'is_bot'=>true];
+        $update->callback_query->message->reply_markup=(object)['inline_keyboard'=>[[(object)['callback_data'=>$data]]]];
     }
     if (!empty($spec['wrong_source'])) $update->callback_query->message->chat->id=777;
     function alert(...$args){$GLOBALS['events'][]=['alert',...$args];}
@@ -233,6 +233,23 @@ def check_toggle_routes(sql,call,server,check):
     sql("INSERT INTO setting(type,value) VALUES ('ADMIN_ROLE_9002','manager')")
     reject('ambiguous_role','changeUserConfigState91',normal_denied,actor=9002)
     sql("DELETE FROM setting WHERE type='ADMIN_ROLE_9002' AND value='manager'")
+    # A second DB session revokes access during the actual loopback preflight.
+    original=server.RequestHandlerClass
+    class RevokeDuringRead(original):
+        def do_GET(self):
+            sql('UPDATE users SET isAdmin=0 WHERE userid=9002')
+            super().do_GET()
+    before=sql('SELECT * FROM service_effects ORDER BY id')
+    writes=server.write_count
+    server.RequestHandlerClass=RevokeDuringRead
+    try:
+        response=call(callback='changeUserConfigState91',actor=9002,id=501)
+        check('role_revoked_before_claim',response['events']==failed and
+              sql('SELECT isAdmin FROM users WHERE userid=9002').strip()=='0' and
+              server.write_count==writes and sql('SELECT * FROM service_effects ORDER BY id')==before)
+    finally:
+        server.RequestHandlerClass=original
+        sql('UPDATE users SET isAdmin=1 WHERE userid=9002')
     success('support','changeUserConfigState91',501,'disabled',actor=9002,admin_view=True)
     reject('same_update_no_second_write','changeUserConfigState91',failed,id=501,actor=9002)
     sql('UPDATE users SET is_agent=1 WHERE userid=1001; UPDATE orders_list SET agent_bought=1 WHERE id=91')
