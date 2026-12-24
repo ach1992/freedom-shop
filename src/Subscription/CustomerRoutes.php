@@ -151,7 +151,7 @@ if ($searchStep!==null && !isset($update->callback_query) && $text!==achbotMessa
     return;
 }
 if (preg_match('/^userOrderDetails([1-9][0-9]*)_([0-9]+)$/D',(string)$data,$adminOrderDetailMatch)) {
-    if (!\AchBot\Telegram\Conversation\source($update,$searchActor,true) ||
+    if (!\AchBot\Subscription\AccountDetails\validOrderCallback($data,$adminOrderDetailMatch[1]) ||
         !\AchBot\Subscription\AccountDetails\canReadAdminOrderDetails()) return;
     $keys=getUserOrderDetailKeys((int)$adminOrderDetailMatch[1],(int)$adminOrderDetailMatch[2]);
     if (is_array($keys)) \AchBot\Subscription\AccountDetails\showMessage($keys,(int)$message_id);

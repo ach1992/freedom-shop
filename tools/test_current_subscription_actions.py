@@ -124,7 +124,8 @@ case 'toggle':
             echo json_encode(['result'=>null,'events'=>$GLOBALS['events']],JSON_THROW_ON_ERROR);
         });
     }
-    require $root.'/src/Subscription/CustomerRoutes.php';
+    if (str_starts_with($data,'quickUserOrderDetails_')) require $root.'/src/Subscription/OrderManagement.php';
+    else require $root.'/src/Subscription/CustomerRoutes.php';
     if ($spec['op']==='detail') exit;
     break;
 case 'original':
@@ -346,7 +347,7 @@ def main():
         orig=sql("SELECT link,token,uuid FROM orders_list WHERE id=91")
         # Other same-name rows have no Native identity. Remove the synthetic
         # search-only foreign duplicate before testing physical-account proof.
-        sql("DELETE FROM orders_list WHERE id=93; UPDATE users SET isAdmin=0 WHERE userid=9002")
+        sql("DELETE FROM orders_list WHERE id=93; UPDATE orders_list SET date='1700000000'; UPDATE users SET isAdmin=0 WHERE userid=9002")
         before=sql("SELECT * FROM orders_list ORDER BY id; SELECT * FROM wallet_entries ORDER BY id; SELECT * FROM pays ORDER BY id")
         for strict in (True,False):
             tag='strict' if strict else 'off'
@@ -360,6 +361,24 @@ def main():
                 r=call('detail',callback=callback,actor=actor,strict=strict)
                 check(tag+':completion_link_denied:'+str(actor),r['events']==[
                     ['alert',catalog_message('legacy_messages.no_order_found'),True]])
+        sql("UPDATE users SET isAdmin=1 WHERE userid=9002; INSERT INTO setting(type,value) VALUES ('ADMIN_ROLE_9002','support')")
+        for prefix,suffix,render in [('quickUserOrderDetails_','','send'),('userOrderDetails','_0','edit')]:
+            callback=prefix+'91'+suffix
+            result=call('detail',actor=9002,callback=callback)
+            check(prefix+'support',any(e[0]==render and 'fixture_user' in str(e) for e in result['events']))
+            trace=len(server.trace)
+            def deny_detail(label,value,**options):
+                events=call('detail',actor=9002,callback=value,**options)['events']
+                check(prefix+label,len(server.trace)==trace and all(e[0] in ('alert','ack') for e in events))
+            deny_detail('source',callback,wrong_source=True)
+            for bad in ('0','091','9223372036854775808','91extra'):
+                deny_detail(bad,prefix+bad+suffix)
+            sql("INSERT INTO setting(type,value) VALUES ('ADMIN_ROLE_9002','manager')")
+            deny_detail('ambiguous',callback)
+            sql("DELETE FROM setting WHERE type='ADMIN_ROLE_9002' AND value='manager'; UPDATE users SET isAdmin=0 WHERE userid=9002")
+            deny_detail('revoked',callback)
+            sql("UPDATE users SET isAdmin=1 WHERE userid=9002")
+        sql("DELETE FROM setting WHERE type='ADMIN_ROLE_9002'; UPDATE users SET isAdmin=0 WHERE userid=9002")
         check('completion_link_read_only',server.write_count==0 and before==sql(
             "SELECT * FROM orders_list ORDER BY id; SELECT * FROM wallet_entries ORDER BY id; SELECT * FROM pays ORDER BY id"))
         check('original_credential_current',call('original')['result'] is True)

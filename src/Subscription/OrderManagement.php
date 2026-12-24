@@ -564,8 +564,8 @@ if (preg_match('/^selectFileId_(\d+)_(\d+)$/', (string) ($data ?? ''), $match)) 
     return;
 }
 
-if (preg_match('/^quickUserOrderDetails_(\d+)$/D', $data, $match)) {
-    require_once __DIR__ . '/AccountDetails.php';
+if (preg_match('/^quickUserOrderDetails_([1-9][0-9]*)$/D', $data, $match)) {
+    if (!\AchBot\Subscription\AccountDetails\validOrderCallback($data,$match[1])) return;
     if (!\AchBot\Subscription\AccountDetails\canReadAdminOrderDetails()) {
         alert(\achbotMessage('subscription.order_management.show_order_management_panel.alert.afe3a5b10e'));return;
     }
