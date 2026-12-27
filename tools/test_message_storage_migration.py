@@ -387,6 +387,15 @@ def restore_database(w,env,db,data):
         input=data,env=env,capture_output=True,check=True,timeout=60)
 
 
+def restore_fresh_database(w,env,db,data):
+    # Never let tables left by another schema mask an incomplete backup.
+    if db not in owned.NAMES or not (w/'.achbot-access-db').is_file() or not (w/'mysql.sock').is_socket():
+        raise ValueError('Unexpected disposable restore database')
+    owned.sql_command(w,env,'DROP DATABASE `'+db+'`; CREATE DATABASE `'+db+
+        '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci')
+    restore_database(w,env,db,data)
+
+
 def message_snapshot(w,env,db):
     return [owned.sql_command(w,env,f"SELECT id,HEX(sealed_payload),payload_sha256 FROM {table} ORDER BY id",db).strip()
         for table in ('payment_followup_intents','payment_delivery_intents')]
@@ -619,7 +628,7 @@ def real_lifecycle(prior):
         original_targets=receipt_targets(prior,source)
         original_counters=counters(source)
         initial_dump=dump_database(w,env,source)
-        restore_database(w,env,restored,initial_dump)
+        restore_fresh_database(w,env,restored,initial_dump)
         old_zip,old_sql=application_backup(w,env,restored,prior,'real-before')
         def storage_cli(tool,mode,*extra):
             cmd,child=migration_command(w,env,source,mode,*extra)
@@ -709,12 +718,12 @@ def real_lifecycle(prior):
         assert [row for row in current_other if row[0] not in trial_tables]==surviving_other
         assert {row[0] for row in current_other if row[0] in trial_tables}==trial_tables
         current_counters=counters(source)
-        assert current_counters=='\n'.join(sorted(original_counters.splitlines()+['trial_claims\t1']))
+        expected_counters=sorted(original_counters.splitlines()+['trial_claims\t1','trial_offers\t1'])
+        assert sorted(current_counters.splitlines())==expected_counters
         canonical_tables=owned.current_schema_tables()
         # The restored database is disposable and owned by this fixture.
         # Compare actual migrated definitions against a fresh empty schema.
-        sql('DROP DATABASE '+restored+'; CREATE DATABASE '+restored+' CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci')
-        restore_database(w,env,restored,(ROOT/'database/current-schema.sql').read_bytes())
+        restore_fresh_database(w,env,restored,(ROOT/'database/current-schema.sql').read_bytes())
         def definitions(database):
             return {t:owned.normalized_create_table(sql('SHOW CREATE TABLE '+t,database)) for t in canonical_tables}
         assert definitions(source)==definitions(restored)
@@ -727,13 +736,13 @@ def real_lifecycle(prior):
         assert not remaining_receipt['dispositions'].get('converted')
         assert remaining_receipt['before_bytes']==remaining_receipt['after_bytes']
         assert dump_database(w,env,source)==final_dump
-        restore_database(w,env,restored,final_dump)
+        restore_fresh_database(w,env,restored,final_dump)
         assert owned.renewal_consent_values(w,env,restored)==migrated_consent
         assert owned.payment_transition_values(w,env,restored)==migrated_payment
         new_zip,new_sql=application_backup(w,env,restored,ROOT,'real-after')
 
         def recover(root,backup,expected,expected_receipts,expected_consent=None):
-            restore_database(w,env,restored,backup)
+            restore_fresh_database(w,env,restored,backup)
             assert message_snapshot(w,env,restored)==expected
             assert payment_attempt_facts(restored)==original_attempts
             assert protected_checksums(w,env,restored,('payment_attempts','users','orders_list','pays','service_operations'))==(current_other if expected_consent is not None else surviving_other)
@@ -883,7 +892,7 @@ def main():
             assert plan['tables']['payment_followup_intents']['dispositions']['migrated_reference']>0
             assert plan['tables']['payment_delivery_intents']['dispositions']=={'migrated_plain':args.deliveries-1,'migrated_terminal_proof':1}
             restored=owned.NAMES[1]
-            def restore(data):return restore_database(w,env,restored,data)
+            def restore(data):return restore_fresh_database(w,env,restored,data)
             def backup(root,label):return application_backup(w,env,restored,root,label)
             restore(old_dump)
             assert snapshot(restored)==original and protected(restored)==other

@@ -5685,14 +5685,16 @@ DELIMITER ;
                 assert [sql(q) for q in (quote_query,pay_query,proof_query,delivery_query)]==originals
                 from legacy_281_schema_plan import statements as retire_legacy
                 for statement in retire_legacy():sql(statement)
-                # The current finalizer requires the actual adjacent
-                # release-owned success/consent/stage schema. Rehearse it
-                # before switching the historical source fixture to ROOT.
+                # Complete the release-owned transitions before switching
+                # the historical source fixture to the current runtime.
                 service_columns=owned.surviving_table_columns(work,env,DB,'service_operations',set())
                 prior_service=owned.table_value_projection(work,env,DB,'service_operations',service_columns)
                 owned.apply_v0190_migration(work,env,DB)
                 assert owned.table_value_projection(work,env,DB,'service_operations',service_columns)==prior_service
                 assert sql(f"SELECT IFNULL(successful_at_us,'NULL') FROM service_operations WHERE id={paid_op}")=='NULL'
+                owned.apply_v0191_to_current_migration(work,env,DB)
+                assert owned.table_value_projection(work,env,DB,'service_operations',service_columns)==prior_service
+                assert sql('SELECT id FROM trial_offer_guard')=='1'
                 execution_root=ROOT
                 assert php(mode,'historical_checkout',pay=unissued) is True
                 assert php(mode,'original_receipt_quote',pay=awaiting,mode='standard')==old_quote

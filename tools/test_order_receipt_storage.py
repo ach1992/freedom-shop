@@ -12,7 +12,7 @@ import tempfile
 import time
 
 import database_fixture as owned
-from test_message_storage_migration import application_backup,dump_database,restore_database
+from test_message_storage_migration import application_backup,dump_database,restore_database,restore_fresh_database
 
 ROOT=Path(__file__).resolve().parents[1]
 BASE='731210f8a666bcdb676a344b700fdda25460f37b'
@@ -185,9 +185,9 @@ def main():
             facts=original_facts();before=bodies();old_dump=dump()
             stable=stable_facts(db);checksums=other_checks(db)
             original=php(prior,'read');authorization=php(prior,'authorize')
-            restore_database(w,env,restored_db,old_dump)
+            restore_fresh_database(w,env,restored_db,old_dump)
             old_zip,old_sql=application_backup(w,env,restored_db,prior,'receipt-before')
-            restore_database(w,env,restored_db,old_sql)
+            restore_fresh_database(w,env,restored_db,old_sql)
             assert stable_facts(restored_db)==stable and other_checks(restored_db)==checksums
             assert sql("SELECT id,IFNULL(HEX(admins_messages),'NULL') FROM pays ORDER BY id",restored_db)==before
             assert php(prior,'read',database=restored_db)==original
@@ -249,7 +249,7 @@ def main():
             assert {row[0] for row in current_checksums if row[0] in trial_tables}==trial_tables
             assert stable_facts(db)==stable
             new_dump=dump()
-            restore_database(w,env,restored_db,new_dump)
+            restore_fresh_database(w,env,restored_db,new_dump)
             assert consent_facts(restored_db)==migrated_consent
             assert owned.payment_transition_values(w,env,restored_db)==migrated_payment
             new_zip,new_sql=application_backup(w,env,restored_db,ROOT,'receipt-after')
@@ -261,7 +261,7 @@ def main():
                 preview_seconds=preview,apply_seconds=elapsed,
                 app_zip_before=old_zip,app_zip_after=new_zip)
             assert metrics['logical_after']<metrics['logical_before'] and metrics['gzip_after']<metrics['gzip_before'],metrics
-            restore_database(w,env,restored_db,new_sql)
+            restore_fresh_database(w,env,restored_db,new_sql)
             assert sql("SELECT id,IFNULL(HEX(admins_messages),'NULL') FROM pays ORDER BY id",restored_db)==after
             assert stable_facts(restored_db)==stable and other_checks(restored_db)==current_checksums
             assert consent_facts(restored_db)==migrated_consent
