@@ -388,7 +388,17 @@ def check():
                 sql("UPDATE server_plans SET active=0 WHERE id=7")
                 unavailable = call(35, audience=3)["preview"]
                 assert not unavailable["plan_available"] and unavailable["eligible"] == 3 and unavailable["winner"] == 0
-                sql("""UPDATE server_plans SET active=1 WHERE id=7;
+                sql("UPDATE server_plans SET active=1 WHERE id=7")
+                detail = route(data="promoTrialOpen_3")
+                resume = action(detail["state"], "resume")
+                assert resume["state"]["screen"] == "resume", resume
+                sql("UPDATE customer_segments SET archived_at=NOW() WHERE id=3")
+                rejected = call(n + 1, data=f"promoTrial_{resume['state']['token']}_confirm")
+                assert "stale" in rejected["error"], rejected
+                assert "group_unavailable" in call(35, write=dict(offer=3, changes=dict(status="open")))["error"]
+                n += 1
+                assert sql("SELECT status FROM trial_offers WHERE id=3") == "paused"
+                sql("""UPDATE customer_segments SET archived_at=NULL WHERE id=3;
                     UPDATE customer_segments SET archived_at=NOW() WHERE id=4""")
                 # An archived higher-priority peer cannot prevent opening the
                 # healthy offer, and claim-time selection must agree.
@@ -407,6 +417,8 @@ def check():
                 before = sql("""SELECT CONCAT_WS(':',name,group_id,plan_id,server_id,
                     volume_bytes,duration_seconds,eligibility,priority,current_round)
                     FROM trial_offers WHERE id=4""")
+                assert "group_unavailable" in call(36, write=dict(offer=4,
+                    changes=dict(name="changed", status="paused")))["error"]
                 detail = route(data="promoTrialOpen_4")
                 pause = action(detail["state"], "pause")
                 sql("UPDATE trial_offers SET revision=REPEAT('9',32) WHERE id=4")

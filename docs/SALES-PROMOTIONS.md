@@ -149,8 +149,8 @@ audience must match at entry and confirmation. The group offer must also be
 the customer's current winning offer; naming an offer on the button does not
 override priority. Public entry uses the existing public trial checks. A stale
 or forwarded button, or cleaned-up/unknown original delivery evidence, fails
-closed. A standalone broadcast can use the public action; group-offer buttons
-require a linked campaign stage.
+closed. Standalone broadcasts support both public trials and group offers.
+The same recipient checks and group eligibility rules apply.
 
 Private preview and saving never enqueue customer messages. Final campaign
 confirmation materializes linked automation templates in the same transaction;
