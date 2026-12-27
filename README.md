@@ -41,6 +41,7 @@ corresponding source from the exact release revision, not a moving branch.
 | Move an existing bot to another server | [Server migration](docs/SERVER-MIGRATION.md) |
 | Back up or restore a bot, including server loss | [Backup and restore](docs/BACKUP-RESTORE.md) |
 | Enable the updater, update or recover a release | [Updater](docs/UPDATER.md) |
+| Configure group trials, regrant access and review conversions | [Group trial offers](docs/SALES-PROMOTIONS.md#group-trial-offers) |
 
 Use the exact installed/published Stable, not moving main as a runtime
 installer. Obtain its runtime ZIP, manifest, SHA256SUMS and matching
