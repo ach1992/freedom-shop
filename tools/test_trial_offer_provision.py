@@ -74,7 +74,7 @@ try {
 
 
 def check():
-    with tempfile.TemporaryDirectory(prefix=".op-", dir=ROOT) as temp:
+    with tempfile.TemporaryDirectory(prefix="trial-", dir="/tmp") as temp:
         previous = tempfile.tempdir
         tempfile.tempdir = temp
         try:

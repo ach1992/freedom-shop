@@ -149,11 +149,16 @@ def run():
         'migration': 'update/migration.php',
         'rollback_compatible': False,
     }
-    with tempfile.TemporaryDirectory(prefix='achbot-trial-predecessor-') as temp:
+    with tempfile.TemporaryDirectory(prefix='trial-', dir='/tmp') as temp:
         baseline = Path(temp)/'stable.sql'
         baseline.write_bytes(baseline_bytes)
-        for mode in ('strict', 'off'):
-            run_mode(baseline, mode)
+        previous = tempfile.tempdir
+        tempfile.tempdir = temp
+        try:
+            for mode in ('strict', 'off'):
+                run_mode(baseline, mode)
+        finally:
+            tempfile.tempdir = previous
     return {'status': 'PASS', 'checks': [
         'exact_adjacent_tag_and_digest', 'strict_and_nonthrowing',
         'fresh_schema_parity', 'repeat_safe_and_existing_evidence_preserved',

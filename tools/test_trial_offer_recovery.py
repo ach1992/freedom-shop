@@ -223,7 +223,7 @@ try {
 
 
 def check():
-    with tempfile.TemporaryDirectory(prefix=".offer-recovery-", dir=ROOT) as temp:
+    with tempfile.TemporaryDirectory(prefix="trial-", dir="/tmp") as temp:
         old = tempfile.tempdir
         tempfile.tempdir = temp
         try:

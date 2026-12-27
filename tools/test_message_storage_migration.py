@@ -701,6 +701,15 @@ def real_lifecycle(prior):
         surviving_other=[(t,c) for t,c in surviving_other if t!='service_operations']
         assert protected_checksums(w,env,source,('payment_attempts','users','orders_list','pays','service_operations'))==surviving_other
         assert counters(source)==original_counters
+        owned.apply_v0191_to_current_migration(w,env,source)
+        assert payment_attempt_facts(source)==original_attempts
+        assert surviving_original_facts(source)==old_surviving_facts
+        trial_tables={'trial_offer_guard','trial_offers','trial_offer_rounds','trial_claims'}
+        current_other=protected_checksums(w,env,source,('payment_attempts','users','orders_list','pays','service_operations'))
+        assert [row for row in current_other if row[0] not in trial_tables]==surviving_other
+        assert {row[0] for row in current_other if row[0] in trial_tables}==trial_tables
+        current_counters=counters(source)
+        assert current_counters=='\n'.join(sorted(original_counters.splitlines()+['trial_claims\t1']))
         canonical_tables=owned.current_schema_tables()
         # The restored database is disposable and owned by this fixture.
         # Compare actual migrated definitions against a fresh empty schema.
@@ -727,7 +736,7 @@ def real_lifecycle(prior):
             restore_database(w,env,restored,backup)
             assert message_snapshot(w,env,restored)==expected
             assert payment_attempt_facts(restored)==original_attempts
-            assert protected_checksums(w,env,restored,('payment_attempts','users','orders_list','pays','service_operations'))==surviving_other
+            assert protected_checksums(w,env,restored,('payment_attempts','users','orders_list','pays','service_operations'))==(current_other if expected_consent is not None else surviving_other)
             assert surviving_original_facts(restored)==old_surviving_facts
             if expected_consent is not None:
                 assert owned.renewal_consent_values(w,env,restored)==expected_consent
@@ -736,7 +745,7 @@ def real_lifecycle(prior):
             assert table_facts(restored,'pays',pay_columns)==original_pays
             assert receipt_bodies(restored)==expected_receipts
             assert receipt_targets(root,restored)==original_targets
-            assert counters(restored)==original_counters
+            assert counters(restored)==(current_counters if expected_consent is not None else original_counters)
             assert migration_evidence(w,env,evidence_driver,root,restored)==before
             def run(op,**kw):return call(root,restored,op,**kw)
             def q(statement):return sql(statement,restored)

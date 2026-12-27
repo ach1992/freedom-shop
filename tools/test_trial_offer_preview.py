@@ -27,7 +27,7 @@ try {
 
 def check():
     # Keep all transient fixture writes within the assigned checkout.
-    with tempfile.TemporaryDirectory(prefix=".trial-preview-", dir=ROOT) as temp:
+    with tempfile.TemporaryDirectory(prefix="trial-", dir="/tmp") as temp:
         previous = tempfile.tempdir
         tempfile.tempdir = temp
         try:

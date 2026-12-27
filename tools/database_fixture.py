@@ -271,6 +271,38 @@ echo 'PASS';
     assert sql_command(work,env,'SELECT COUNT(*) FROM discount_redemptions WHERE recovery_order_at IS NULL',dbname).strip()=='0'
     assert sql_command(work,env,'SELECT COUNT(*) FROM discount_redemptions WHERE award_key IS NOT NULL OR award_state IS NOT NULL OR award_active_key IS NOT NULL OR service_reward_toman IS NOT NULL',dbname).strip()=='0'
 
+
+def apply_v0191_to_current_migration(work:Path,env:dict,dbname:str):
+    """Continue the historical fixture through the actual current adjacent transition."""
+    import hashlib
+    import json
+    assert (work/'.achbot-access-db').is_file() and (work/'mysql.sock').is_socket()
+    def git_file(revision,path):
+        return subprocess.check_output(['git','show',revision+':'+path],cwd=ROOT)
+    v0190=git_file('v0.19.0','database/current-schema.sql')
+    v0191=git_file('v0.19.1','database/current-schema.sql')
+    previous=json.loads(git_file('v0.19.1','update/transition.json'))
+    current=json.loads((ROOT/'update/transition.json').read_text())
+    assert v0190==v0191
+    assert previous['predecessor']=='v0.19.0' and previous['migration'] is None
+    assert previous['predecessor_schema_sha256']==hashlib.sha256(v0190).hexdigest()
+    assert current['predecessor']=='v0.19.1' and current['migration']=='update/migration.php'
+    assert current['predecessor_schema_sha256']==hashlib.sha256(v0191).hexdigest()
+    code=r"""
+mysqli_report(MYSQLI_REPORT_ERROR|MYSQLI_REPORT_STRICT);
+$db=new mysqli('localhost','root','',$argv[2],0,$argv[1]);
+$db->set_charset('utf8mb4');$db->query("SET time_zone='+00:00'");
+$m=require $argv[3];
+if (($m['inspect'])($db)!=='before') throw new RuntimeException('fixture_predecessor_schema');
+($m['apply'])($db);
+if (($m['inspect'])($db)!=='after') throw new RuntimeException('fixture_target_schema');
+echo 'PASS';
+"""
+    result=subprocess.run(['php','-r',code,str(work/'mysql.sock'),dbname,str(ROOT/'update/migration.php')],
+        env=env,capture_output=True,text=True,timeout=60)
+    assert result.returncode==0 and result.stdout=='PASS' and not result.stderr,(result.stdout,result.stderr)
+
+
 def sql_command(work:Path,env:dict,sql:str,dbname=None):
     # Older MariaDB clients may default to utf8mb3 despite a utf8mb4 schema.
     # Pin the same encoding as the application for both input and readback.

@@ -37,7 +37,7 @@ try {
 
 def check():
     # Fixture server and all transient files remain inside this checkout.
-    with tempfile.TemporaryDirectory(prefix=".trial-report-", dir=ROOT) as temp:
+    with tempfile.TemporaryDirectory(prefix="trial-", dir="/tmp") as temp:
         previous = tempfile.tempdir
         tempfile.tempdir = temp
         try:

@@ -44,7 +44,7 @@ echo json_encode([$before,($m['inspect'])($db),($m['rollbackCompatible'])($db)])
 
 
 def check():
-    with tempfile.TemporaryDirectory(prefix=".trial-data-", dir=ROOT) as temp:
+    with tempfile.TemporaryDirectory(prefix="trial-", dir="/tmp") as temp:
         old_temp = tempfile.tempdir
         tempfile.tempdir = temp
         try:
