@@ -63,8 +63,35 @@ $db->query("INSERT INTO broadcast_recipients(broadcast_id,user_row_id,userid,del
     SELECT 42,id,userid,'acknowledged',NOW(6),NOW(6) FROM users WHERE userid=1001");
 $db->query("INSERT INTO bc_messages(broadcast_id,userid,message_id,reply_markup) VALUES(42,1001,777,'$savedMarkup')");
 check(achbotBroadcastTrialGuard($db,1001,42,777,23,1700000000)===31,'eligible campaign');
+// Hold the customer's campaign lock while an admin applies that same offer.
+// A timed-out rule lock must leave the offer available to the customer.
+require_once __DIR__.'/../../src/Finance/PromotionDrafts.php';
+require_once __DIR__.'/../../src/Purchase/TrialOfferEntry.php';
+$adminDb=new mysqli('localhost','root','',$argv[2],0,$argv[1]);
+$adminDb->set_charset('utf8mb4');
+$adminDb->query('SET SESSION innodb_lock_wait_timeout=1');
+$draft=achbotPromotionAdminDraft(achbotPromotionAdminRule($adminDb,31,'campaign'),'campaign',1700000000);
+$draft['config']['trial']=['offer_id'=>23,'round'=>1];
+$db->begin_transaction();
+$adminDb->begin_transaction();
+try {
+    achbotPromotionAdminRule($db,31,'campaign',true);
+    try {
+        achbotPromotionDraftFacts($adminDb,['state'=>'open','draft'=>$draft],9001,'apply',1700000000,true);
+        throw new RuntimeException('expected blocked campaign update');
+    } catch (AchbotProviderStorageException $error) {
+        if ($error->sqlErrno!==1205) throw $error;
+    }
+    $db->query('SELECT id FROM trial_offers WHERE id=23 FOR UPDATE NOWAIT');
+    check(achbotTrialOfferCampaignLocked($db,1001,23,42,777,1700000000)===31,'concurrent entry');
+} finally {
+    $adminDb->rollback();$adminDb->close();$db->rollback();
+}
 $db->query('UPDATE trial_offers SET current_round=2 WHERE id=23');
 check(achbotBroadcastTrialGuard($db,1001,42,777,23,1700000000)===null,'old round');
+$db->begin_transaction();
+check(achbotBroadcastTrialGuard($db,1001,42,777,23,1700000000,true)===null,'locked old round');
+$db->rollback();
 $db->query('UPDATE trial_offers SET current_round=1 WHERE id=23');
 $db->query("UPDATE customer_segments SET definition='{\"kind\":\"users\",\"ids\":[9001]}' WHERE id=31");
 check(achbotBroadcastTrialGuard($db,1001,42,777,23,1700000000)===null,'removed campaign member');

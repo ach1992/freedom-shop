@@ -142,8 +142,8 @@ The original post-claim observation is retained. A separate panel counts
 verified, locally recorded services and acknowledged delivery. It measures
 full-success BUY operations after Native verification over 1, 3, 7, 14 and
 30 days and lifetime. The read-only report also accepts a custom day count.
-Verification clocks have second precision. Same-second operations and
-missing evidence stay uncertain. Observed cohorts can overlap. Attributed
+Verification clocks have second precision. Same-second operations, subsecond overlap
+at the end of a window and missing evidence stay uncertain. Observed cohorts can overlap. Attributed
 revenue uses the latest linked offer service for the same account before
 the purchase, with ambiguous timing reported separately. This is not causal
 lift. Dispatch pages retain campaign and stage identifiers when available.

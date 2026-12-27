@@ -78,7 +78,8 @@ function achbotGroupRouteConfirm(array $cached,array $e,int $now): void {
         if (!achbotPromotionEditorTransition($cached,$next,static function(mysqli $db) use($e,$actor,$primary,$now,&$id):void {
             $id=achbotGroupConfirmLocked($db,$actor,$primary,$e,$now);
         })) throw new DomainException('promotion_editor_stale');
-        achbotPromotionEmit(achbotTrialAdminWizardView($connection,$parent),true);return;
+        $offer=$parent['id']===null?null:achbotTrialAdminRecord($connection,$parent['id']);
+        achbotPromotionEmit(achbotTrialAdminWizardNextView($connection,$parent,$parent,$offer),true);return;
     }
     if (isset($e['commercial_parent'])) {
         $parent=$e['commercial_parent'];

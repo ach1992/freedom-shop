@@ -241,13 +241,14 @@ function achbotPromotionDraftFacts(mysqli $db,array $row,int $actor,string $acti
         if ($id===null && in_array($mode,['coupon','gift'],true) && achbotDiscountCodeConflict($db,$candidate['hash_id'])) throw new DomainException('discount_code_exists');
         $config=achbotPromotionRuleConfig($candidate,$now);
         $targets=achbotPromotionAdminTargets($db,$config,$locked,$inspect);
-        $trialProof=achbotPromotionTrialProof($db,$config,$now,$locked);
         if ($locked && $id!==null) {
             $current=achbotPromotionAdminRule($db,$id,$mode,true);
             if (!$current || !hash_equals(achbotPromotionRuleRevision($current),$revision))
                 throw new DomainException('promotion_draft_target_changed');
             $candidate=achbotPromotionAdminValidationRow($draft,$current,$now);
         }
+        // Match stage admission: lock the campaign before its trial and group.
+        $trialProof=achbotPromotionTrialProof($db,$config,$now,$locked);
         if ($current && ($current['archived_at']!==null || $current['ended_at']!==null ||
             ($mode!=='coupon' && achbotPromotionAdminStatus($current,$now)==='ended')))
             throw new DomainException('promotion_editor_closed');

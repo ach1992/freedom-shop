@@ -9,13 +9,8 @@ require_once __DIR__.'/../../messages/loader.php';
 /** The caller owns the transaction, including campaign and offer checks. */
 function achbotTrialOfferCampaignLocked(mysqli $db,int $userId,int $offerId,int $broadcastId,int $messageId,int $now): int {
     achbotTrialOfferOwnerLocked($db,$userId);
-    $campaign=achbotBroadcastTrialGuard($db,$userId,$broadcastId,$messageId,$offerId,$now,true,$expectedRound);
+    $campaign=achbotBroadcastTrialGuard($db,$userId,$broadcastId,$messageId,$offerId,$now,true);
     if ($campaign===null) throw new DomainException('trial_campaign_unavailable');
-    if ($expectedRound!==null) {
-        achbotTrialOfferGuardLocked($db);
-        $current=achbotProviderRow($db,'SELECT current_round FROM trial_offers WHERE id=? FOR UPDATE','i',[$offerId]);
-        if (!$current || (int)$current['current_round']!==$expectedRound) throw new DomainException('trial_campaign_unavailable');
-    }
     return $campaign;
 }
 

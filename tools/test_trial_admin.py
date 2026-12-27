@@ -228,6 +228,11 @@ def check():
                 start = route(text="1")
                 end = route(text="2028-01-01 12:00")
                 review = route(text="2028-01-02 12:00")
+                group = action(review["state"], "change_group")
+                action(group["state"], "newgroup")
+                review = group_action(group_action(route(text="Initial review group"), "preview"), "confirm")
+                assert review["state"]["screen"] == "save" and "نوبت: 1" in str(review["events"]), review
+                sql("UPDATE customer_segments SET archived_at=NOW() WHERE title='Initial review group'")
                 assert review["state"]["terms"]["eligibility"] == "first"
                 assert review["state"]["terms"]["ends_at"] - review["state"]["terms"]["starts_at"] == 86400
                 route(data="promoTrialList_0")
@@ -361,6 +366,14 @@ def check():
                 assert sql(f"SELECT CONCAT(status,':',current_round) FROM trial_offers WHERE id={first_id}") == "paused:2"
                 assert "stale" in call(n + 1, data=f"promoTrial_{regrant['state']['token']}_confirm")["error"]
                 n += 1
+                detail = route(data=f"promoTrialOpen_{first_id}")
+                review = wizard(action(detail["state"], "edit"), "Revision", 10, "1 GB", 30, save=False)
+                group = action(review["state"], "change_group")
+                action(group["state"], "newgroup")
+                summary = group_action(group_action(route(text="Review group"), "preview"), "confirm")
+                assert summary["state"]["screen"] == "save" and "نوبت: 2" in str(summary["events"]), summary
+                assert str(summary["state"]["terms"]["group_id"]) == sql("SELECT id FROM customer_segments WHERE title='Review group'")
+                sql("UPDATE customer_segments SET archived_at=NOW() WHERE title='Review group'")
                 detail = route(data=f"promoTrialOpen_{first_id}")
                 current_report = action(detail["state"], "report")
                 past = action(current_report["state"], "older")

@@ -164,7 +164,12 @@ function achbotTrialOfferReport(mysqli $db,int $offerId,int $round,?int $days=nu
                                 if ($success===null || ($success>=$anchor && $success<$anchor+1000000)) {
                                     ++$window['unknown'];continue;
                                 }
-                                if ($success<$anchor || $fact['net']<=0 || ($length && $success-$anchor>$length*86400000000)) continue;
+                                if ($success<$anchor || $fact['net']<=0) continue;
+                                if ($length && $success-$anchor>$length*86400000000) {
+                                    // The true verification instant can be up to 999999 us later.
+                                    if ($success-$anchor-$length*86400000000<1000000) ++$window['unknown'];
+                                    continue;
+                                }
                                 if (!isset($converted[$length])) {++$window['customers'];$converted[$length]=true;}
                                 if ($latest===null) ++$window['attribution_unknown'];
                                 elseif ($latest===(int)$claim['id']) achbotTrialOfferReportIncrement($window,'attributed',$fact['net']);

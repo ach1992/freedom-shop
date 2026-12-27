@@ -171,11 +171,17 @@ def check():
                 assert sql("SELECT COUNT(*) FROM service_operations") == "10"
                 sql("UPDATE trial_claims SET dispatch_failed=0 WHERE id=1")
                 sql("UPDATE service_effects SET verified_at='2024-01-01' WHERE id=1")
+                before=call(offer=1,round=1)['after_provision']['windows']['1']['unknown']
                 operation(11,1001,350,anchor+86400000001)
                 after=call(offer=1,round=1)['after_provision']
+                assert after['windows']['1']['unknown']==before+1,after
                 assert after['denominator']==1 and after['missing_clock']==0,after
                 assert after['windows']['1']['amount']==0 and after['windows']['3']['amount']==350,after
                 assert after['windows']['3']['attributed']==350,after
+                operation(12,1001,100,anchor+86400000000)
+                operation(13,1001,200,anchor+86401000000)
+                edge=call(offer=1,round=1)['after_provision']['windows']['1']
+                assert edge['amount']==100 and edge['unknown']==before+1,edge
                 assert after['windows']['7']['customers']==1 and after['windows']['7']['unknown']>=2,after
         finally:
             tempfile.tempdir = previous

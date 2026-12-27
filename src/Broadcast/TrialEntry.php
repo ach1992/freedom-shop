@@ -10,9 +10,17 @@ require_once __DIR__.'/../Finance/PromotionRules.php';
  * original evidence and campaign for the duration of claim admission.
  * Returns the campaign ID (zero for a non-campaign broadcast), or null.
  * An unavailable/cleaned-up original is not evidence of authorization. */
-function achbotBroadcastTrialGuard(mysqli $db,int $actor,int $broadcast,int $message,int $offer,int $now,bool $lock=false,?int &$expectedRound=null): ?int {
+function achbotBroadcastTrialGuard(mysqli $db,int $actor,int $broadcast,int $message,int $offer,int $now,bool $lock=false): ?int {
     $expectedRound=null;
     if ($actor<=0 || $broadcast<=0 || $message<=0 || $offer<0 || $now<=0) return null;
+    // Stage edits lock the campaign before the template and delivery rows.
+    // This initial lookup is only a lock hint. Check the actual parent again below.
+    if ($lock) {
+        $hint=achbotProviderRow($db,'SELECT a.campaign_id FROM send_list s
+            JOIN broadcast_automations a ON a.id=s.automation_id WHERE s.id=?','i',[$broadcast]);
+        $parent=(int)($hint['campaign_id']??0);
+        if ($parent) achbotProviderRow($db,'SELECT id FROM discounts WHERE id=? FOR UPDATE','i',[$parent]);
+    }
     $row=achbotProviderRow($db,"SELECT s.*,a.campaign_id AS parent_campaign,m.reply_markup
         FROM send_list s JOIN broadcast_recipients r ON r.broadcast_id=s.id AND r.userid=?
         JOIN users u ON u.id=r.user_row_id AND u.userid=r.userid
@@ -22,7 +30,11 @@ function achbotBroadcastTrialGuard(mysqli $db,int $actor,int $broadcast,int $mes
           AND r.delivery_state='acknowledged' AND (u.step IS NULL OR u.step NOT IN ('banned','Bot_Blocked'))".
           ($lock?' FOR UPDATE':''),
         'iii',[$actor,$message,$broadcast]);
-    if (!$row) return null;
+    if (!$row || ($lock && $parent!==(int)$row['parent_campaign'])) return null;
+    if ($lock && $offer>0) {
+        require_once __DIR__.'/../Purchase/TrialOffers.php';
+        achbotTrialOfferGuardLocked($db);
+    }
     $action='bcTrial_'.$broadcast.'_'.$offer;
     $markup=achbotBroadcastKnownMarkup($row['reply_markup']);
     if ($markup===null) return null;
@@ -41,9 +53,8 @@ function achbotBroadcastTrialGuard(mysqli $db,int $actor,int $broadcast,int $mes
             $found=true;
         }
     if (!$found) return null;
-    // A locked caller compares the pin against the selected quote under the catalogue guard.
-    if (!$lock && $expectedRound!==null) {
-        $current=achbotProviderRow($db,'SELECT current_round FROM trial_offers WHERE id=?','i',[$offer]);
+    if ($expectedRound!==null) {
+        $current=achbotProviderRow($db,'SELECT current_round FROM trial_offers WHERE id=?'.($lock?' FOR UPDATE':''),'i',[$offer]);
         if (!$current || (int)$current['current_round']!==$expectedRound) return null;
     }
     $snapshot=json_decode((string)$row['audience_snapshot'],true,32,JSON_THROW_ON_ERROR);
