@@ -13,7 +13,7 @@ function achbotBroadcastButtonRegistry(): array {
         'subs'=>['label'=>'legacy_buttons.my_subscriptions','fields'=>[]],
         'wallet'=>['label'=>'legacy_buttons.sharj','fields'=>[]],
         'referral'=>['label'=>'legacy_buttons.invite_friends','fields'=>[]],
-        'trial'=>['label'=>'broadcast.cta.trial','fields'=>['offer_id']],
+        'trial'=>['label'=>'broadcast.cta.trial','fields'=>['offer_id','offer_round']],
         'url'=>['label'=>'broadcast.cta.url','fields'=>['url']],
         'plan'=>['label'=>'broadcast.cta.plan','fields'=>['plan','category'],'purchase'=>true]
     ];
@@ -42,6 +42,9 @@ function achbotBroadcastButtonDefinition(?string $json): ?array {
             if ($button['kind']==='plan' && (!is_int($button['plan']??null) || !is_int($button['category']??null) ||
                 achbotPlanDestinationId($button['plan'])===null || achbotPlanDestinationId($button['category'])===null))
                 throw new DomainException('broadcast_button_plan');
+            if ($button['kind']==='trial' && array_key_exists('offer_round',$button) &&
+                (!isset($button['offer_id']) || !is_int($button['offer_round']) || $button['offer_round']<=0))
+                throw new DomainException('broadcast_buttons_invalid');
             if ($button['kind']==='trial' && array_key_exists('offer_id',$button) &&
                 (!is_int($button['offer_id']) || $button['offer_id']<=0))
                 throw new DomainException('broadcast_buttons_invalid');

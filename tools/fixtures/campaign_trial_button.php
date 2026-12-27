@@ -18,8 +18,8 @@ $e['draft']['content']['type']='text';
 achbotBroadcastWorkingAction($db,$e,'kind_trial',1700000000);
 check($e['screen']==='button_trial','composer offer prompt');
 achbotBroadcastWorkingAction($db,$e,'trial_23',1700000000);
-check($e['draft']['buttons']===[[['kind'=>'trial','text'=>$trial,'offer_id'=>23]]],'composer offer');
-$db->query('DELETE FROM trial_offers WHERE id=23');
+check($e['draft']['buttons']===[[['kind'=>'trial','text'=>$trial,'offer_id'=>23,'offer_round'=>1]]],'composer offer');
+
 $job=['id'=>42,'type'=>'text','button_definition'=>json_encode($e['draft']['buttons'],JSON_THROW_ON_ERROR)];
 $markup=achbotBroadcastButtonMarkup($job,'fixturebot');
 check(json_decode($markup,true)['inline_keyboard'][0][0]['callback_data']==='bcTrial_42_23','delivery markup');
@@ -54,6 +54,9 @@ $db->query("INSERT INTO broadcast_recipients(broadcast_id,user_row_id,userid,del
     SELECT 42,id,userid,'acknowledged',NOW(6),NOW(6) FROM users WHERE userid=1001");
 $db->query("INSERT INTO bc_messages(broadcast_id,userid,message_id,reply_markup) VALUES(42,1001,777,'$savedMarkup')");
 check(achbotBroadcastTrialGuard($db,1001,42,777,23,1700000000)===31,'eligible campaign');
+$db->query('UPDATE trial_offers SET current_round=2 WHERE id=23');
+check(achbotBroadcastTrialGuard($db,1001,42,777,23,1700000000)===null,'old round');
+$db->query('UPDATE trial_offers SET current_round=1 WHERE id=23');
 $db->query("UPDATE customer_segments SET definition='{\"kind\":\"users\",\"ids\":[9001]}' WHERE id=31");
 check(achbotBroadcastTrialGuard($db,1001,42,777,23,1700000000)===null,'removed campaign member');
 $db->query("UPDATE customer_segments SET definition='{\"kind\":\"all\",\"conditions\":[{\"kind\":\"everyone\"},{\"kind\":\"users\",\"ids\":[1001],\"negated\":true}]}' WHERE id=31");
@@ -68,4 +71,5 @@ check(achbotBroadcastTrialGuard($db,1001,42,777,23,1700000000)===null,'paused');
 $db->query("UPDATE discounts SET is_active=1 WHERE id=31");
 $db->query("UPDATE bc_messages SET reply_markup=NULL WHERE broadcast_id=42");
 check(achbotBroadcastTrialGuard($db,1001,42,777,23,1700000000)===null,'unknown markup');
+$db->query('DELETE FROM trial_offers WHERE id=23');
 echo "PASS\n";

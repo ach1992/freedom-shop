@@ -2,6 +2,7 @@
 declare(strict_types=1);
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
 require_once __DIR__.'/WorkingDraft.php';
+require_once __DIR__.'/../Finance/TrialOfferLabels.php';
 require_once __DIR__.'/CampaignStageRoutes.php';
 require_once __DIR__.'/ManagementRoutes.php';
 require_once __DIR__.'/../Finance/CustomerGroupEditor.php';
@@ -51,7 +52,10 @@ function achbotBroadcastWorkingButtonDescription(array $button,?array $plans=nul
         $name=$plans[$button['plan'].':'.$button['category']]??null;
         $action.=' — '.($name===null?'#'.$button['plan'].' / #'.$button['category']:$name);
     }
-    elseif ($button['kind']==='trial' && isset($button['offer_id'])) $action.=' — #'.$button['offer_id'];
+    elseif ($button['kind']==='trial' && isset($button['offer_id'])) {
+        $action.=' — #'.$button['offer_id'];
+        if (isset($button['offer_round'])) $action.=' | '.achbotMessage('trial_admin.round',['value'=>$button['offer_round']]);
+    }
     return $button['text']."\n".$action;
 }
 function achbotBroadcastWorkingPlans(mysqli $db): array {
@@ -67,7 +71,7 @@ function achbotBroadcastWorkingPlanLabels(mysqli $db): array {
 }
 function achbotBroadcastWorkingTrialItems(mysqli $db,int $page): array {
     if ($page<0 || $page>intdiv(PHP_INT_MAX,20)-1) throw new DomainException('broadcast_draft_stale');
-    $q=achbotProviderStatement($db,'SELECT id,name FROM trial_offers ORDER BY priority DESC,id ASC LIMIT 21 OFFSET '.($page*20));
+    $q=achbotProviderStatement($db,'SELECT id,name,status,starts_at,ends_at,current_round FROM trial_offers ORDER BY priority DESC,id ASC LIMIT 21 OFFSET '.($page*20));
     try {return $q->get_result()->fetch_all(MYSQLI_ASSOC);} finally {$q->close();}
 }
 function achbotBroadcastWorkingSummary(mysqli $db,array $d,int $now,?array $facts=null,?string $modeLabel=null): array {
@@ -293,7 +297,7 @@ function achbotBroadcastWorkingView(mysqli $db,array $e,int $now): array {
         $offers=achbotBroadcastWorkingTrialItems($db,$page);
         $add(achbotMessage('broadcast.cta.trial_public'),'trial_public');
         foreach (array_slice($offers,0,20) as $offer)
-            $add('#'.$offer['id'].' — '.$offer['name'],'trial_'.$offer['id']);
+            $add(achbotTrialPickerLabel($offer,$now),'trial_'.$offer['id']);
         if ($page>0) $add(achbotMessage('payment.customer_groups.previous_page'),'trial_prev');
         if (count($offers)>20) $add(achbotMessage('payment.promotions.next'),'trial_next');
     } elseif ($screen==='button_plans') {
@@ -582,10 +586,11 @@ function achbotBroadcastWorkingAction(mysqli $db,array &$e,string $action,int $n
                 throw new DomainException('broadcast_draft_stale');
             $e['trial_page']=$page+($action==='trial_next'?1:-1);return;
         }
-        if ($action==='trial_public') unset($e['button_form']['button']['offer_id']);
+        if ($action==='trial_public') unset($e['button_form']['button']['offer_id'],$e['button_form']['button']['offer_round']);
         elseif (preg_match('/^trial_([1-9][0-9]*)$/D',$action,$m) &&
-            in_array($m[1],array_map('strval',array_column(array_slice($offers,0,20),'id')),true)) {
+            ($index=array_search($m[1],array_map('strval',array_column(array_slice($offers,0,20),'id')),true))!==false) {
             $e['button_form']['button']['offer_id']=(int)$m[1];
+            $e['button_form']['button']['offer_round']=(int)$offers[$index]['current_round'];
         } else throw new DomainException('broadcast_draft_stale');
         $e['button_form']['offer_selected']=true;unset($e['trial_page']);achbotBroadcastWorkingButtonNext($e);return;
     }

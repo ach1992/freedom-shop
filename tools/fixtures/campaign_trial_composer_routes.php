@@ -48,7 +48,7 @@ $json=$connection->real_escape_string(json_encode($e,JSON_THROW_ON_ERROR));
 $connection->query("UPDATE users SET step='broadcastCompose',temp='$json' WHERE userid=9001");
 $e=routeAction('button_add');
 $e=routeAction('kind_trial');
-checkRoute($e['screen']==='button_trial' && str_contains(json_encode($events,JSON_UNESCAPED_UNICODE),'Offer 1'),'named picker');
+checkRoute($e['screen']==='button_trial' && str_contains(json_encode($events,JSON_UNESCAPED_UNICODE),'متوقف | #1 — Offer 1'),'named picker');
 $old=$e['token'];
 $e=routeAction('trial_25');
 checkRoute($e['screen']==='button_trial' && $events[0][0]==='alert','forged off-page');

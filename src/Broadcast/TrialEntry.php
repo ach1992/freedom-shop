@@ -31,7 +31,15 @@ function achbotBroadcastTrialGuard(mysqli $db,int $actor,int $broadcast,int $mes
     if (!$found) return null;
     $found=false;
     foreach (achbotBroadcastButtonRows($row) as $buttons) foreach ($buttons as $button)
-        if ($button['kind']==='trial' && ($button['offer_id']??0)===$offer) $found=true;
+        if ($button['kind']==='trial' && ($button['offer_id']??0)===$offer) {
+            // Identical callbacks cannot distinguish duplicate buttons. All pinned rounds must agree.
+            if (isset($button['offer_round'])) {
+                $current=achbotProviderRow($db,'SELECT current_round FROM trial_offers WHERE id=?'.($lock?' FOR UPDATE':''),
+                    'i',[$offer]);
+                if (!$current || (int)$current['current_round']!==$button['offer_round']) return null;
+            }
+            $found=true;
+        }
     if (!$found) return null;
     $snapshot=json_decode((string)$row['audience_snapshot'],true,32,JSON_THROW_ON_ERROR);
     $campaign=0;

@@ -14,6 +14,7 @@ PHP = r"""
 mysqli_report(MYSQLI_REPORT_ERROR|MYSQLI_REPORT_STRICT);
 require $argv[1].'/src/Telegram/Conversation.php';
 require $argv[1].'/src/Finance/CustomerGroupEditor.php';
+require $argv[1].'/src/Finance/Routes/CustomerGroups.php';
 require $argv[1].'/src/Finance/Routes/TrialOfferAdministration.php';
 $connection=new mysqli('localhost','root','',$argv[3],0,$argv[2]);
 $connection->set_charset('utf8mb4');
@@ -82,6 +83,7 @@ try {
         ($data!=='' && !\AchBot\Telegram\Conversation\verifiedCallback($update,$from_id,55)) ||
         !achbotAdminCanFor($connection,$from_id,$admin,'operations')) throw new DomainException('denied');
     $handled=achbotTrialAdminRoute($userInfo,$state,$data!=='',$data,$text,1800000000);
+    if (!$handled) $handled=achbotGroupRoute($userInfo,$state,$data!=='',$data,$text,1800000000);
     $current=achbotProviderRow($connection,'SELECT step,temp FROM users WHERE userid=?','i',[$from_id]);
     echo json_encode(['handled'=>$handled,'events'=>$events,'state'=>json_decode($current['temp']??'null',true)],JSON_THROW_ON_ERROR);
 } catch (Throwable $e) {echo json_encode(['error'=>get_class($e).':'.$e->getMessage()]);}
@@ -145,6 +147,23 @@ def check():
                         state = view["state"]
                     assert state["screen"] == "save"
                     return action(state, "save") if save else view
+                route(data="promoTrialCreate")
+                sql("UPDATE customer_segments SET archived_at=NOW()")
+                empty = route(text="0")
+                assert "بایگانی" in str(empty["events"])
+                sql("UPDATE customer_segments SET archived_at=NULL")
+                def group_action(view, name):
+                    return route(data=f"promoSG_{view['state']['token']}_{name}")
+                nested = action(empty["state"], "newgroup")
+                returned = group_action(nested, "back")
+                assert returned["state"]["terms"]["name"]=="0"
+                restored = action(returned["state"], "refresh")
+                action(restored["state"], "newgroup")
+                created = group_action(group_action(route(text="Inline group"), "preview"), "confirm")
+                assert created["state"]["field"]=="server" and created["state"]["terms"]["name"]=="0"
+                assert str(created["state"]["terms"]["group_id"]) == sql("SELECT id FROM customer_segments WHERE title='Inline group'")
+                sql("UPDATE customer_segments SET archived_at=NOW() WHERE title='Inline group'")
+                assert "Group one" in str(restored["events"]) and restored["state"]["terms"]["name"]=="0"
                 listing = route(data="promoTrialList_0")
                 assert "promoTrialCreate" in str(listing["events"])
                 sql("""INSERT INTO customer_segments(id,title,definition,revision)
@@ -257,7 +276,8 @@ def check():
                     picker = route(text="Back test")
                     rejected_back(old_back)
                     destination = route(data=back_button(picker))
-                    check_destination(destination, edit)
+                    assert destination['state']['field']=='name' and destination['state']['terms']['name']=='Back test'
+                    check_destination(route(data=back_button(destination)), edit)
                     if edit:
                         rejected_back(old_back)
 
@@ -266,7 +286,9 @@ def check():
                     review = wizard(start, "Back test", 10, "1 GB", 10, save=False)
                     rejected_back(old_back)
                     review_back = back_button(review)
-                    check_destination(route(data=review_back), edit)
+                    previous_field = route(data=review_back)
+                    assert previous_field['state']['field']=='end'
+                    assert previous_field['state']['terms']['name']=='Back test'
                     current = start_wizard(edit)
                     rejected_back(review_back)
                     check_destination(route(data=back_button(current)), edit)
@@ -327,6 +349,12 @@ def check():
                 assert "stale" in call(n + 1, data=f"promoTrial_{regrant['state']['token']}_confirm")["error"]
                 n += 1
                 detail = route(data=f"promoTrialOpen_{first_id}")
+                current_report = action(detail["state"], "report")
+                past = action(current_report["state"], "older")
+                assert past["state"]["report_round"] == 1 and "نوبت 1" in str(past["events"])
+                latest = action(past["state"], "newer")
+                assert latest["state"]["report_round"] == 2
+                detail = action(latest["state"], "back")
                 resume = action(detail["state"], "resume")
                 action(resume["state"], "confirm")
                 detail = route(data=f"promoTrialOpen_{first_id}")

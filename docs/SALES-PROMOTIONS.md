@@ -30,8 +30,7 @@ pausing is never a modification of an issued invoice or funded service.
 
 ## Group trial offers
 
-An operations-authorized administrator opens Bot Settings → «🎁 پیشنهادهای
-تست گروهی». Create an existing dynamic customer group first, for example one
+An operations-authorized administrator opens «📈 فروش و بازاریابی» → «🎁 پیشنهادهای تست». Create a dynamic customer group in the picker or select an existing one, for example one
 whose conditions exclude customers with a valid subscription. In «ساخت
 پیشنهاد», enter a name, select a named existing group, active server and
 active zero-price plan on that server using the paginated buttons, then enter
@@ -54,7 +53,7 @@ When a group offer applies, the main menu displays it in preference to the
 public trial row; otherwise the ordinary row follows its existing rules.
 
 The offer detail allows pause, edit, regrant, customer overlap inspection and
-current-round reporting. Editing saves the offer paused. A confirmed new round
+round-by-round reporting. Editing saves the offer paused. A confirmed new round
 also pauses it for review; reopen separately. Pause, reopen, edits and adding a
 campaign entry do not replenish the current round. One claim is allowed per
 customer, offer and round; a new round is an explicit new allowance, still
@@ -71,6 +70,15 @@ another offer's plan availability. Unknown or unavailable group evidence is
 not a positive match. Recheck current terms and membership at confirmation;
 an already claimed higher-priority offer is not an automatic grant of a
 lower-priority offer.
+
+Picker refresh retains entered terms. Back within the offer wizard moves one
+field back. Creating a group returns to the same offer and selects the new
+group on confirmation. Historical round reports omit today's audience preview.
+
+New named trial buttons selected through the Native composer retain the
+selected offer_round in the message definition. Regrant requires reselecting
+the destination for the new round. Older definitions without a round keep
+their original behavior. Public buttons have no offer or round.
 
 The direct menu and campaign path use the same claim identity, unique to
 customer, offer and round. Confirmation shows actual offer volume, duration and
@@ -92,7 +100,7 @@ outcomes under the [Native recovery contract](WALLET-FIRST-ARCHITECTURE.md#nativ
 do not reset flags or blindly replay. Customer delivery is separate from
 verified provisioning.
 
-The current-round offer report separates claims, provisioned, pending, failed
+The selected-round offer report separates claims, provisioned, pending, failed
 and unknown, with totals, unattributed claims and campaign buckets. Later paid
 purchases count verified full-success checkout BUY operations with a positive
 net debit and an exact completion instant strictly after the claim; free
