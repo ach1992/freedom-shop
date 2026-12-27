@@ -6,9 +6,34 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
 }
 require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
 
+$campaignTrial=null;
+if (preg_match('/\AbcTrial_([1-9][0-9]*)_(0|[1-9][0-9]*)\z/D',(string)$data,$parts)) {
+    require_once __DIR__.'/../Broadcast/TrialEntry.php';
+    try {
+        $campaignTrial=achbotWebhookIngressAuthenticated() &&
+            \AchBot\Telegram\Conversation\verifiedCallback($update,(int)$from_id,(int)$message_id)
+            ? achbotBroadcastTrialGuard($connection,(int)$from_id,(int)$parts[1],(int)$message_id,(int)$parts[2],time()) : null;
+        if ($campaignTrial===null) {
+            alert(achbotMessage('purchase.trial_catalogue.get_test_account.alert.d1ae7ac011'),true);return;
+        }
+        if ((int)$parts[2]>0) {
+            if (!function_exists('achbotTrialOfferCampaignEntry')) {
+                alert(achbotMessage('purchase.trial_catalogue.get_test_account.alert.d1ae7ac011'),true);return;
+            }
+            achbotTrialOfferCampaignEntry($connection,(int)$from_id,(int)$parts[2],$campaignTrial);
+            return;
+        }
+    } catch (Throwable $error) {
+        error_log('achbot_campaign_trial_entry_failed broadcast_id='.(int)$parts[1].' class='.get_class($error));
+        alert(achbotMessage('purchase.trial_catalogue.get_test_account.alert.d1ae7ac011'),true);return;
+    }
+}
 
-if ($data==="getTestAccount") {
-    if (($botState['testAccount']??'off')!=='on') return;
+if ($data==="getTestAccount" || $campaignTrial!==null) {
+    if (($botState['testAccount']??'off')!=='on') {
+        if ($campaignTrial!==null) alert(achbotMessage('purchase.trial_catalogue.get_test_account.alert.d1ae7ac011'),true);
+        return;
+    }
     if (in_array($userInfo['freetrial']??null,['used','reserved'],true) && $from_id!=$admin) {
         alert(achbotMessage('purchase.trial_catalogue.get_test_account.alert.0143c681c4'));
         return;
@@ -22,8 +47,10 @@ if ($data==="getTestAccount") {
     $keyboard=[];
     foreach ($plans as $row) {
         $keyboard[]=[['text'=>$row['category_title'].' '.$row['title'],
-            'callback_data'=>'freeTrial'.$row['id'].'_normal']];
+            'callback_data'=>$campaignTrial===null?'freeTrial'.$row['id'].'_normal':
+                'bcTrialPlan_'.$parts[1].'_'.$message_id.'_'.$row['id']]];
     }
     $keyboard[]=[['text'=>achbotMessage('legacy_buttons.back_to_main'),'callback_data'=>'navHome']];
-    editText($message_id,achbotMessage('labels.select_option'),json_encode(['inline_keyboard'=>$keyboard]),"HTML");
+    if ($campaignTrial===null) editText($message_id,achbotMessage('labels.select_option'),json_encode(['inline_keyboard'=>$keyboard]),"HTML");
+    else sendMessage(achbotMessage('labels.select_option'),json_encode(['inline_keyboard'=>$keyboard]),"HTML");
 }

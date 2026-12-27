@@ -36,7 +36,7 @@ function achbotDeliveryMaintainPending(mysqli $db,int $limit=4,float $budgetSeco
             FROM payment_delivery_intents d LEFT JOIN service_operations o ON o.id=d.service_operation_id
             LEFT JOIN service_effects e ON e.id=d.effect_id
             WHERE d.state IN ('pending','dispatching')
-                AND (o.stage='completed' OR (d.service_operation_id IS NULL AND e.source_kind IN ('free_trial','admin_bulk')
+                AND (o.stage='completed' OR (d.service_operation_id IS NULL AND e.source_kind IN ('free_trial','free_trial_offer','admin_bulk')
                     AND e.state='local_recorded'))
                 AND (d.next_attempt_at IS NULL OR d.next_attempt_at<=NOW(6))
             ORDER BY COALESCE(d.next_attempt_at,d.updated_at),d.id LIMIT {$limit}");

@@ -1,0 +1,60 @@
+<?php
+declare(strict_types=1);
+mysqli_report(MYSQLI_REPORT_ERROR|MYSQLI_REPORT_STRICT);
+$db=new mysqli('localhost','root','',$argv[2],0,$argv[1]);
+$db->set_charset('utf8mb4');
+require_once __DIR__.'/../../src/Broadcast/ComposerRoutes.php';
+require_once __DIR__.'/../../src/Broadcast/TrialEntry.php';
+function check(bool $condition,string $case): void {
+    if (!$condition) throw new RuntimeException($case);
+}
+$trial=achbotMessage('broadcast.cta.trial');
+check($trial==='🎁 دریافت تست رایگان','label');
+$e=['screen'=>'button_kind','button_form'=>['index'=>0,'button'=>['kind'=>'buy','text'=>'']],
+    'draft'=>achbotBroadcastWorkingDraft()];
+$e['draft']['content']['type']='text';
+achbotBroadcastWorkingAction($db,$e,'kind_trial',1700000000);
+check($e['screen']==='button_trial','composer offer prompt');
+achbotBroadcastWorkingInput($e,(object)['text'=>'23']);
+check($e['draft']['buttons']===[[['kind'=>'trial','text'=>$trial,'offer_id'=>23]]],'composer offer');
+$job=['id'=>42,'type'=>'text','button_definition'=>json_encode($e['draft']['buttons'],JSON_THROW_ON_ERROR)];
+$markup=achbotBroadcastButtonMarkup($job,'fixturebot');
+check(json_decode($markup,true)['inline_keyboard'][0][0]['callback_data']==='bcTrial_42_23','delivery markup');
+check(achbotBroadcastButtonDefinition($job['button_definition'])===$e['draft']['buttons'],'draft roundtrip');
+$stage=achbotCampaignStageNew();
+$stage['message']['title']='Fixture stage';
+$stage['message']['content']=array_replace($stage['message']['content'],['type'=>'text','text'=>'x','text_html'=>'x']);
+$stage['message']['buttons']=$e['draft']['buttons'];
+$config=['mode'=>'schedule','start_at'=>1700000000,'period_seconds'=>0,'grace_seconds'=>300,'cooldown_seconds'=>0];
+$scheduled=achbotCampaignStageJob($stage,['kind'=>'campaign_stage'], $config,str_repeat('a',32),1700000000);
+check(achbotBroadcastButtonDefinition($scheduled['button_definition'])===$e['draft']['buttons'],'campaign stage scheduled definition');
+foreach ([0,-1,'23',null] as $bad) {
+    try {
+        achbotBroadcastButtonDefinition(json_encode([[['kind'=>'trial','text'=>'x','offer_id'=>$bad]]],JSON_THROW_ON_ERROR));
+        throw new RuntimeException('invalid offer accepted');
+    } catch (DomainException $expected) {}
+}
+$db->query("INSERT INTO discounts(id,hash_id,type,amount,expire_date,expire_count,rule_mode,starts_at,ends_at)
+    VALUES(31,'fixture','amount',1,0,-1,'campaign',100,2000000000)");
+$db->query("INSERT INTO send_list(id,type,state,title,text,text_html) VALUES(40,'text',5,'template','x','x')");
+$db->query("INSERT INTO broadcast_automations(id,template_job_id,actor,actor_row_id,revision,approval_token,mode,start_at,period_seconds,grace_seconds,cooldown_seconds,next_due,campaign_id,campaign_stage_key,campaign_stage_position)
+    VALUES(41,40,9001,(SELECT id FROM users WHERE userid=9001),REPEAT('a',32),REPEAT('b',24),'schedule',100,0,300,0,100,31,REPEAT('c',32),0)");
+$definition=$db->real_escape_string($job['button_definition']);
+$savedMarkup=$db->real_escape_string($markup);
+$snapshot=$db->real_escape_string('{"kind":"campaign_stage","campaign_id":31}');
+$db->query("INSERT INTO send_list(id,type,state,audience_snapshot,audience_frozen_at,confirmed_by,delivery_purpose,automation_id,occurrence_at,automation_actor_row_id,button_definition)
+    VALUES(42,'text',3,'$snapshot',NOW(6),9001,'marketing',41,100,(SELECT id FROM users WHERE userid=9001),'$definition')");
+$db->query("INSERT INTO broadcast_recipients(broadcast_id,user_row_id,userid,delivery_state,attempted_at,resolved_at)
+    SELECT 42,id,userid,'acknowledged',NOW(6),NOW(6) FROM users WHERE userid=1001");
+$db->query("INSERT INTO bc_messages(broadcast_id,userid,message_id,reply_markup) VALUES(42,1001,777,'$savedMarkup')");
+check(achbotBroadcastTrialGuard($db,1001,42,777,23,1700000000)===31,'eligible campaign');
+check(achbotBroadcastTrialGuard($db,9001,42,777,23,1700000000)===null,'forwarded');
+check(achbotBroadcastTrialGuard($db,1001,42,778,23,1700000000)===null,'wrong message');
+check(achbotBroadcastTrialGuard($db,1001,42,777,24,1700000000)===null,'wrong offer');
+check(achbotBroadcastTrialGuard($db,1001,42,777,23,2000000000)===null,'expired');
+$db->query("UPDATE discounts SET is_active=0 WHERE id=31");
+check(achbotBroadcastTrialGuard($db,1001,42,777,23,1700000000)===null,'paused');
+$db->query("UPDATE discounts SET is_active=1 WHERE id=31");
+$db->query("UPDATE bc_messages SET reply_markup=NULL WHERE broadcast_id=42");
+check(achbotBroadcastTrialGuard($db,1001,42,777,23,1700000000)===null,'unknown markup');
+echo "PASS\n";

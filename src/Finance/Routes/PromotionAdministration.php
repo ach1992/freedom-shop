@@ -13,6 +13,7 @@ require_once __DIR__.'/../CustomerGroupEditor.php';
 require_once __DIR__.'/CustomerGroups.php';
 require_once __DIR__.'/CommercialPromotions.php';
 require_once __DIR__.'/../../Panel/ProviderRuntime.php';
+require_once __DIR__.'/TrialOfferAdministration.php';
 
 function achbotPromotionHomeView(): array {
     return [achbotMessage('legacy_buttons.discount_settings')."\n\n".achbotMessage('payment.promotions.hub_help'),achbotPromotionKeyboard([
@@ -464,6 +465,7 @@ try {
     if (!achbotDiscountStorageReady($connection)) throw new RuntimeException('promotion_storage');
     $promoStep=($userInfo['step']??'')==='promoEdit';
     $promoEditor=$promoStep?json_decode((string)$userInfo['temp'],true,512,JSON_THROW_ON_ERROR):null;
+    if (achbotTrialAdminRoute($userInfo,$promoEditor,$promoCallback,(string)($data??''),(string)($text??''),$promoNow)) return;
     if (achbotGroupRoute($userInfo,$promoEditor,$promoCallback,(string)($data??''),(string)($text??''),$promoNow)) return;
     if (achbotCommercialRoute($userInfo,$promoEditor,$promoCallback,(string)($data??''),(string)($text??''),$promoNow)) return;
     // A detail's return location is carried in the existing actor-bound
@@ -839,11 +841,11 @@ try {
         'promotion_campaign_audience_migration'=>achbotMessage('payment.campaigns.migration_required'),
         'promotion_coupon_audience_migration','promotion_coupon_target_migration','promotion_rule_config_missing'=>achbotMessage('payment.coupons.migration_required'),
         'discount_code_invalid'=>achbotMessage('payment.promotions.guide_code_input'),
-        'promotion_group_unavailable'=>achbotMessage('payment.promotions.health_unavailable_group'),
+        'promotion_group_unavailable','trial_offer_group_unavailable'=>achbotMessage('payment.promotions.health_unavailable_group'),
         'segment_reference_cycle'=>achbotMessage('payment.promotions.rich_group_cycle'),
         'promotion_target_unavailable'=>achbotMessage('payment.promotions.health_unavailable_target'),
         'discount_code_exists'=>achbotMessage('payment.promotions.error_code_exists'),
-        'promotion_draft_target_changed','promotion_editor_stale','promotion_draft_stale','promotion_preview_stale'=>achbotMessage('payment.promotions.error_stale'),
+        'promotion_draft_target_changed','promotion_editor_stale','promotion_draft_stale','promotion_preview_stale','trial_offer_stale'=>achbotMessage('payment.promotions.error_stale'),
         'promotion_copy_quota_unknown'=>achbotMessage('payment.promotions.copy_quota_unknown'),
         'promotion_capacity_changed','promotion_capacity_below_holds_or_restore'=>achbotMessage('payment.promotions.error_capacity_changed'),
         'audience_empty_group'=>achbotMessage('payment.promotions.empty_group_error'),

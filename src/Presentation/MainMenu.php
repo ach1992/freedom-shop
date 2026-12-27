@@ -35,6 +35,18 @@ function achbotMainMenuForContext($connection,$userInfo,$from_id,$admin,$botStat
     $canBuy=achbotCustomerSaleAllowed($botState,(int)$from_id,(int)$admin);
     $cooperationUrl = \AchBot\Presentation\Text\configuredDestination($botState,'cooperationUrl',true);
     $helpChannelUrl = \AchBot\Presentation\Text\configuredDestination($botState,'helpChannel');
+    $groupTrial=false;
+    $trialLookupFailed=false;
+    if ($connection instanceof mysqli) {
+        require_once __DIR__.'/../Purchase/TrialOfferEntry.php';
+        try {
+            $groupTrial=achbotTrialOfferEntryTransaction($connection,
+                static fn()=>achbotTrialOfferSelectLocked($connection,(int)$from_id,time()))!==null;
+        } catch (Throwable $error) {
+            $trialLookupFailed=true;
+            error_log('achbot_trial_menu_unavailable class='.get_class($error));
+        }
+    }
 
     if(($botState['agencyState'] ?? 'off') == "on" && $userInfo['is_agent'] == 1){
 		$mainKeys = array_merge($mainKeys, [
@@ -64,8 +76,9 @@ function achbotMainMenuForContext($connection,$userInfo,$from_id,$admin,$botStat
     $mainKeys = array_merge($mainKeys, [
         // Owner-approved conditional row: free trial precedes account/view
         // whenever the unchanged eligibility gate makes it visible.
-        ((($botState['testAccount'] ?? 'off') == "on" && ($from_id == $admin || $userInfo['freetrial'] != 'used')) ?
-            [['text'=>\achbotMessage('legacy_buttons.test_account'),'callback_data'=>"getTestAccount"]] : []),
+        ($groupTrial ? [['text'=>achbotMessage('trial_offer.button'),'callback_data'=>'trialOffer']] :
+        ((!$trialLookupFailed && ($botState['testAccount'] ?? 'off') == "on" && ($from_id == $admin || $userInfo['freetrial'] != 'used')) ?
+            [['text'=>\achbotMessage('legacy_buttons.test_account'),'callback_data'=>"getTestAccount"]] : [])),
         [
             ['text'=>\achbotMessage('legacy_buttons.my_info'),'callback_data'=>"myInfo"],
             ['text'=>\achbotMessage('legacy_buttons.my_subscriptions'),'callback_data'=>

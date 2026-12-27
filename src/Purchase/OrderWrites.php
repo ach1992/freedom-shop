@@ -246,8 +246,8 @@ if (!function_exists('achbotImportedOrderOrigin')) {
             return false;
         }
         if (!in_array($account['state'],['linked','mutating'],true)) return false;
-        // Importing a link cannot turn an ordinary trial into a commercial service.
-        if ($account['source_kind']==='free_trial') return false;
+        // Importing a link cannot turn any trial into a commercial service.
+        if (in_array($account['source_kind'],['free_trial','free_trial_offer'],true)) return false;
         // An imported local reference has its own proven origin, even when
         // attached to an already-existing physical account.
         if (achbotOrderImportOrigin($db,$order,$lock)!==null) return true;

@@ -112,6 +112,54 @@ CREATE TABLE `customer_segments` (
   CONSTRAINT `ck_segment_definition_json` CHECK (json_valid(`definition`))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+CREATE TABLE `trial_offer_guard` (
+  `id` tinyint(3) unsigned NOT NULL,
+  PRIMARY KEY (`id`),
+  CONSTRAINT `ck_trial_offer_guard` CHECK (`id`=1)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+INSERT INTO `trial_offer_guard` (`id`) VALUES (1);
+CREATE TABLE `trial_offers` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `name` varchar(255) NOT NULL,
+  `group_id` int(11) NOT NULL,
+  `plan_id` int(11) NOT NULL,
+  `server_id` int(11) NOT NULL,
+  `volume_bytes` bigint(20) unsigned NOT NULL,
+  `duration_seconds` bigint(20) unsigned NOT NULL,
+  `eligibility` varchar(12) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `priority` int(11) NOT NULL DEFAULT 0,
+  `status` varchar(12) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'paused',
+  `starts_at` bigint(20) DEFAULT NULL,
+  `ends_at` bigint(20) DEFAULT NULL,
+  `current_round` int(10) unsigned NOT NULL DEFAULT 1,
+  `revision` char(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_trial_offer_priority` (`status`,`priority`,`id`),
+  CONSTRAINT `ck_trial_offer_terms` CHECK (char_length(trim(`name`))>0 AND `group_id`>0 AND `plan_id`>0 AND `server_id`>0 AND `volume_bytes`>0 AND `duration_seconds`>0 AND `current_round`>0 AND `eligibility` IN ('first','regrant','both') AND `status` IN ('open','paused') AND (`starts_at` IS NULL OR `starts_at`>0) AND (`ends_at` IS NULL OR `ends_at`>0) AND (`starts_at` IS NULL OR `ends_at` IS NULL OR `ends_at`>`starts_at`))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `trial_offer_rounds` (
+  `offer_id` int(11) NOT NULL,
+  `round_no` int(10) unsigned NOT NULL,
+  `created_by` bigint(20) NOT NULL,
+  `created_at` datetime(6) NOT NULL DEFAULT current_timestamp(6),
+  PRIMARY KEY (`offer_id`,`round_no`),
+  CONSTRAINT `fk_trial_round_offer` FOREIGN KEY (`offer_id`) REFERENCES `trial_offers` (`id`),
+  CONSTRAINT `ck_trial_round_identity` CHECK (`round_no`>0 AND `created_by`>0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `trial_claims` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `offer_id` int(11) NOT NULL,
+  `round_no` int(10) unsigned NOT NULL,
+  `user_row_id` int(11) NOT NULL,
+  `userid` bigint(20) NOT NULL,
+  `snapshot` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  `created_at` datetime(6) NOT NULL DEFAULT current_timestamp(6),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_trial_claim` (`offer_id`,`round_no`,`userid`),
+  KEY `idx_trial_claim_user` (`userid`,`id`),
+  CONSTRAINT `fk_trial_claim_round` FOREIGN KEY (`offer_id`,`round_no`) REFERENCES `trial_offer_rounds` (`offer_id`,`round_no`),
+  CONSTRAINT `ck_trial_claim_identity` CHECK (`user_row_id`>0 AND `userid`>0 AND json_valid(`snapshot`))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `promotion_admin_drafts` (

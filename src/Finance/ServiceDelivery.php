@@ -174,8 +174,9 @@ function achbotServiceDeliveryInsertBindingLocked(mysqli $db,array $b,array $pac
 
 function achbotNonpaidDeliverySourceValid(int $owner,int $ordinal,mixed $kind,mixed $ref): bool {
     return $owner>0 && $ordinal>0 && is_string($ref) &&
+        ($kind==='free_trial_offer'?($ordinal===1 && preg_match('/^trial_offer:'.$owner.':[1-9][0-9]*$/D',$ref)===1):
         ($kind==='free_trial'?($ordinal===1 && preg_match('/^(?:trial:'.$owner.'|trial_admin:'.$owner.':[1-9][0-9]*)$/D',$ref)===1):
-            ($kind==='admin_bulk' && preg_match('/^bulk:'.$owner.':[1-9][0-9]*$/D',$ref)===1));
+            ($kind==='admin_bulk' && preg_match('/^bulk:'.$owner.':[1-9][0-9]*$/D',$ref)===1)));
 }
 
 /** A nonpaid CREATE has the same physical identity and delivery parts, but
@@ -197,6 +198,14 @@ function achbotNonpaidDeliveryBinding(mysqli $db,int $effectId,int $orderId): ar
         !is_string($o['provider_remote_created_at']) ||
         $o['provider_remote_created_at']!==$e['provider_remote_created_at'])
         throw new RuntimeException('delivery_nonpaid_source_conflict');
+    if ($kind==='free_trial_offer') {
+        $claimId=(int)substr($ref,strlen('trial_offer:'.$owner.':'));
+        $claim=achbotProviderRow($db,'SELECT user_row_id,userid FROM trial_claims WHERE id=? FOR UPDATE','i',[$claimId]);
+        $user=achbotProviderRow($db,'SELECT id FROM users WHERE userid=? FOR UPDATE','i',[$owner]);
+        if (!$claim || !$user || (int)$claim['userid']!==$owner ||
+            (int)$claim['user_row_id']!==(int)$user['id'])
+            throw new RuntimeException('delivery_nonpaid_source_conflict');
+    }
     achbotProviderAssertOriginalCredentialsCurrent($e);
     return ['v'=>3,'service_id'=>null,'source_kind'=>$kind,'source_ref'=>$ref,'ordinal'=>$ordinal,
         'user_id'=>$owner,'effect_id'=>$effectId,'order_id'=>$orderId,

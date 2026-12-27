@@ -539,6 +539,7 @@ REQUIRED_SCENARIOS = {
         "obsolete_broadcast_authoring_callbacks_cannot_write",
         "actual_preview_retires_only_exact_old_controls_after_verified_new_approval",
         "current_composer_generation_editor_and_final_admission_atomic_rollback",
+        "campaign_trial_button_recipient_confirmation_and_group_entry",
         "actual_media_forward_explicit_copy_and_exact_preview_ack",
         "named_group_identity_search_page_and_consumed_scoped_draft_return",
         "actual_occurrence_history_pagination_private_content_stop_and_future_edit",

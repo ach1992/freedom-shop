@@ -68,7 +68,7 @@ if (preg_match('/^attentionDelivery([CS])_([1-9][0-9]{0,17})_([1-9][0-9]{0,8})(?
             $payId=$opId;$back='attentionService_'.$opId;
         } else {
             $e=achbotProviderRow($connection,"SELECT source_ref FROM service_effects
-                WHERE id=? AND source_kind IN ('free_trial','admin_bulk') AND state='local_recorded'",
+                WHERE id=? AND source_kind IN ('free_trial','free_trial_offer','admin_bulk') AND state='local_recorded'",
                 'i',[(int)$d['effect_id']]);
             if (!$e) throw new RuntimeException('delivery_review_stale');
             $payId=$e['source_ref'];
@@ -228,7 +228,7 @@ if (preg_match('/^attention(?:Inbox(?:_[1-9][0-9]{0,17})?|(?:Open)?Case_[1-9][0-
                   FROM payment_delivery_intents d JOIN service_effects e ON e.id=d.effect_id
                   JOIN payment_delivery_parts dp ON dp.intent_id=d.id
                   WHERE d.service_operation_id IS NULL
-                    AND e.source_kind IN ('free_trial','admin_bulk') AND e.state='local_recorded'
+                    AND e.source_kind IN ('free_trial','free_trial_offer','admin_bulk') AND e.state='local_recorded'
                     AND dp.state IN ('unknown','rejected')
                   GROUP BY d.id,d.user_id,e.source_ref
                 ) AS cases WHERE (?=0 OR case_cursor<?) ORDER BY case_cursor DESC LIMIT 13",

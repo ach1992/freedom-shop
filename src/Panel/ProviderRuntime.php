@@ -1250,6 +1250,8 @@ function achbotProviderRegistry(): array {
             'pin_payment'=>'achbotPgPinPayment',
             'target'=>'achbotPasarGuardEffectTargetAdapter','reserve'=>'achbotPasarGuardReserveEffectAdapter',
             'dispatch'=>'achbotPasarGuardDispatchEffectAdapter','link'=>'achbotPasarGuardLinkEffectAdapter',
+            'offer_recovery_observe'=>'achbotPgOfferRecoveryObserve',
+            'offer_recovery_apply'=>'achbotPgOfferRecoveryApplyLocked',
             'import_lookup'=>'achbotPasarGuardExistingUser','import_adopt'=>'achbotPasarGuardAdoptExistingLocked',
             'service_target'=>'achbotPasarGuardServiceTargetLocked',
             'service_checkout_pin'=>'achbotPasarGuardCheckoutPinMatches',
@@ -1281,10 +1283,14 @@ function achbotProviderRegistryEntryValid($type,$adapter): bool {
         !is_array($adapter) || !is_string($adapter['label']??null) ||
         preg_match('/^[a-z][a-z0-9_.]+$/D',$adapter['label'])!==1) return false;
     $required=achbotProviderRequiredOperations();
-    if (array_diff(array_keys($adapter),array_merge(['label','import_lookup','import_adopt','service_target','service_checkout_pin','service_checkout_history','service_execution','service_finalization','service_account_lock','service_subject_observe','service_history_identity','service_history_target','service_auto_reserve','service_resolution_lock','service_resolution_check','service_resolution_release'],$required))) return false;
+    if (array_diff(array_keys($adapter),array_merge(['label','import_lookup','import_adopt','service_target','service_checkout_pin','service_checkout_history','service_execution','service_finalization','service_account_lock','service_subject_observe','service_history_identity','service_history_target','service_auto_reserve','service_resolution_lock','service_resolution_check','service_resolution_release','offer_recovery_observe','offer_recovery_apply'],$required))) return false;
     foreach ($required as $operation)
         if (!is_string($adapter[$operation]??null) || !is_callable($adapter[$operation]))
             return false;
+    if (isset($adapter['offer_recovery_observe'])!==isset($adapter['offer_recovery_apply'])) return false;
+    foreach (['offer_recovery_observe','offer_recovery_apply'] as $operation)
+        if (array_key_exists($operation,$adapter) &&
+            (!is_string($adapter[$operation]) || !is_callable($adapter[$operation]))) return false;
     // A registered paid service kind must have both execution and finalization.
     foreach (['service_target','service_checkout_pin','service_checkout_history','service_account_lock','service_subject_observe','service_history_identity','service_history_target','service_auto_reserve','service_resolution_lock','service_resolution_check','service_resolution_release'] as $operation)
         if (array_key_exists($operation,$adapter) &&
@@ -1412,7 +1418,7 @@ function achbotProviderDispatchReservedAccount(
     if (!$q) throw new RuntimeException('effect_dispatch_missing');
     $q->bind_param('i',$effectId);$q->execute();$effect=$q->get_result()->fetch_assoc();$q->close();
     if (!$effect || $effect['pay_row_id']!==null ||
-        !in_array($effect['source_kind'],['free_trial','admin_bulk'],true) || $effect['state']!=='dispatching')
+        !in_array($effect['source_kind'],['free_trial','free_trial_offer','admin_bulk'],true) || $effect['state']!=='dispatching')
         throw new RuntimeException('nonpaid_effect_dispatch_invalid');
     return ($adapter['dispatch'])($db,$effectId,$serverId,$group,$endpoint,$remark,$volume,$days,$planId,$operation,$expiry,$bytes,$p,$credentials);
 }

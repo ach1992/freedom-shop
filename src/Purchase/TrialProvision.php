@@ -6,6 +6,21 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
 }
 require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
 
+$trialCallback=(string)$data;
+if (preg_match('/\AbcTrialPlan_([1-9][0-9]*)_([1-9][0-9]*)_([1-9][0-9]*)\z/D',(string)$data,$campaignPlan)) {
+    require_once __DIR__.'/../Broadcast/TrialEntry.php';
+    try {
+        if (!achbotWebhookIngressAuthenticated() ||
+            !\AchBot\Telegram\Conversation\verifiedCallback($update,(int)$from_id,(int)$message_id) ||
+            achbotBroadcastTrialGuard($connection,(int)$from_id,(int)$campaignPlan[1],(int)$campaignPlan[2],0,time())===null) {
+            alert(achbotMessage('purchase.trial_provision.alert.efb178e861'),true);return;
+        }
+        $data='freeTrial'.$campaignPlan[3].'_normal';
+    } catch (Throwable $error) {
+        error_log('achbot_campaign_trial_confirmation_failed broadcast_id='.(int)$campaignPlan[1].' class='.get_class($error));
+        alert(achbotMessage('purchase.trial_provision.alert.efb178e861'),true);return;
+    }
+}
 
 if (preg_match('/\AfreeTrial([1-9][0-9]*)_normal\z/D',(string)$data,$match)) {
     $planId=(int)$match[1];
@@ -22,7 +37,7 @@ if (preg_match('/\AfreeTrial([1-9][0-9]*)_normal\z/D',(string)$data,$match)) {
     require_once __DIR__.'/../Finance/ServiceEffects.php';
     try {
         $trialSource=achbotNonPaymentSourceRef(
-            $update,(int)$from_id,'free_trial',(string)$data,
+            $update,(int)$from_id,'free_trial',$trialCallback,
             (int)$from_id===(int)$admin);
     } catch (Throwable $error) {
         alert(\achbotMessage('purchase.trial_provision.alert.fc60efd929'),true);

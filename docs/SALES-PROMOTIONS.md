@@ -51,6 +51,27 @@ partial retention, refunds, cancellation and unfunded drafts are not full
 successes. Compacted missing ACK evidence is not known zero. Conditions
 use the shared tree; unknown evidence does not establish a positive match.
 
+Campaign message buttons support `{"kind":"trial","text":"…"}`
+for the ordinary public trial and an optional positive integer `offer_id`
+for a group offer. The composer defaults to «🎁 دریافت تست رایگان» and
+accepts 0 for the public path. Preview is non-admitting; delivered callbacks
+require the exact acknowledged original recipient, message and keyboard.
+The campaign must still be active at entry and at confirmation. Public
+selection and confirmation also use the existing public trial checks.
+If original delivery evidence has been cleaned up or is unknown, the button
+fails closed.
+
+Group entry additionally requires the separately supplied
+`achbotTrialOfferCampaignEntry(mysqli $db, int $userId, int $offerId, int $campaignId)`
+owner; without it the button is unavailable. That owner must retain the
+original broadcast and message IDs for confirmation and call
+`achbotBroadcastTrialGuard` again with the original actor, offer and current
+time. The guard is not group membership, offer eligibility, allowance or
+Native-effect authorization, and does not lock the campaign. Authentication,
+current eligibility, lifecycle serialization and Native-effect safety remain
+with the group claim owner. No group offer or claim engine is supplied by the
+campaign button alone.
+
 Private preview and saving never enqueue customer messages. Final campaign
 confirmation materializes linked automation templates in the same transaction;
 the native automation scheduler admits a one-shot occurrence and freezes its
