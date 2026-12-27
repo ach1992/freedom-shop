@@ -36,7 +36,16 @@ $reminder=achbotCampaignTrialReminder($stage,0);
 check($reminder['message']['buttons']===$stage['message']['buttons'],'reminder destination');
 check($reminder['conditions']['conditions']===[
     ['kind'=>'stage_ack','stage'=>$stage['key']],
-    ['kind'=>'trial_claimed','offer_id'=>23,'round'=>1,'negated'=>true]],'scoped reminder');
+    ['kind'=>'trial_claimed','offer_id'=>23,'round'=>1,'negated'=>true,'follow_button'=>true]],'scoped reminder');
+$manual=['kind'=>'trial_claimed','offer_id'=>23,'round'=>1,'negated'=>true];
+$reminder['conditions']['conditions'][]=$manual;
+$edit=['campaign_stage'=>$reminder,'draft'=>$reminder['message'],'button_form'=>['index'=>0,
+    'button'=>array_replace($reminder['message']['buttons'][0][0],['offer_round'=>2])]];
+achbotBroadcastWorkingButtonCommit($edit);
+$nodes=$edit['campaign_stage']['conditions']['conditions'];
+check($nodes[1]['round']===2 && $nodes[2]===$manual,'only the generated exclusion follows the new round');
+$deps=[];$refs=[];
+check(achbotCampaignStageCondition($db,$nodes[1],1700000000,false,$deps,$refs)===array_replace($manual,['round'=>2]),'resolved reminder');
 $config=['mode'=>'schedule','start_at'=>1700000000,'period_seconds'=>0,'grace_seconds'=>300,'cooldown_seconds'=>0];
 $scheduled=achbotCampaignStageJob($stage,['kind'=>'campaign_stage'], $config,str_repeat('a',32),1700000000);
 check(achbotBroadcastButtonDefinition($scheduled['button_definition'])===$e['draft']['buttons'],'campaign stage scheduled definition');

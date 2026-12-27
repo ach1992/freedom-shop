@@ -126,8 +126,9 @@ campaign can stand alone or accompany commercial benefits. Only commercial
 benefits participate in checkout selection. Selecting a trial supplies the
 default button for new stages. Inspect existing stage buttons separately.
 A trial reminder requires previous delivery acknowledgement and excludes
-claims for the selected offer and round, regardless of entry source. The
-ordinary campaign reminder and public trial history predicate are unchanged.
+claims for the selected offer and round, regardless of entry source. Replacing
+the named reminder button updates its generated exclusion. Manually authored
+claim filters retain their original scope. The ordinary campaign reminder and public trial history predicate are unchanged.
 
 The report counts authenticated eligible offer entries, deduplicated by
 Telegram update ID. This is not a message view or proof of service delivery.

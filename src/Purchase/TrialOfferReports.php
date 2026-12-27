@@ -46,7 +46,7 @@ function achbotTrialLatestService(mysqli $db,array $claim,int $success): ?int {
           AND e.source_ref=CONCAT('trial_offer:',c.userid,':',c.id) AND e.ordinal=1
         LEFT JOIN orders_list o ON o.id=e.order_id AND o.provider_effect_id=e.id AND o.userid=c.userid
         WHERE c.user_row_id=? AND c.userid=? AND e.state='local_recorded' AND e.provider_state='linked'
-          AND (e.verified_at IS NULL OR UNIX_TIMESTAMP(e.verified_at)<=?)
+          AND (UNIX_TIMESTAMP(e.verified_at) IS NULL OR UNIX_TIMESTAMP(e.verified_at)<=?)
         ORDER BY instant IS NULL DESC,instant DESC LIMIT 2",'iii',
         [(int)$claim['user_row_id'],(int)$claim['userid'],intdiv($success,1000000)]);
     try {$rows=$q->get_result()->fetch_all(MYSQLI_ASSOC);} finally {$q->close();}

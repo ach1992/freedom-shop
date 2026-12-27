@@ -198,7 +198,9 @@ def check():
                     return call(offer=1,round=1)['after_provision']['windows']['3']['attribution_unknown']
                 assert ambiguous()==3
                 assert call("seal",id=6) is True and ambiguous()==0
-                sql("UPDATE orders_list SET provider_effect_id=NULL WHERE id=6")
+                sql("UPDATE service_effects SET verified_at='1960-01-01' WHERE id=6")
+                assert ambiguous()==3
+                sql("UPDATE service_effects SET verified_at='2024-01-01 00:01:00' WHERE id=6; UPDATE orders_list SET provider_effect_id=NULL WHERE id=6")
                 assert ambiguous()==3
                 sql("UPDATE orders_list SET provider_effect_id=6 WHERE id=6; UPDATE service_effects SET actor_userid=1002 WHERE id=6")
                 assert ambiguous()==3

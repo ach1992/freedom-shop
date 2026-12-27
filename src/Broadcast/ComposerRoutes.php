@@ -111,6 +111,12 @@ function achbotBroadcastWorkingButtonCommit(array &$e): void {
     elseif (isset($pos[$index])) {[$r,$c]=$pos[$index];$layout[$r][$c]=$button;}
     else throw new DomainException('broadcast_draft_stale');
     achbotBroadcastButtonDefinition(achbotBroadcastSnapshotJson($layout));
+    if (isset($e['campaign_stage']['conditions'],$button['offer_id'],$button['offer_round'])) {
+        require_once __DIR__.'/CampaignStages.php';
+        $first=!achbotCampaignTrialDestinations(['message'=>$e['draft']]);
+        if ($first || isset($buttons[$index]))
+            achbotCampaignTrialRetarget($e['campaign_stage']['conditions'],$first?null:$buttons[$index],$button);
+    }
     $e['draft']['buttons']=$layout;$e['screen']='buttons';$e['button_page']=intdiv($index,6);
     unset($e['button_form'],$e['picker']);
 }
