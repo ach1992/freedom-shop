@@ -603,6 +603,16 @@ def verify_service_modes():
         assert call('slice',now=t-480) is True
         assert len(ids(service_rule))==2
         assert transition(service_rule,'pause') is True
+        template=int(sql(f"SELECT template_job_id FROM broadcast_automations WHERE id={service_rule}"))
+        sql("INSERT INTO trial_offers(id,name,group_id,plan_id,server_id,volume_bytes,duration_seconds,eligibility,revision) VALUES(23,'Trial',1,7,2,100,86400,'both',REPEAT('a',32))")
+        pin=json.dumps([[dict(kind='trial',text='Trial',offer_id=23,offer_round=1)]])
+        sql(f"UPDATE send_list SET button_definition='{pin}' WHERE id={template}")
+        pinned=call('review',id=service_rule,now=t-480)
+        sql("UPDATE trial_offers SET current_round=2 WHERE id=23")
+        assert 'error' in call('review',id=service_rule,now=t-480)
+        assert 'error' in call('reapprove',id=service_rule,token=pinned['token'],now=t-480)
+        assert sql(f"SELECT state FROM broadcast_automations WHERE id={service_rule}")=='paused'
+        sql(f"UPDATE send_list SET button_definition=NULL WHERE id={template}")
         re=call('review',id=service_rule,now=t-480)
         assert re['count']==4 and re['job']['delivery_purpose']=='service',re
         assert call('reapprove',id=service_rule,token=re['token'],now=t-480) is True

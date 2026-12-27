@@ -41,10 +41,10 @@ function achbotTrialOfferReportFinish(array $bucket): array {
 }
 // Compare all verified offer services of this owner. Equal-second ordering is unknown.
 function achbotTrialLatestService(mysqli $db,array $claim,int $success): ?int {
-    $q=achbotProviderStatement($db,"SELECT c.*,UNIX_TIMESTAMP(c.created_at) AS claimed_s,e.id AS effect_id,UNIX_TIMESTAMP(e.verified_at) AS instant
+    $q=achbotProviderStatement($db,"SELECT c.*,o.id AS linked_order,UNIX_TIMESTAMP(c.created_at) AS claimed_s,e.id AS effect_id,UNIX_TIMESTAMP(e.verified_at) AS instant
         FROM trial_claims c JOIN service_effects e ON e.source_kind='free_trial_offer'
-          AND e.source_ref=CONCAT('trial_offer:',c.userid,':',c.id) AND e.ordinal=1 AND e.actor_userid=c.userid
-        JOIN orders_list o ON o.id=e.order_id AND o.provider_effect_id=e.id AND o.userid=c.userid
+          AND e.source_ref=CONCAT('trial_offer:',c.userid,':',c.id) AND e.ordinal=1
+        LEFT JOIN orders_list o ON o.id=e.order_id AND o.provider_effect_id=e.id AND o.userid=c.userid
         WHERE c.user_row_id=? AND c.userid=? AND e.state='local_recorded' AND e.provider_state='linked'
           AND (e.verified_at IS NULL OR UNIX_TIMESTAMP(e.verified_at)<=?)
         ORDER BY instant IS NULL DESC,instant DESC LIMIT 2",'iii',
@@ -53,7 +53,7 @@ function achbotTrialLatestService(mysqli $db,array $claim,int $success): ?int {
     if (!isset($rows[0]['instant']) || (int)$rows[0]['instant']===intdiv($success,1000000) ||
         (isset($rows[1]) && $rows[1]['instant']===$rows[0]['instant'])) return null;
     $winner=$rows[0];
-    if ((int)$winner['dispatch_failed'] || !$winner['claimed_s'] ||
+    if (!$winner['linked_order'] || (int)$winner['dispatch_failed'] || !$winner['claimed_s'] ||
         (int)$winner['instant']<(int)$winner['claimed_s']) return null;
     if ((int)$winner['id']!==(int)$claim['id']) {
         // The current claim was validated by the report. Apply the same

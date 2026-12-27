@@ -382,6 +382,8 @@ function achbotAutomationReviewFacts(mysqli $db,int $actor,int $primary,int $id,
     $job=achbotProviderRow($db,'SELECT * FROM send_list WHERE id=? AND state=5'.($locked?' FOR UPDATE':''),'i',[(int)$rule['template_job_id']]);
     $snapshot=$job?achbotBroadcastDraftSnapshot($job):null;
     if (!$snapshot || !in_array($job['delivery_purpose'],['marketing','service'],true)) throw new DomainException('automation_template_unavailable');
+    require_once __DIR__.'/Buttons.php';
+    if (!achbotBroadcastTrialRoundsCurrent($db,$job,$locked)) throw new DomainException('trial_offer_stale');
     $config=achbotAutomationRuleConfig($rule);
     if ($campaign!==null) {
         if ($snapshot['kind']!=='campaign_stage' || $snapshot['campaign_id']!==(int)$campaign['id'] ||

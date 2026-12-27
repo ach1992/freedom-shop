@@ -208,8 +208,11 @@ function achbotAutomationRuleView(mysqli $db,int $actor,?int $message,int $id,?i
 function achbotBroadcastActionRouteError(int $actor,int $message,string $back,Throwable $e): void {
     if (!($e instanceof DomainException) && !($e instanceof InvalidArgumentException))
         error_log('achbot_automation_route actor='.$actor.' class='.get_class($e));
-    $error=achbotMessage($e->getMessage()==='broadcast_preview_content_unconfirmed'?
-        'broadcast.routes.preview_unavailable':'broadcast.auto.invalid_or_stale');
+    $error=achbotMessage(match($e->getMessage()) {
+        'broadcast_preview_content_unconfirmed'=>'broadcast.routes.preview_unavailable',
+        'trial_offer_stale'=>'broadcast.auto.trial_stale',
+        default=>'broadcast.auto.invalid_or_stale'
+    });
     achbotBroadcastCleanupEmit($actor,$message,$error,[
         achbotBroadcastCleanupButton(achbotMessage('legacy_buttons.back_button'),$back)]);
 }
