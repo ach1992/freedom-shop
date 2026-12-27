@@ -41,7 +41,7 @@ function achbotTrialOfferReportFinish(array $bucket): array {
 }
 // Compare all verified offer services of this owner. Equal-second ordering is unknown.
 function achbotTrialLatestService(mysqli $db,array $claim,int $success): ?int {
-    $q=achbotProviderStatement($db,"SELECT c.id,UNIX_TIMESTAMP(e.verified_at) AS instant
+    $q=achbotProviderStatement($db,"SELECT c.*,UNIX_TIMESTAMP(c.created_at) AS claimed_s,e.id AS effect_id,UNIX_TIMESTAMP(e.verified_at) AS instant
         FROM trial_claims c JOIN service_effects e ON e.source_kind='free_trial_offer'
           AND e.source_ref=CONCAT('trial_offer:',c.userid,':',c.id) AND e.ordinal=1 AND e.actor_userid=c.userid
         JOIN orders_list o ON o.id=e.order_id AND o.provider_effect_id=e.id AND o.userid=c.userid
@@ -52,7 +52,18 @@ function achbotTrialLatestService(mysqli $db,array $claim,int $success): ?int {
     try {$rows=$q->get_result()->fetch_all(MYSQLI_ASSOC);} finally {$q->close();}
     if (!isset($rows[0]['instant']) || (int)$rows[0]['instant']===intdiv($success,1000000) ||
         (isset($rows[1]) && $rows[1]['instant']===$rows[0]['instant'])) return null;
-    return (int)$rows[0]['id'];
+    $winner=$rows[0];
+    if ((int)$winner['dispatch_failed'] || !$winner['claimed_s'] ||
+        (int)$winner['instant']<(int)$winner['claimed_s']) return null;
+    if ((int)$winner['id']!==(int)$claim['id']) {
+        // The current claim was validated by the report. Apply the same
+        // evidence contract to an intervening service in another cohort.
+        $effect=achbotProviderRow($db,'SELECT * FROM service_effects WHERE id=?','i',[(int)$winner['effect_id']]);
+        if (!$effect) return null;
+        try {achbotOfferEffectAssertLocked($db,$winner,$effect,(int)$claim['userid']);}
+        catch (RuntimeException|JsonException $e) {return null;}
+    }
+    return (int)$winner['id'];
 }
 function achbotTrialOfferReport(mysqli $db,int $offerId,int $round,?int $days=null): array {
     if ($days!==null && ($days<1 || $days>intdiv(PHP_INT_MAX,86400000000))) throw new InvalidArgumentException('trial_offer_report_input');

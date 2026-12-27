@@ -46,15 +46,32 @@ function achbotTrialOfferSelectLocked(mysqli $db,int $userId,int $now): ?array {
 
 /** Execute a read or admission atomically without committing a caller's transaction. */
 function achbotTrialOfferEntryTransaction(mysqli $db,callable $operation): mixed {
-    $active=(int)achbotProviderRow($db,'SELECT @@in_transaction AS active')['active']===1;
-    if (!$active && !$db->begin_transaction()) throw new RuntimeException('trial_entry_begin');
-    try {
-        $result=$operation();
-        if (!$active && !$db->commit()) throw new RuntimeException('trial_entry_commit_unknown');
+    // Cron freezes recipients after locking the campaign. Commercial edits
+    // lock scoped plans before the campaign. Admission must never wait on
+    // either while holding the customer. Use MariaDB's no-wait policy only
+    // for this short DB-only operation, restoring it before any commit.
+    $session=achbotProviderRow($db,'SELECT @@in_transaction AS active,@@session.innodb_lock_wait_timeout AS timeout_s');
+    $owned=!(int)$session['active'];
+    $timeout=(int)$session['timeout_s'];
+    for ($attempt=0;;++$attempt) {
+        if ($owned && !$db->begin_transaction()) throw new RuntimeException('trial_entry_begin');
+        try {
+            if (!$db->query('SET SESSION innodb_lock_wait_timeout=0')) throw new RuntimeException('trial_entry_nowait');
+            try {$result=$operation();}
+            finally {
+                if (!$db->query('SET SESSION innodb_lock_wait_timeout='.$timeout)) throw new RuntimeException('trial_entry_restore');
+            }
+        } catch (Throwable $e) {
+            if (!$owned || !$db->rollback()) throw $e;
+            $errno=$e instanceof AchbotProviderStorageException?$e->sqlErrno:
+                ($e instanceof mysqli_sql_exception?$e->getCode():0);
+            if (!in_array($errno,[1205,1213],true) || $attempt>=7) throw $e;
+            usleep(random_int(10000,20000)<<min($attempt,5));
+            continue;
+        }
+        // Never replay a commit, an outer transaction or a Native call.
+        if ($owned && !$db->commit()) throw new RuntimeException('trial_entry_commit_unknown');
         return $result;
-    } catch (Throwable $e) {
-        if (!$active) try {$db->rollback();} catch (Throwable $ignored) {}
-        throw $e;
     }
 }
 

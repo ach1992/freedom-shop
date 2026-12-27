@@ -182,6 +182,26 @@ def check():
                 operation(13,1001,200,anchor+86401000000)
                 edge=call(offer=1,round=1)['after_provision']['windows']['1']
                 assert edge['amount']==100 and edge['unknown']==before+1,edge
+                # A later linked order with conflicting evidence is not a known winner.
+                sql("""UPDATE trial_claims SET snapshot=JSON_SET((SELECT snapshot FROM
+                    (SELECT snapshot FROM trial_claims WHERE id=1) first_claim),'$.round',2) WHERE id=6;
+                    INSERT INTO service_effects(id,source_kind,source_ref,actor_userid,ordinal,operation_id,
+                        reserved_count,effect_kind,target_server_id,target_key,endpoint_sha256,plan_id,
+                        remote_username,requested_expire,requested_bytes,request_sha256,state,provider_state,verified_at)
+                        VALUES(6,'free_trial_offer','trial_offer:1001:6',1001,1,LPAD('6',32,'0'),
+                        1,'create',2,'fixture',REPEAT('b',64),7,'fixture6',1900000000,100,
+                        REPEAT('c',64),'local_recorded','linked','2024-01-01 00:01:00');
+                    INSERT INTO orders_list(id,userid,token,fileid,server_id,remark,expire_date,link,amount,status,date,provider_effect_id)
+                        VALUES(6,1001,'',7,2,'fixture6',1900000000,'',0,1,'0',6);
+                    UPDATE service_effects SET order_id=6 WHERE id=6""")
+                def ambiguous():
+                    return call(offer=1,round=1)['after_provision']['windows']['3']['attribution_unknown']
+                assert ambiguous()==3
+                assert call("seal",id=6) is True and ambiguous()==0
+                sql("UPDATE trial_claims SET dispatch_failed=1 WHERE id=6")
+                assert ambiguous()==3
+                sql("UPDATE trial_claims SET dispatch_failed=0,created_at='2024-01-01 00:02:00' WHERE id=6")
+                assert ambiguous()==3
                 assert after['windows']['7']['customers']==1 and after['windows']['7']['unknown']>=2,after
         finally:
             tempfile.tempdir = previous

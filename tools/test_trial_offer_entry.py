@@ -29,6 +29,26 @@ try {
     $uid=$a['user']??1001;
     $quote=static fn()=>achbotTrialOfferEntryTransaction($db,static fn()=>achbotTrialOfferSelectLocked($db,$uid,time()));
     $r=match($a['action']) {
+        'contention'=>(function() use ($db,$uid,$argv) {
+            $other=new mysqli('localhost','root','',$argv[3],0,$argv[2]);
+            $attempts=[];
+            foreach (['server_info WHERE id=2','trial_offers WHERE id=2','discounts WHERE id=1'] as $index=>$target) {
+                $other->begin_transaction();
+                $other->query("SELECT id FROM $target FOR UPDATE");
+                $n=0;
+                $q=achbotTrialOfferEntryTransaction($db,static function() use ($db,$other,$uid,$index,&$n) {
+                    if (++$n===2) {
+                        // The first attempt must release the customer before Cron freezes it.
+                        $other->query('SELECT id FROM users WHERE userid=1001 FOR UPDATE NOWAIT');
+                        $other->rollback();
+                    }
+                    if ($index!==1) achbotTrialOfferCampaignLocked($db,$uid,2,42,777,time());
+                    return achbotTrialOfferSelectLocked($db,$uid,time());
+                });
+                $attempts[]=[$n,$q['offer_id'],(int)$db->query('SELECT @@session.innodb_lock_wait_timeout')->fetch_row()[0]];
+            }
+            return $attempts;
+        })(),
         'quote'=>$quote(),
         'campaign'=>achbotTrialOfferCampaignEntry($db,$uid,$a['offer'],$a['broadcast'],$a['message']),
         'view'=>achbotTrialOfferEntryView($quote(),$uid,$a['broadcast']??0,$a['message']??0,$a['campaign']??0),
@@ -117,6 +137,7 @@ def check():
                         SELECT 42,id,userid,'acknowledged',NOW(6),NOW(6) FROM users WHERE userid=1001;
                     INSERT INTO bc_messages(broadcast_id,userid,message_id,reply_markup)
                         VALUES(42,1001,777,'{"inline_keyboard":[[{"text":"trial","callback_data":"bcTrial_42_2"}]]}')""")
+                assert call('contention') == [[2,2,10]]*3
                 assert call('quote')['offer_id'] == 2
                 assert call('quote', user=9002)['offer_id'] == 1
                 assert call('quote', user=9001) is None
