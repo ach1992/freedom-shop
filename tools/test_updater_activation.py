@@ -10,6 +10,7 @@ import argparse
 import contextlib
 import concurrent.futures
 import copy
+from datetime import datetime, timedelta
 import fcntl
 import hashlib
 import hmac
@@ -92,6 +93,11 @@ $db->commit();echo 'reserved';
 '''
 
 def sha(data):return hashlib.sha256(data).hexdigest()
+
+def status_card(html):
+    start=html.index('<section class="panel" aria-labelledby="operation-heading">')
+    end=html.index('<section class="panel" aria-labelledby="version-heading">')
+    return html[start:end]
 
 def php(env,*args):
     p=subprocess.run(['php',*args],env=env,capture_output=True,text=True,timeout=60)
@@ -328,9 +334,9 @@ def ordinary_update(work,env,www,base,ctx,zipped,source,checks,predecessor=None)
         filename.write_bytes(body)
         responses[url]=str(filename)
         return filename
-    def release(tag,rid,manifest,runtime):
+    def release(tag,rid,manifest,runtime,predecessor_tag=None):
         manifest['zip_sha256']=sha(runtime)
-        manifest['update']['predecessor']='v98.9.9' if rid==9900 else 'v99.0.0'
+        manifest['update']['predecessor']=predecessor_tag or ('v98.9.9' if rid==9900 else 'v99.0.0')
         manifest['update']['predecessor_schema_sha256']=source['update']['target_schema_sha256']
         name='achbot-'+tag+'-runtime.zip'
         metadata=json.dumps(manifest,ensure_ascii=False).encode()
@@ -349,17 +355,26 @@ def ordinary_update(work,env,www,base,ctx,zipped,source,checks,predecessor=None)
         response(api+'/git/ref/tags/'+tag,json.dumps({'object':{'type':'commit','sha':manifest['candidate']}}).encode())
         return api+'/releases/assets/'+str(rid*10+1)
     # Rebuild only the synthetic prior package after substituting the
-    # transport boundary. Its manifest describes every actual fixture byte.
+    # transport boundary. Every subsequent fixture release keeps the same
+    # offline transport and describes every actual fixture byte.
     path='src/Updater/Releases.php';data=transport.read_bytes()
     prior['files'][path].update(size=len(data),sha256=sha(data))
+    target['files'][path].update(size=len(data),sha256=sha(data))
     (root/package_current.IDENTITY_MEMBER).write_bytes(identify(prior,'v99.0.0'))
     release('v99.0.0',9900,prior,fixture_zip(lambda name:(root/name).read_bytes(),prior))
     identity=identify(target,'v99.0.1')
     with zipfile.ZipFile(io.BytesIO(zipped)) as original:
-        target_zip=fixture_zip(lambda name:identity if name==package_current.IDENTITY_MEMBER else original.read(name),target)
+        target_zip=fixture_zip(lambda name:identity if name==package_current.IDENTITY_MEMBER
+            else data if name==path else original.read(name),target)
     archive_url=release('v99.0.1',9901,target,target_zip)
     catalog_url=api+'/releases?per_page=100&page=1'
-    response(catalog_url,json.dumps(rows).encode())
+    catalog_file=response(catalog_url,json.dumps(rows).encode())
+    target2=copy.deepcopy(target)
+    identity2=identify(target2,'v99.0.2')
+    with zipfile.ZipFile(io.BytesIO(zipped)) as original:
+        target2_zip=fixture_zip(lambda name:identity2 if name==package_current.IDENTITY_MEMBER
+            else data if name==path else original.read(name),target2)
+    archive_url2=release('v99.0.2',9902,target2,target2_zip,predecessor_tag='v99.0.1')
     # The catalog and subsequent pinned-release read may straddle an
     # owner/name change. Neither metadata URL nor browser path is identity.
     for row in rows:
@@ -419,7 +434,7 @@ def ordinary_update(work,env,www,base,ctx,zipped,source,checks,predecessor=None)
     mapping.write_text(json.dumps(responses))
     html=req({'action':'check','csrf':token()})
     assert 'Up to date' in html and 'value="update"' not in html
-    prior_only.write_bytes(json.dumps(rows).encode())
+    prior_only.write_bytes(json.dumps(rows[:2]).encode())
     html=req({'action':'check','csrf':token()})
     assert 'v99.0.1' in html and 'value="9901"' in html
     assert 'Update available' in html and 'Update to <bdi>v99.0.1</bdi>' in html
@@ -505,16 +520,22 @@ def ordinary_update(work,env,www,base,ctx,zipped,source,checks,predecessor=None)
     assert done['id']!=failed['id']
     assert installed()['manifest']['candidate']==target['candidate']
     assert done['serving']['candidate']==target['candidate'] and done['serving']['tree']==target['tree']
-    assert transport.read_bytes()==zipfile.ZipFile(io.BytesIO(zipped)).read(path)
+    assert transport.read_bytes()==data
     dashboard=req()
-    assert 'Update completed' in dashboard and 'value="rollback"' in dashboard
-    assert 'value="update"' not in dashboard
+    dashboard_card=status_card(dashboard)
+    assert 'Update completed' in dashboard_card and 'Installation verified' in dashboard_card
+    assert 'The new release has been installed and verified.' in dashboard_card
+    assert 'Up to date' not in dashboard_card and 'Update available' not in dashboard_card
+    assert 'value="update"' not in dashboard and 'value="rollback"' in dashboard
     assert dashboard.index('id="operation-heading"')<dashboard.index('id="version-heading"')<dashboard.index('Technical details')
+    assert done['id'] in dashboard
     opdir=storage/('operation-'+done['id'])
     assert not (opdir/'stage').exists() and not (opdir/'download').exists()
     assert (opdir/'backup/update/cli.php').is_file()
     assert json.loads((storage/'recovery.json').read_text())['artifact_retirement']=='retired'
     assert (root/'update/.user.ini').read_text()=='fixture local setting'
+    assert not (storage/'check.json').exists()
+    checks.append('actual_completed_receipt_preserved_before_subsequent_check')
     if predecessor:
         # The v0.18.2 worker removed its obsolete recovery directory; the
         # separately verified evidence copy survives, without the redundant
@@ -548,6 +569,139 @@ def ordinary_update(work,env,www,base,ctx,zipped,source,checks,predecessor=None)
         assert (root/'update/.user.ini').read_text()=='fixture local setting'
         assert digest_rows(work,env,owned.NAMES[0])==original_data
         checks.append('actual_predecessor_worker_new_panel_cleanup_and_old_engine_rollback')
+    current=done
+    current_dir=opdir
+    if predecessor:
+        # Rollback restored the prior release. A fresh check keeps the
+        # rollback receipt and cleanup warning while offering the next update.
+        rollback_html=req({'action':'check','csrf':token()})
+        rollback_card=status_card(rollback_html)
+        assert 'Rollback completed' in rollback_card and 'Previous installation verified' in rollback_card
+        assert 'Up to date' not in rollback_card and 'Update completed' not in rollback_card
+        assert 'Artifact cleanup is incomplete' in rollback_card
+        assert 'retirement_record_failed:'+displaced in rollback_html
+        assert 'value="update"' in rollback_html and 'value="9901"' in rollback_html
+        assert current['id'] in rollback_html
+        checks.append('rollback_receipt_and_cleanup_warning_survive_fresh_check')
+        # Re-installing the next release is a second update with its own result.
+        req({'action':'update','csrf':token(),'release_id':'9901'})
+        current=wait({'complete'})
+        assert current['id']!=done['id'] and installed()['tag']=='v99.0.1'
+        current_dir=storage/('operation-'+current['id'])
+        assert (current_dir/'backup/update/cli.php').is_file()
+        assert json.loads((storage/'recovery.json').read_text())['id']==current['id']
+        assert not (storage/'check.json').exists()
+        second_completed=req()
+        second_completed_card=status_card(second_completed)
+        assert 'Update completed' in second_completed_card and 'Installation verified' in second_completed_card
+        assert 'Rollback completed' not in second_completed_card and 'Update available' not in second_completed_card
+        assert current['id'] in second_completed and (current_dir/'backup/update/cli.php').is_file()
+        checks.append('second_update_after_rollback_shows_its_own_completed_result')
+    # All remaining status-precedence cases start from a terminal completed
+    # update of v99.0.1 with no current check and intact operation evidence.
+    assert installed()['tag']=='v99.0.1' and not (storage/'check.json').exists()
+    missing=dict(responses);missing.pop(catalog_url);mapping.write_text(json.dumps(missing))
+    failed_check=req({'action':'check','csrf':token()})
+    failed_card=status_card(failed_check)
+    assert 'Update completed' in failed_card and 'Installation verified' in failed_card
+    assert 'Up to date' not in failed_card and 'github_unavailable' in failed_check
+    assert current['id'] in failed_check and (current_dir/'backup/update/cli.php').is_file()
+    assert not (storage/'check.json').exists()
+    mapping.write_text(json.dumps(responses))
+    checks.append('failed_check_does_not_imply_up_to_date_or_erase_completed_evidence')
+    up_html=req({'action':'check','csrf':token()})
+    up_card=status_card(up_html)
+    assert 'Up to date' in up_card and 'You are running the latest stable version.' in up_card
+    assert 'Update completed' not in up_card and 'Installation verified' not in up_card
+    assert 'value="update"' not in up_html and 'value="rollback"' in up_html
+    assert current['id'] in up_html and 'Technical details' in up_html
+    assert (current_dir/'backup/update/cli.php').is_file()
+    assert json.loads((storage/'recovery.json').read_text())['id']==current['id']
+    fresh=json.loads((storage/'check.json').read_text())
+    assert fresh['installed']=='v99.0.1' and fresh['latest']=='v99.0.1' and fresh['next'] is None
+    checks.append('matching_check_supersedes_completed_with_up_to_date')
+    assert 'Up to date' in status_card(req())
+    signed_out=req({'action':'logout','csrf':token()})
+    assert 'name="username"' in signed_out and 'Software updates' not in signed_out
+    signed_in=req({'action':'login','csrf':token(),
+        'username':'fixture-owner','password':'owned-updater-password'})
+    assert 'Up to date' in status_card(signed_in)
+    assert 'Installation verified' not in status_card(signed_in)
+    assert current['id'] in signed_in and (current_dir/'backup/update/cli.php').is_file()
+    checks.append('up_to_date_survives_status_refresh_and_sign_in')
+    missing=dict(responses);missing.pop(catalog_url);mapping.write_text(json.dumps(missing))
+    failed_again=req({'action':'check','csrf':token()})
+    assert 'github_unavailable' in failed_again
+    failed_again_card=status_card(failed_again)
+    assert 'Up to date' not in failed_again_card
+    assert 'Update completed' in failed_again_card and 'Installation verified' in failed_again_card
+    assert 'value="rollback"' in failed_again and current['id'] in failed_again
+    assert (current_dir/'backup/update/cli.php').is_file()
+    assert json.loads((storage/'recovery.json').read_text())['id']==current['id']
+    assert json.loads((storage/'check.json').read_text())==fresh
+    mapping.write_text(json.dumps(responses))
+    retry_html=req({'action':'check','csrf':token()})
+    assert 'Up to date' in status_card(retry_html)
+    assert 'Update completed' not in status_card(retry_html) and 'Installation verified' not in status_card(retry_html)
+    assert 'value="rollback"' in retry_html and current['id'] in retry_html
+    assert (current_dir/'backup/update/cli.php').is_file()
+    checks.append('failed_recheck_preserves_evidence_and_successful_retry_restores_up_to_date')
+    def write_check(record):
+        path=storage/'check.json'
+        path.write_text(json.dumps(record));path.chmod(0o600)
+    write_check(dict(fresh,checked_at=current['updated_at']))
+    same_html=req()
+    assert 'Up to date' in status_card(same_html) and 'Installation verified' not in status_card(same_html)
+    checks.append('same_second_matching_check_is_fresh')
+    stale_time=(datetime.fromisoformat(current['updated_at'])-timedelta(seconds=5)).isoformat()
+    write_check(dict(fresh,checked_at=stale_time))
+    stale_html=req()
+    stale_card=status_card(stale_html)
+    assert 'Update completed' in stale_card and 'Installation verified' in stale_card
+    assert 'Up to date' not in stale_card and 'Not checked' in stale_html
+    assert current['id'] in stale_html and (current_dir/'backup/update/cli.php').is_file()
+    checks.append('stale_matching_check_does_not_supersede_completed')
+    other_check=dict(fresh,installed='v99.0.0',latest='v99.0.2',next='v99.0.1',next_release_id=9901)
+    write_check(other_check)
+    other_html=req()
+    other_card=status_card(other_html)
+    assert 'Update completed' in other_card and 'Installation verified' in other_card
+    assert 'Up to date' not in other_card and 'Update available' not in other_card
+    assert 'value="update"' not in other_html and current['id'] in other_html
+    checks.append('other_version_check_does_not_supersede_completed')
+    catalog_file.write_bytes(json.dumps(rows).encode())
+    next_html=req({'action':'check','csrf':token()})
+    next_card=status_card(next_html)
+    assert 'Update available' in next_card and 'Install the next stable release for this installation.' in next_card
+    assert 'Update completed' not in next_card and 'Installation verified' not in next_card
+    assert 'Update to <bdi>v99.0.2</bdi>' in next_html
+    assert 'name="release_id" value="9902"' in next_html
+    assert 'Release notes' in next_html
+    assert current['id'] in next_html and (current_dir/'backup/update/cli.php').is_file()
+    next_check=json.loads((storage/'check.json').read_text())
+    assert next_check['installed']=='v99.0.1' and next_check['latest']=='v99.0.2' and next_check['next']=='v99.0.2'
+    assert 'Update available' in status_card(req())
+    checks.append('fresh_check_with_next_shows_update_available_action')
+    req({'action':'update','csrf':token(),'release_id':'9902'})
+    second=wait({'complete'})
+    assert second['id']!=current['id'] and installed()['tag']=='v99.0.2'
+    assert second['serving']['candidate']==target2['candidate'] and second['serving']['tree']==target2['tree']
+    second_dir=storage/('operation-'+second['id'])
+    second_html=req()
+    second_card=status_card(second_html)
+    assert 'Update completed' in second_card and 'Installation verified' in second_card
+    assert 'Update available' not in second_card and 'Up to date' not in second_card
+    assert second['id'] in second_html and not (storage/'check.json').exists()
+    assert json.loads((storage/'recovery.json').read_text())['id']==second['id']
+    assert (second_dir/'backup/update/cli.php').is_file()
+    assert (root/'update/.user.ini').read_text()=='fixture local setting'
+    checks.append('second_update_shows_its_own_completed_result')
+    second_up_html=req({'action':'check','csrf':token()})
+    second_up_card=status_card(second_up_html)
+    assert 'Up to date' in second_up_card and 'You are running the latest stable version.' in second_up_card
+    assert 'Update completed' not in second_up_card and 'Installation verified' not in second_up_card
+    assert second['id'] in second_up_html and (second_dir/'backup/update/cli.php').is_file()
+    checks.append('second_update_matching_check_shows_up_to_date')
     checks.append('actual_completed_stage_and_download_retirement_status_first')
     signed_out=req({'action':'logout','csrf':token()})
     assert 'name="username"' in signed_out and 'Software updates' not in signed_out
@@ -592,6 +746,17 @@ def web_cases(work,env,checks,predecessor=None):
             return req(name,'update/',{'action':action,'csrf':token(name)})
         def state(name,filename='operation.json'):
             return json.loads((roots[name]/'.achbot-updater'/filename).read_text())
+        def seed_check(name,next_tag=None,next_release_id=None,latest=None,notes=None):
+            installed_tag=state(name,'installed.json')['tag']
+            record={'installed':installed_tag,'legacy':False,
+                'latest':latest or installed_tag,'next':next_tag,
+                'notes':notes,'next_release_id':next_release_id,
+                'checked_at':time.strftime('%Y-%m-%dT%H:%M:%S+00:00',time.gmtime())}
+            path=roots[name]/'.achbot-updater/check.json'
+            path.write_text(json.dumps(record));path.chmod(0o600)
+            return record
+        def clear_check(name):
+            (roots[name]/'.achbot-updater/check.json').unlink(missing_ok=True)
         def wait(name,phases):
             deadline=time.monotonic()+55
             while time.monotonic()<deadline:
@@ -681,7 +846,13 @@ def web_cases(work,env,checks,predecessor=None):
             assert req('alpha','pay/back.php?nowpayment_ipn=1',raw,{'X-NOWPAYMENTS-SIG':sig})[0]==503
             assert req('alpha','pay/checkout.php')[0]==503
             assert sql(work,env,alpha,'SELECT COUNT(*) FROM payment_transactions')=='0'
-            assert 'fencing' in req('alpha','update/')[1]
+            seed_check('alpha')
+            active_html=req('alpha','update/')[1]
+            assert 'fencing' in active_html
+            active_card=status_card(active_html)
+            assert ('Update in progress' in active_card or 'Recovery in progress' in active_card)
+            assert 'Up to date' not in active_card and 'Update completed' not in active_card
+            assert state('alpha')['id']==a
             # A second click while this worker owns the operation does not
             # create another worker or operation. Then interrupt the owned
             # worker at the durable fence, not a real host process.
@@ -746,8 +917,11 @@ def web_cases(work,env,checks,predecessor=None):
                         assert time.monotonic()<deadline
                         time.sleep(.05)
                     assert (directory/'stage/update/cli.php').is_file()
+                    seed_check(n)
                     dashboard=req(n,'update/')[1]
-                    assert 'Rollback in progress' in dashboard and 'role="progressbar"' in dashboard
+                    rollback_active_card=status_card(dashboard)
+                    assert 'Rollback in progress' in rollback_active_card and 'role="progressbar"' in dashboard
+                    assert 'Up to date' not in rollback_active_card and 'Rollback completed' not in rollback_active_card
                     assert dashboard.index('id="operation-heading"')<dashboard.index('id="version-heading"')
                     workers=[];entry=str(directory/'backup/update/cli.php').encode()
                     for proc in Path('/proc').iterdir():
@@ -772,10 +946,18 @@ def web_cases(work,env,checks,predecessor=None):
                 checks.append('interrupted_rollback_after_stage_retirement_recovers')
             else:
                 assert action(n,'rollback')[0]==200
-            wait(n,{'rolled_back'})
+            rolled=wait(n,{'rolled_back'})
             assert 'fixture_revision' not in json.loads(req(n,'health.php')[1])
             assert sha((roots[n]/'baseInfo.php').read_bytes())==private[n]
             assert (roots[n]/'custom.php').is_file()
+            seed_check(n)
+            rolled_html=req(n,'update/')[1]
+            rolled_card=status_card(rolled_html)
+            assert 'Rollback completed' in rolled_card and 'Previous installation verified' in rolled_card
+            assert 'Up to date' not in rolled_card and 'Update completed' not in rolled_card
+            assert rolled['id'] in rolled_html and state(n,'operation.json')['phase']=='rolled_back'
+            clear_check(n)
+            checks.append('rollback_completed_receipt_preserved_with_matching_check')
         assert digest_rows(work,env,alpha)==after_ipn
         checks.append('actual_compatible_rollback_without_stale_database_restore')
         # A real serving postflight failure must not publish an installed
@@ -822,6 +1004,13 @@ def web_cases(work,env,checks,predecessor=None):
         assert partial['error']=='migration_apply_failed'
         assert (roots['beta']/'.achbot-updater/activation.pending').exists()
         assert state('beta','installed.json')['manifest']['candidate']==before['candidate']
+        seed_check('beta')
+        recovery_html=req('beta','update/')[1]
+        recovery_card=status_card(recovery_html)
+        assert 'Recovery required' in recovery_card and 'Up to date' not in recovery_card
+        assert 'Update completed' not in recovery_card and 'value="recover"' in recovery_html
+        assert partial['id'] in recovery_html and 'migration_apply_failed' in recovery_html
+        clear_check('beta')
         assert action('beta','recover')[0]==200
         assert wait('beta',{'recovery_required'})['error']=='migration_state_requires_recovery'
         assert sql(work,env,beta,'SELECT COUNT(*) FROM users WHERE updater_fixture_mark<>0')=='0'
@@ -878,6 +1067,13 @@ def web_cases(work,env,checks,predecessor=None):
         assert action('unexplained','recover')[0]==200
         denied=wait('unexplained',{'failed_before_activation'})
         assert denied['error']=='migration_state_requires_recovery' and not (roots['unexplained']/'.achbot-updater/activation.pending').exists()
+        seed_check('unexplained')
+        failure_html=req('unexplained','update/')[1]
+        failure_card=status_card(failure_html)
+        assert 'Update failed' in failure_card and 'Up to date' not in failure_card
+        assert 'Update available' not in failure_card and 'Update completed' not in failure_card
+        assert 'migration_state_requires_recovery' in failure_html and denied['id'] in failure_html
+        clear_check('unexplained')
         rid,rm=prepare('compatible','compatible',revision=revision)
         assert rid!=cid and rm==cm
         assert action('compatible','recover')[0]==200

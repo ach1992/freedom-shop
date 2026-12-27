@@ -23,6 +23,20 @@ final class Preparation
 {
     public function __construct(public readonly Instance $instance, public readonly Storage $storage) {}
 
+    private static function installedIdentity(?array $installed): ?array
+    {
+        return $installed===null?null:['tag'=>$installed['tag']??null,
+            'release_id'=>$installed['release_id']??null,
+            'commit'=>$installed['manifest']['candidate']??null,
+            'legacy'=>$installed['legacy']??null];
+    }
+
+    public static function checkOperationIdentity(?array $operation): ?array
+    {
+        return $operation===null?null:['id'=>$operation['id']??null,
+            'phase'=>$operation['phase']??null,'updated_at'=>$operation['updated_at']??null];
+    }
+
     private static function directory(string $parent, string $name): string
     {
         $path = $parent.'/'.$name;
@@ -104,6 +118,7 @@ final class Preparation
                 'can_rollback'=>$canRollback,'activation_pending'=>$pending,
                 'rollback_requires_data_check'=>$canRollback && ($recovery['after']['manifest']['update']['migration']??null)!==null,
                 'installed'=>$installed['tag']??null,'commit'=>$installed['manifest']['candidate']??null,
+                'installed_identity'=>self::installedIdentity($installed),
             'legacy'=>$installed['legacy']??null,'operation'=>$operation===null?null:[
                 'id'=>$operation['id'],'phase'=>$operation['phase'],'target'=>$operation['target']??null,
                 'updated_at'=>$operation['updated_at'],'error'=>$operation['error']??null,
@@ -118,14 +133,32 @@ final class Preparation
     public function check(): array
     {
         (new ArtifactLifecycle($this->storage))->reconcile();
-        $installed = $this->storage->read('installed.json');
+        // Only a snapshot taken and confirmed under the operation lease can
+        // become durable evidence. Catalog I/O never holds the lease; a busy
+        // lease still permits a catalog response without publishing it.
+        $lock=$this->storage->lock('operation.lock',false);
+        $snapshotLocked=$lock!==false;
+        try {
+            $installed=$this->storage->read('installed.json');
+            $operation=$this->storage->read('operation.json');
+        } finally { if (is_resource($lock)) fclose($lock); }
         $catalog = Releases::catalog($installed['tag']??null);
         $result=['installed'=>$installed['tag']??null,'legacy'=>$installed['legacy']??null,
             'latest'=>$catalog['latest']['tag_name']??null,
             'next'=>$catalog['next']['tag_name']??null,
             'notes'=>is_string($catalog['next']['body']??null)?$catalog['next']['body']:null,
-            'next_release_id'=>$catalog['next']['id']??null,'checked_at'=>gmdate('c')];
-        $this->storage->write('check.json',$result);
+            'next_release_id'=>$catalog['next']['id']??null,'checked_at'=>gmdate('c'),
+            'installed_identity'=>self::installedIdentity($installed),
+            'operation_identity'=>self::checkOperationIdentity($operation)];
+        if (!$snapshotLocked) return $result+['published'=>false];
+        $lock=$this->storage->lock('operation.lock',false);
+        if ($lock===false) return $result+['published'=>false];
+        try {
+            if ($installed!==$this->storage->read('installed.json') ||
+                $operation!==$this->storage->read('operation.json'))
+                return $result+['published'=>false];
+            $this->storage->write('check.json',$result);
+        } finally { fclose($lock); }
         return $result;
     }
 
