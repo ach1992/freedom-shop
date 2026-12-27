@@ -169,9 +169,11 @@ LEAF_OWNERS = {
     },
     "src/Purchase/TrialCatalogue.php": {
         "current_customer_routes", "nonpaid_trial_bulk", "subscription_status_copy",
+        "campaign_trial_button", "trial_offer_entry",
     },
     "src/Purchase/TrialProvision.php": {
         "nonpaid_trial_bulk", "current_customer_routes", "current_storage_integrity",
+        "trial_offer_entry", "trial_offer_provision", "trial_offer_recovery",
     },
     "src/Purchase/BulkReport.php": {
         "service_execution_core_strict", "service_execution_core_off",
@@ -181,7 +183,7 @@ LEAF_OWNERS = {
         "nonpaid_trial_bulk", "current_customer_routes", "current_promotion_commerce",
     },
     "src/Broadcast/ButtonRoutes.php": {
-        "current_promotion_commerce", "broadcast_automation",
+        "current_promotion_commerce", "broadcast_automation", "campaign_trial_button", "trial_offer_entry",
     },
     "src/Broadcast/AutomationRoutes.php": {
         "current_promotion_commerce", "broadcast_automation",
@@ -189,6 +191,7 @@ LEAF_OWNERS = {
     "src/Broadcast/Buttons.php": {
         "current_promotion_commerce", "broadcast_delivery",
         "broadcast_automation", "broadcast_history_cleanup",
+        "campaign_trial_button", "trial_offer_entry",
     },
     "src/Broadcast/AdvertisingReports.php": {
         "current_promotion_commerce", "broadcast_history_cleanup",
@@ -214,6 +217,15 @@ LEAF_OWNERS = {
 # not a list of changed-file exclusions. Overlap is intentional.
 # Names refer to the existing runner roster, checked on every plan.
 GROUPS = (
+    # Trial selection, admission, Native finality, audience and campaign
+    # provenance share one claim; test all consumers of these boundaries.
+    ("src/Purchase/TrialOffer*.php src/Finance/Routes/TrialOfferAdministration.php src/Finance/ServiceEffects.php src/Customers/Audience.php src/Customers/Segments.php src/Panel/ProviderRuntime.php src/Panel/ProviderStorage.php src/Finance/ServiceDelivery.php src/Finance/ServiceConversionFacts.php",
+     "trial_admin trial_offer_entry trial_offer_preview trial_offer_provision trial_offer_recovery trial_offer_reports trial_offers_data"),
+    ("src/Broadcast/* src/Jobs/BroadcastSend.php src/Presentation/MainMenu.php",
+     "campaign_trial_button trial_offer_entry"),
+    ("src/Updater/Panel.php src/Updater/Preparation.php src/Updater/Releases.php src/Updater/Instance.php update/cli.php",
+     "updater_panel_status"),
+    ("update/migration.php", "trial_offer_migration"),
     # The actual gateway editor parses and validates the same rule document
     # as admission. A change to that common owner must still cover both.
     ("src/Finance/PaymentKeyAdmin.php src/Finance/PaymentPolicyAdmin.php src/Finance/PaymentPolicyEditor.php",
@@ -370,7 +382,10 @@ BEHAVIORAL_CATALOG_SUITES = {
 }
 NO_PHP = {"telegram_e2e_driver", "installed_runtime_verification"}
 # Only the listed non-native checks actually use a MariaDB fixture.
-OTHER_DB = {"wallet_transfer", "current_native_provenance", "updater_database"}
+OTHER_DB = {"wallet_transfer", "current_native_provenance", "updater_database",
+            "campaign_trial_button", "trial_admin", "trial_offer_entry",
+            "trial_offer_migration", "trial_offer_preview", "trial_offer_provision",
+            "trial_offer_recovery", "trial_offer_reports", "trial_offers_data"}
 
 
 # Declarative scheduling weights do not change test selection or proof
@@ -380,7 +395,8 @@ TIMING_DATA = "tools/ci_timings.json"
 # imports campaign stage migration, and renewal consent imports the
 # released original schema and its matching seed.
 HISTORY_SUITES = {"wallet_first_fresh_schema", "message_storage_migration", "order_receipt_storage",
-                  "payment_storage_migration", "broadcast_composer", "broadcast_automation", "renewal_consent"}
+                  "payment_storage_migration", "broadcast_composer", "broadcast_automation", "renewal_consent",
+                  "trial_offer_migration"}
 
 # Existing opt-in tools are not production or registered regression inputs.
 # A real transitive suite dependency always takes precedence over this fallback.

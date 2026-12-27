@@ -39,6 +39,11 @@ function achbotUpdaterSafeError(Throwable $e): string {
         preg_match('/\A[a-z][a-z0-9_]*(?::[A-Za-z0-9_.\/-]+){0,3}\z/D',$value)
         ? $value : 'updater_operation_unavailable';
 }
+function achbotUpdaterTimestamp(mixed $value): ?int {
+    if (!is_string($value) || $value==='') return null;
+    try { return (new DateTimeImmutable($value))->getTimestamp(); }
+    catch (Throwable) { return null; }
+}
 try {
     $instance=Instance::read($root);
 } catch (Throwable) {
@@ -60,6 +65,7 @@ $authorized=$instance->configured() && is_string($_SESSION['identity']??null) &&
     hash_equals($instance->credentialIdentity(),$_SESSION['identity']);
 $error=null;
 $check=null;
+$checkFailed=false;
 $status=['installed'=>null,'commit'=>null,'legacy'=>null,'operation'=>null];
 if ($method==='POST') {
     $action=$_POST['action']??null;
@@ -109,7 +115,17 @@ if ($authorized) {
         $status=$engine->status();
         if ($method==='POST' && $error===null) {
             $action=$_POST['action']??null;
-            if ($action==='check') {$check=$engine->check();$status=$engine->status();}
+            if ($action==='check') {
+                $checkFailed=true;
+                try { $check=$engine->check(); }
+                catch (Throwable $e) {
+                    $check=$storage->read('check.json');
+                    $status=$engine->status();
+                    throw $e;
+                }
+                $checkFailed=false;
+                $status=$engine->status();
+            }
             elseif (in_array($action,['update','recover','rollback'],true)) {
                 if ($action==='update') {
                     if ($codeRoot!==$root) { header('Location: ./',true,303);exit; }
@@ -185,12 +201,29 @@ function achbotUpdaterErrorAdvice(string $error,bool $pending): string {
 }
 
 $installed=$status['installed']??null;
-$matchingCheck=is_array($check) && ($check['installed']??null)===$installed;
+$op=is_array($status['operation']??null)?$status['operation']:null;
+$phase=$op['phase']??null;
+$matchingCheck=is_string($installed) && $installed!=='' && is_array($check) &&
+    ($check['published']??true)!==false && ($check['installed']??null)===$installed;
+// Legacy checks cannot prove which completed operation they followed, even
+// when their second-resolution timestamps are equal.
+$boundCheck=$matchingCheck && array_key_exists('installed_identity',$check) &&
+    array_key_exists('operation_identity',$check) &&
+    $check['installed_identity']===($status['installed_identity']??null) &&
+    $check['operation_identity']===Preparation::checkOperationIdentity($op);
+if ($matchingCheck && array_key_exists('operation_identity',$check) && !$boundCheck)
+    $matchingCheck=false;
+if ($matchingCheck && in_array($phase,['complete','rolled_back'],true)) {
+    // A check recorded before this terminal operation cannot describe its result.
+    $checkedAt=achbotUpdaterTimestamp($check['checked_at']??null);
+    $operationAt=achbotUpdaterTimestamp($op['updated_at']??null);
+    if ($checkedAt===null || $operationAt===null || $checkedAt<$operationAt)
+        $matchingCheck=false;
+}
+if ($phase==='complete' && !$boundCheck) $matchingCheck=false;
 $latest=$matchingCheck?($check['latest']??null):null;
 $next=$matchingCheck?($check['next']??null):null;
 $canUpdate=!empty($status['can_update']) && $matchingCheck && $next!==null;
-$op=is_array($status['operation']??null)?$status['operation']:null;
-$phase=$op['phase']??null;
 $active=!empty($op['operation_lease_held']);
 $canRecover=!empty($status['can_recover']);
 $canRollback=!empty($status['can_rollback']);
@@ -201,9 +234,11 @@ $destination=$op['destination']??$op['target']??null;
 $operationError=is_string($op['error']??null)?$op['error']:null;
 $cleanupWarning=is_string($op['cleanup_warning']??null)?$op['cleanup_warning']:null;
 $requestCode=is_string($error)&&preg_match('/\A[a-z][a-z0-9_]*(?::[A-Za-z0-9_.\/-]+){0,3}\z/D',$error)?$error:null;
+$checkSupersedesComplete=$phase==='complete' && $matchingCheck && !$checkFailed && !$active && !$pending;
 $tone='neutral';
 $phaseLabel=$op===null?($installed!==null?'No update in progress':'Operation status not verified')
     :achbotUpdaterPhaseLabel((string)$phase);
+if ($checkSupersedesComplete) $phaseLabel='No update in progress';
 if ($active) {
     $headline=$direction==='rollback'?'Rollback in progress':($pending&&$phase==='recover_queued'?'Recovery in progress':'Update in progress');
     if ($pending&&$terminal) $phaseLabel='Finalizing activation';
@@ -221,6 +256,19 @@ if ($active) {
     $headline=$direction==='rollback'?'Rollback failed':'Update failed';
     $description='The operation failed before activation. The existing installation was not replaced by this operation.';
     $tone='danger';
+} elseif ($checkSupersedesComplete) {
+    if ($canUpdate) {
+        $headline='Update available';
+        $description='Install the next stable release for this installation.';
+        $tone='accent';
+    } elseif ($latest===$installed && $next===null) {
+        $headline='Up to date';
+        $description='You are running the latest stable version.';
+        $tone='success';
+    } else {
+        $headline='Check for updates';
+        $description='Check the stable release channel to see the next available update.';
+    }
 } elseif ($phase==='complete') {
     $headline='Update completed';
     $description='The new release has been installed and verified.';
@@ -240,9 +288,9 @@ if ($active) {
     $headline='Update available';
     $description='Install the next stable release for this installation.';
     $tone='accent';
-} elseif ($matchingCheck && $latest===$installed && $next===null) {
+} elseif (!$checkFailed && $matchingCheck && $latest===$installed && $next===null) {
     $headline='Up to date';
-    $description='The installed version matches the latest checked stable release.';
+    $description='You are running the latest stable version.';
     $tone='success';
 } else {
     $headline='Check for updates';
@@ -350,7 +398,7 @@ main{padding:28px 16px 40px}.login-area{padding:22px 16px 40px}.login-card{paddi
 <?php if($operationError!==null):?><div class="notice" role="alert"><p><?=achbotUpdaterEscape(achbotUpdaterErrorAdvice($operationError,$pending))?></p></div><?php endif;?>
 <?php if($error!==null):?><div class="notice" role="alert"><p><?=achbotUpdaterEscape($requestCode!==null?achbotUpdaterErrorAdvice($requestCode,$pending):$error)?></p></div><?php endif;?>
 <?php if($cleanupWarning!==null):?><p class="warning-note">Artifact cleanup is incomplete. The recorded operation result is unchanged; details are available below.</p><?php endif;?>
-<?php if($canUpdate && $terminal):?><p class="muted">The next stable release is available to install.</p><?php endif;?>
+<?php if($canUpdate && $terminal && !$checkSupersedesComplete):?><p class="muted">The next stable release is available to install.</p><?php endif;?>
 </div>
 <div class="actions">
 <?php if($canRecover):?><form method="post"><?php achbotUpdaterCsrf($csrf);?><button name="action" value="recover">Resume / recover</button></form><?php endif;?>

@@ -6,6 +6,23 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
 }
 require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
 
+$trialCallback=(string)$data;
+$campaignTrialUpdate=null;
+if (preg_match('/\AbcTrialPlan_([1-9][0-9]*)_([1-9][0-9]*)_([1-9][0-9]*)\z/D',(string)$data,$campaignPlan)) {
+    require_once __DIR__.'/../Broadcast/TrialEntry.php';
+    try {
+        if (!achbotWebhookIngressAuthenticated() ||
+            !\AchBot\Telegram\Conversation\verifiedCallback($update,(int)$from_id,(int)$message_id) ||
+            achbotBroadcastTrialGuard($connection,(int)$from_id,(int)$campaignPlan[1],(int)$campaignPlan[2],0,time())===null) {
+            alert(achbotMessage('purchase.trial_provision.alert.efb178e861'),true);return;
+        }
+        $campaignTrialUpdate=$update;
+        $data='freeTrial'.$campaignPlan[3].'_normal';
+    } catch (Throwable $error) {
+        error_log('achbot_campaign_trial_confirmation_failed broadcast_id='.(int)$campaignPlan[1].' class='.get_class($error));
+        alert(achbotMessage('purchase.trial_provision.alert.efb178e861'),true);return;
+    }
+}
 
 if (preg_match('/\AfreeTrial([1-9][0-9]*)_normal\z/D',(string)$data,$match)) {
     $planId=(int)$match[1];
@@ -22,7 +39,7 @@ if (preg_match('/\AfreeTrial([1-9][0-9]*)_normal\z/D',(string)$data,$match)) {
     require_once __DIR__.'/../Finance/ServiceEffects.php';
     try {
         $trialSource=achbotNonPaymentSourceRef(
-            $update,(int)$from_id,'free_trial',(string)$data,
+            $update,(int)$from_id,'free_trial',$trialCallback,
             (int)$from_id===(int)$admin);
     } catch (Throwable $error) {
         alert(\achbotMessage('purchase.trial_provision.alert.fc60efd929'),true);
@@ -57,7 +74,7 @@ if (preg_match('/\AfreeTrial([1-9][0-9]*)_normal\z/D',(string)$data,$match)) {
                 'server_id'=>$server_id,
                 'plan_id'=>$planId,'remark'=>$remark,'naming_mode'=>(string)($botState['remark']??''),'volume'=>$volume,
                 'days'=>$days
-            ]);
+            ],$campaignTrialUpdate);
 
     // چک موفقیت ساخت اکانت
     ensureAccountCreationSucceeded($response, $serverInfo, $admin);
@@ -102,6 +119,13 @@ if (preg_match('/\AfreeTrial([1-9][0-9]*)_normal\z/D',(string)$data,$match)) {
         throw $error;
     }
     } catch (Throwable $error) {
+        if ($campaignTrialUpdate!==null && $error instanceof DomainException &&
+            $error->getMessage()==='nonpaid_campaign_unavailable') {
+            error_log('achbot_campaign_trial_reservation_denied source='.
+                preg_replace('/[^A-Za-z0-9_:]/','',$trialSource).' reason=campaign_unavailable');
+            alert(achbotMessage('purchase.trial_provision.alert.efb178e861'),true);
+            return;
+        }
         error_log('achbot_trial_effect_needs_review source='.
             preg_replace('/[^A-Za-z0-9_:]/','',$trialSource).
             ' class='.get_class($error));

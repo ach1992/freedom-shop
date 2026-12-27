@@ -728,6 +728,9 @@ def main():
 
 
 
+    from test_campaign_trial_button import verify_campaign_trial_button
+    verify_campaign_trial_button()
+    cases.append('campaign_trial_button_recipient_confirmation_and_group_entry')
     result=dict(status='PASS',complete=True,cases=len(cases),scenarios=cases,external_requests=0,production_mutations=0)
     if args.report: args.report.write_text(json.dumps(result))
     print(json.dumps(result))

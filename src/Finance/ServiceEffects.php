@@ -38,7 +38,13 @@ function achbotEffectSafeFailure(Throwable $error): array {
         'pg_rate_limited','pg_vendor_unavailable','pg_request_rejected',
         'pg_dispatch_target_changed','pg_verify_begin','pg_verify_commit_unknown',
         'pg_effect_verification_unconfirmed','pg_credentials_changed',
-        'pg_create_invalid','pg_groups_required'
+        'pg_create_invalid','pg_groups_required',
+        'offer_effect_binding_conflict','offer_recovery_state_invalid',
+        'offer_recovery_provider_unavailable','offer_recovery_reservation_invalid',
+        'offer_recovery_target_changed','offer_recovery_read_unverified',
+        'offer_recovery_identity_unverified','offer_recovery_observation_invalid',
+        'offer_recovery_verify_unconfirmed','offer_recovery_state_changed',
+        'trial_offer_effect_changed','trial_offer_effect_unverified'
     ];
     $fallback='runtime_error';$depth=0;$source='runtime';
     for ($current=$error;$current!==null && $depth<8;$current=$current->getPrevious()) {
@@ -207,6 +213,67 @@ function achbotNonPaymentSourceRef(
         : ($kind==='free_trial'?'trial_admin:':'bulk:').$actor.':'.$id;
 }
 
+/** Resolve the committed grant inside the same transaction as the CREATE
+ * reservation. The caller cannot substitute another customer's claim or units. */
+function achbotOfferEffectClaimLocked(mysqli $db,string $ref,int $actor,array $owner,array $p): array {
+    if (preg_match('/\Atrial_offer:'.$actor.':([1-9][0-9]*)\z/D',$ref,$m)!==1 ||
+        (string)(int)$m[1]!==$m[1])
+        throw new RuntimeException('offer_effect_source_invalid');
+    $claim=achbotProviderRow($db,'SELECT * FROM trial_claims WHERE id=? FOR UPDATE','i',[(int)$m[1]]);
+    if (!$claim || (int)$claim['userid']!==$actor ||
+        (int)$claim['user_row_id']!==(int)$owner['id'])
+        throw new RuntimeException('offer_effect_owner_changed');
+    try {$snapshot=json_decode($claim['snapshot'],true,64,JSON_THROW_ON_ERROR);}
+    catch (Throwable $e) {throw new RuntimeException('offer_effect_snapshot_invalid',0,$e);}
+    if (!is_array($snapshot) || ($snapshot['offer_id']??null)!==(int)$claim['offer_id'] ||
+        ($snapshot['round']??null)!==(int)$claim['round_no'] ||
+        ($snapshot['plan_id']??null)!==(int)($p['plan_id']??0) ||
+        ($snapshot['server_id']??null)!==(int)($p['server_id']??0) ||
+        !is_int($snapshot['volume_bytes']??null) || $snapshot['volume_bytes']<=0 ||
+        !is_int($snapshot['duration_seconds']??null) || $snapshot['duration_seconds']<=0 ||
+        achbotUnitDecode($p['volume']??null,'volume')!==$snapshot['volume_bytes'] ||
+        achbotUnitDecode($p['days']??null,'days')!==$snapshot['duration_seconds'])
+        throw new RuntimeException('offer_effect_snapshot_invalid');
+    return $claim;
+}
+
+/** Bind the exact admitted claim bytes as well as the reserved Native request. */
+function achbotOfferEffectDigest(array $claim,array $effect): string {
+    return hash('sha256',json_encode([
+        'trial_offer_v1',(int)$claim['id'],(int)$claim['user_row_id'],
+        (int)$claim['userid'],(int)$claim['offer_id'],(int)$claim['round_no'],
+        hash('sha256',$claim['snapshot']),$effect['source_kind'],$effect['source_ref'],
+        (int)$effect['actor_userid'],(int)$effect['ordinal'],(int)$effect['reserved_count'],
+        (int)$effect['plan_id'],(int)$effect['target_server_id'],
+        $effect['target_group_id']===null?null:(int)$effect['target_group_id'],
+        $effect['target_key'],$effect['endpoint_sha256'],$effect['remote_username'],
+        $effect['operation_id'],(int)$effect['requested_expire'],(int)$effect['requested_bytes'],
+        $effect['provider_snapshot'],$effect['provider_connection_id']===null?null:(int)$effect['provider_connection_id'],
+        $effect['provider_operation_marker'],$effect['provider_entitlement_snapshot']
+    ],JSON_THROW_ON_ERROR));
+}
+
+/** Check before observation and again under user, claim and effect locks before finality. */
+function achbotOfferEffectAssertLocked(mysqli $db,array $claim,array $effect,int $userid): void {
+    $snapshot=json_decode($claim['snapshot'],true,64,JSON_THROW_ON_ERROR);
+    if (!is_array($snapshot) || (int)$claim['userid']!==$userid ||
+        ($snapshot['offer_id']??null)!==(int)$claim['offer_id'] ||
+        ($snapshot['round']??null)!==(int)$claim['round_no'] ||
+        ($snapshot['plan_id']??null)!==(int)$effect['plan_id'] ||
+        ($snapshot['server_id']??null)!==(int)$effect['target_server_id'] ||
+        !is_int($snapshot['duration_seconds']??null) || $snapshot['duration_seconds']<=0 ||
+        !is_int($snapshot['volume_bytes']??null) || $snapshot['volume_bytes']<=0 ||
+        $snapshot['volume_bytes']!==(int)$effect['requested_bytes'] ||
+        $effect['source_kind']!=='free_trial_offer' ||
+        $effect['source_ref']!=='trial_offer:'.$userid.':'.(int)$claim['id'] ||
+        (int)$effect['actor_userid']!==$userid || (int)$effect['ordinal']!==1 ||
+        (int)$effect['reserved_count']!==1 || $effect['pay_row_id']!==null ||
+        $effect['effect_kind']!=='create' ||
+        !is_string($effect['request_sha256']) ||
+        !hash_equals($effect['request_sha256'],achbotOfferEffectDigest($claim,$effect)))
+        throw new RuntimeException('offer_effect_binding_conflict');
+}
+
 /**
  * One durable external CREATE claim for source-authenticated free trials or
  * administrator bulk operations. Shares the EXACT 007 remote dispatcher and
@@ -214,7 +281,7 @@ function achbotNonPaymentSourceRef(
  */
 function achbotCreateNonPaymentAccount(
     mysqli $db, string $kind, string $sourceRef, int $actor,
-    int $ordinal, int $count, array $p
+    int $ordinal, int $count, array $p, ?object $campaignTrialUpdate=null
 ): array {
     require_once __DIR__.'/OperationalReports.php';
     achbotOperationalReportRequireReady($db);
@@ -229,10 +296,10 @@ function achbotCreateNonPaymentAccount(
     if (!achbotUnitValid($volume,'volume') || !achbotUnitValid($days,'days') ||
         ($kind==='admin_bulk' && (!is_int($days) || !is_int($volume) || $volume>achbotServiceVolumeMax())))
         throw new RuntimeException('nonpaid_effect_invalid_request');
-    if (!in_array($kind,['free_trial','admin_bulk'],true) ||
-        !preg_match('/^(trial|trial_admin|bulk):[1-9][0-9]*(?::[1-9][0-9]*)?$/D',$sourceRef) ||
+    if (!in_array($kind,['free_trial','free_trial_offer','admin_bulk'],true) ||
+        !preg_match('/^(trial|trial_admin|trial_offer|bulk):[1-9][0-9]*(?::[1-9][0-9]*)?$/D',$sourceRef) ||
         $actor<=0 || $ordinal<1 || $count<1 || $ordinal>$count ||
-        ($kind==='free_trial' && $count!==1) ||
+        (in_array($kind,['free_trial','free_trial_offer'],true) && $count!==1) ||
         $serverId<=0 || $planId<=0 || !achbotSupportsProviderType($p['server_type']??'') ||
         $volume===null || $days===null ||
         !achbotEffectValidUsername($remark,(string)($p['server_type']??''))) {
@@ -244,13 +311,17 @@ function achbotCreateNonPaymentAccount(
         $sourceValid=$isPrimaryAdmin
             ? preg_match('/\Atrial_admin:'.$actor.':[1-9][0-9]*\z/D',$sourceRef)===1
             : $sourceRef==='trial:'.$actor;
+    } elseif ($kind==='free_trial_offer') {
+        $sourceValid=preg_match('/\Atrial_offer:'.$actor.':[1-9][0-9]*\z/D',$sourceRef)===1;
     } else $sourceValid=preg_match('/\Abulk:'.$actor.':[1-9][0-9]*\z/D',$sourceRef)===1;
     if (!$sourceValid) throw new RuntimeException('nonpaid_effect_source_binding_invalid');
+    if ($campaignTrialUpdate!==null && $kind!=='free_trial')
+        throw new RuntimeException('nonpaid_campaign_source_invalid');
     achbotRequireServerDisplay($db,$serverId,(string)$p['server_type']);
     if ($db->begin_transaction()!==true)
         throw new RuntimeException('nonpaid_effect_begin');
     try {
-        $user=$db->prepare('SELECT freetrial,isAdmin,step FROM users FORCE INDEX (idx_users_userid_v1) WHERE userid=? FOR UPDATE');
+        $user=$db->prepare('SELECT id,freetrial,isAdmin,step FROM users FORCE INDEX (idx_users_userid_v1) WHERE userid=? FOR UPDATE');
         if (!$user) throw new RuntimeException('nonpaid_effect_user_prepare');
         $user->bind_param('i',$actor);
         if (!$user->execute()) throw new RuntimeException('nonpaid_effect_user_read');
@@ -269,6 +340,24 @@ function achbotCreateNonPaymentAccount(
             if (!$isPrimaryAdmin && in_array($owners[0]['freetrial'],['reserved','used'],true))
                 throw new DomainException('nonpaid_effect_trial_already_claimed');
         }
+        if ($campaignTrialUpdate!==null) {
+            require_once __DIR__.'/../Broadcast/TrialEntry.php';
+            $callback=$campaignTrialUpdate->callback_query->data??null;
+            $message=$campaignTrialUpdate->callback_query->message->message_id??null;
+            if (!is_string($callback) ||
+                preg_match('/\AbcTrialPlan_([1-9][0-9]*)_([1-9][0-9]*)_([1-9][0-9]*)\z/D',$callback,$origin)!==1 ||
+                (string)(int)$origin[1]!==$origin[1] ||
+                (string)(int)$origin[2]!==$origin[2] ||
+                (string)(int)$origin[3]!==$origin[3] || (int)$origin[3]!==$planId ||
+                !is_int($message) || !function_exists('achbotWebhookIngressAuthenticated') ||
+                !achbotWebhookIngressAuthenticated() ||
+                !\AchBot\Telegram\Conversation\verifiedCallback($campaignTrialUpdate,$actor,$message) ||
+                achbotNonPaymentSourceRef($campaignTrialUpdate,$actor,'free_trial',$callback,$isPrimaryAdmin)!==$sourceRef ||
+                achbotBroadcastTrialGuard($db,$actor,(int)$origin[1],(int)$origin[2],0,time(),true)===null)
+                throw new DomainException('nonpaid_campaign_unavailable');
+        }
+        $offerClaim=$kind==='free_trial_offer'
+            ?achbotOfferEffectClaimLocked($db,$sourceRef,$actor,$owners[0],$p):null;
 
         achbotEffectLockTargetRows($db,$serverId,$planId);
         $plan=$db->prepare("SELECT s.server_id,s.price,s.duration_seconds,s.volume_bytes,cat.active AS category_active,cat.parent AS category_parent,c.type,c.panel_url
@@ -288,6 +377,7 @@ function achbotCreateNonPaymentAccount(
             (string)$locked['panel_url']==='')
             throw new RuntimeException('nonpaid_effect_target_changed');
         if ((int)$locked['category_active']!==1 || (int)$locked['category_parent']!==0 ||
+            ($kind==='free_trial_offer' && (int)$locked['price']!==0) ||
             ($kind==='free_trial' && ((int)$locked['price']!==0 ||
                 !achbotPlanUnitsMatch($locked,['days'=>$days,'volume'=>$volume]))))
             throw new DomainException('nonpaid_offering_denied');
@@ -306,7 +396,7 @@ function achbotCreateNonPaymentAccount(
             throw new RuntimeException('nonpaid_effect_already_reserved_or_gap');
         $mode=(string)($p['naming_mode']??'manual');
         $remark=achbotAvailableAccountRemarkLocked($db,$targetKey,$targetIdentity['connection_id'],$remark,
-            $kind==='free_trial' && $mode==='manual',$kind==='admin_bulk' && $mode==='manual');
+            in_array($kind,['free_trial','free_trial_offer'],true) && $mode==='manual',$kind==='admin_bulk' && $mode==='manual');
         if (!achbotEffectValidUsername($remark,$targetIdentity['provider']))
             throw new RuntimeException('nonpaid_effect_invalid_request');
         $operation=bin2hex(random_bytes(16));
@@ -318,7 +408,12 @@ function achbotCreateNonPaymentAccount(
             $kind,$sourceRef,$actor,$ordinal,$count,$planId,$serverId,
             $group,$endpoint,$remark,$expiry,$bytes
         ],JSON_THROW_ON_ERROR));
-
+        if ($campaignTrialUpdate!==null) {
+            // Refresh the clock and eligibility after potentially waiting for
+            // target/name locks, immediately before capacity and effect writes.
+            if (achbotBroadcastTrialGuard($db,$actor,(int)$origin[1],(int)$origin[2],0,time(),true)===null)
+                throw new DomainException('nonpaid_campaign_unavailable');
+        }
         $reserved=0;
         if ($ordinal===1) {
             $reserve=$db->prepare('UPDATE server_info SET ucount=ucount-?
@@ -363,6 +458,14 @@ function achbotCreateNonPaymentAccount(
         $effectId=(int)$stmt->insert_id;$stmt->close();
         if ($effectId<=0) throw new RuntimeException('nonpaid_effect_id_missing');
         achbotProviderReserveEffect($db,$effectId,$targetIdentity,$remark,$operation,$expiry,$bytes);
+        if ($offerClaim!==null) {
+            $reservedEffect=achbotProviderRow($db,'SELECT * FROM service_effects WHERE id=? FOR UPDATE','i',[$effectId]);
+            if (!$reservedEffect) throw new RuntimeException('offer_effect_reservation_missing');
+            $digest=achbotOfferEffectDigest($offerClaim,$reservedEffect);
+            $seal=achbotProviderStatement($db,'UPDATE service_effects SET request_sha256=? WHERE id=?','si',[$digest,$effectId]);
+            $changed=$seal->affected_rows;$seal->close();
+            if ($changed!==1) throw new RuntimeException('offer_effect_binding_unconfirmed');
+        }
         if ($db->commit()!==true)
             throw new RuntimeException('nonpaid_effect_commit_unconfirmed');
     } catch (Throwable $e) {

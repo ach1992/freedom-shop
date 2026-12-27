@@ -12,7 +12,7 @@ import tempfile
 import time
 
 import database_fixture as owned
-from test_message_storage_migration import application_backup,dump_database,restore_database
+from test_message_storage_migration import application_backup,dump_database,restore_database,restore_fresh_database
 
 ROOT=Path(__file__).resolve().parents[1]
 BASE='731210f8a666bcdb676a344b700fdda25460f37b'
@@ -185,9 +185,9 @@ def main():
             facts=original_facts();before=bodies();old_dump=dump()
             stable=stable_facts(db);checksums=other_checks(db)
             original=php(prior,'read');authorization=php(prior,'authorize')
-            restore_database(w,env,restored_db,old_dump)
+            restore_fresh_database(w,env,restored_db,old_dump)
             old_zip,old_sql=application_backup(w,env,restored_db,prior,'receipt-before')
-            restore_database(w,env,restored_db,old_sql)
+            restore_fresh_database(w,env,restored_db,old_sql)
             assert stable_facts(restored_db)==stable and other_checks(restored_db)==checksums
             assert sql("SELECT id,IFNULL(HEX(admins_messages),'NULL') FROM pays ORDER BY id",restored_db)==before
             assert php(prior,'read',database=restored_db)==original
@@ -242,8 +242,14 @@ def main():
             migrated_consent=owned.apply_and_verify_renewal_consent_migration(w,env,db)
             migrated_payment=owned.payment_transition_values(w,env,db)
             assert stable_facts(db)==stable and other_checks(db)==checksums
+            owned.apply_v0191_to_current_migration(w,env,db)
+            trial_tables={'trial_offer_guard','trial_offers','trial_offer_rounds','trial_claims'}
+            current_checksums=other_checks(db)
+            assert [row for row in current_checksums if row[0] not in trial_tables]==checksums
+            assert {row[0] for row in current_checksums if row[0] in trial_tables}==trial_tables
+            assert stable_facts(db)==stable
             new_dump=dump()
-            restore_database(w,env,restored_db,new_dump)
+            restore_fresh_database(w,env,restored_db,new_dump)
             assert consent_facts(restored_db)==migrated_consent
             assert owned.payment_transition_values(w,env,restored_db)==migrated_payment
             new_zip,new_sql=application_backup(w,env,restored_db,ROOT,'receipt-after')
@@ -255,9 +261,9 @@ def main():
                 preview_seconds=preview,apply_seconds=elapsed,
                 app_zip_before=old_zip,app_zip_after=new_zip)
             assert metrics['logical_after']<metrics['logical_before'] and metrics['gzip_after']<metrics['gzip_before'],metrics
-            restore_database(w,env,restored_db,new_sql)
+            restore_fresh_database(w,env,restored_db,new_sql)
             assert sql("SELECT id,IFNULL(HEX(admins_messages),'NULL') FROM pays ORDER BY id",restored_db)==after
-            assert stable_facts(restored_db)==stable and other_checks(restored_db)==checksums
+            assert stable_facts(restored_db)==stable and other_checks(restored_db)==current_checksums
             assert consent_facts(restored_db)==migrated_consent
             assert owned.payment_transition_values(w,env,restored_db)==migrated_payment
             assert php(ROOT,'read',database=restored_db)==original
@@ -322,6 +328,7 @@ def main():
             assert legacy("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND COLUMN_NAME IN ('refcode','transid')")=='0'
             assert legacy("SELECT TABLE_NAME,AUTO_INCREMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('users','orders_list') ORDER BY TABLE_NAME")=='orders_list\t400\nusers\t300'
             owned.apply_and_verify_renewal_consent_migration(w,env,old_db)
+            owned.apply_v0191_to_current_migration(w,env,old_db)
             assert facts_projection()==original
             assert legacy("SELECT TABLE_NAME,AUTO_INCREMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('users','orders_list') ORDER BY TABLE_NAME")=='orders_list\t400\nusers\t300'
             actual={k:owned.normalized_create_table(v) for k,v in defs(old_db).items()}

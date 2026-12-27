@@ -155,6 +155,25 @@ and select the displayed next Stable. The private detached worker records
 the release and asset identity before downloading and stages the verified
 runtime. Refreshing, logging out or closing the browser does not cancel it.
 
+Immediately after a successful update, the panel retains the completed
+operation receipt and its **Update completed** / installation-verification
+feedback until a successful check bound to that completed operation and the
+currently installed identity supersedes it. That matching check shows
+**Up to date** when the installed Stable is the latest with no next release,
+or **Update available** with the existing update action when a next Stable
+applies. The durable check result survives normal status refreshes and later
+sign-ins without deleting the operation receipt, technical details, private
+backup or recovery point. Active operations, interrupted activation,
+recovery-required, failures, cleanup warnings and rollback results keep their
+precedence. A failed, older or other-version catalog check is not treated as
+current and does not imply **Up to date** or erase operation/recovery
+evidence. A failed recheck leaves the previous successful check intact for
+later refresh or retry, but does not present it as the result of that request.
+If the operation lease is busy or the operation or installed identity changes
+during a check, the check can return catalog information but does not publish
+it as current status evidence; retry after the operation. Older checks without
+this operation binding cannot supersede a completed receipt.
+
 CLI equivalents: use the same qualified bot root, web filesystem account
 and PHP CLI from [host qualification](#2-qualify-the-host). In a new
 administrator terminal, set those values again, for example:

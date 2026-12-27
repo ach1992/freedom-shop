@@ -909,6 +909,8 @@ if ((require __DIR__ . '/src/Broadcast/Routes.php') === null) return;
 
 if ((require __DIR__ . '/src/Purchase/Catalogue.php') === null) return;
 if (($achbotV8Result = require __DIR__ . '/src/Finance/Routes/DiscountEntry.php') === null) return;
+require_once __DIR__.'/src/Purchase/TrialOfferEntry.php';
+if (achbotTrialOfferHandle($connection,(int)$from_id,$update,(int)($message_id??0))) return;
 if ((require __DIR__ . '/src/Purchase/TrialCatalogue.php') === null) return;
 if ((require __DIR__ . '/src/Purchase/SelectPlan.php') === null) return;
 if ((require __DIR__ . '/src/Finance/Routes/Checkout.php') === null) return;

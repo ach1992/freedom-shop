@@ -90,6 +90,16 @@ OTHER_TESTS = (
     ("installed_runtime_verification", ("python3", "tools/test_verify_installed_runtime.py"), "stdout"),
     ("updater_foundation", ("php", "tools/test_updater_foundation.php"), "stdout"),
     ("updater_database", ("python3", "tools/test_updater_activation.py"), "stdout"),
+    ("updater_panel_status", ("python3", "tools/test_updater_panel_status.py"), "stdout"),
+    ("campaign_trial_button", ("python3", "tools/test_campaign_trial_button.py"), "stdout"),
+    ("trial_admin", ("python3", "tools/test_trial_admin.py"), "stdout"),
+    ("trial_offer_entry", ("python3", "tools/test_trial_offer_entry.py"), "stdout"),
+    ("trial_offer_migration", ("python3", "tools/test_trial_offer_migration.py"), "stdout"),
+    ("trial_offer_preview", ("python3", "tools/test_trial_offer_preview.py"), "stdout"),
+    ("trial_offer_provision", ("python3", "tools/test_trial_offer_provision.py"), "stdout"),
+    ("trial_offer_recovery", ("python3", "tools/test_trial_offer_recovery.py"), "stdout"),
+    ("trial_offer_reports", ("python3", "tools/test_trial_offer_reports.py"), "stdout"),
+    ("trial_offers_data", ("python3", "tools/test_trial_offers_data.py"), "stdout"),
     ("public_health", ("python3", "tools/test_post_v9_public_health.py"), "stdout"),
     ("bootstrap_privacy", ("python3", "tools/test_next_bootstrap_privacy.py"), "stdout"),
     ("webhook_config", ("python3", "tools/test_post_v9_webhook_config.py", "--run-disposable"), "stdout"),
@@ -539,6 +549,7 @@ REQUIRED_SCENARIOS = {
         "obsolete_broadcast_authoring_callbacks_cannot_write",
         "actual_preview_retires_only_exact_old_controls_after_verified_new_approval",
         "current_composer_generation_editor_and_final_admission_atomic_rollback",
+        "campaign_trial_button_recipient_confirmation_and_group_entry",
         "actual_media_forward_explicit_copy_and_exact_preview_ack",
         "named_group_identity_search_page_and_consumed_scoped_draft_return",
         "actual_occurrence_history_pagination_private_content_stop_and_future_edit",
@@ -1223,7 +1234,32 @@ def check_source_syntax(workers: int, names) -> dict:
     return result
 
 
+# These standalone fixtures assert their cases internally and emit one exact
+# success line rather than JSON. Never accept an arbitrary PASS substring.
+EXACT_SUCCESS_LINES = {
+    "updater_panel_status": "isolated updater panel status fixture: PASS",
+    "campaign_trial_button": "campaign trial button: PASS",
+    "trial_admin": "PASS trial_admin",
+    "trial_offer_entry": "trial offer entry: PASS",
+    "trial_offer_preview": "PASS trial_offer_overlap_preview",
+    "trial_offer_provision": "PASS trial_offer_provision",
+    "trial_offer_recovery": "PASS trial_offer_recovery",
+    "trial_offer_reports": "PASS trial_offer_reports",
+    "trial_offers_data": "PASS trial_offers_data",
+}
+
+TRIAL_MIGRATION_CASES = (
+    "exact_adjacent_tag_and_digest", "strict_and_nonthrowing",
+    "fresh_schema_parity", "repeat_safe_and_existing_evidence_preserved",
+    "claim_constraints", "partial_and_incompatible_rejected", "snapshot_restore",
+)
+
+
 def validate_proof(name: str, raw: str) -> dict:
+    if name in EXACT_SUCCESS_LINES:
+        if raw != EXACT_SUCCESS_LINES[name] + "\n":
+            raise ValueError(f"{name}: missing exact fixture success line")
+        return {"cases": None}
     try:
         proof = json.loads(raw)
     except (ValueError, TypeError) as error:
@@ -1237,6 +1273,13 @@ def validate_proof(name: str, raw: str) -> dict:
     if (proof.get("complete") is not True and proof.get("pass") is not True and
             proof.get("status") != "PASS" and proof.get("result") != "PASS"):
         raise ValueError(f"{name}: no affirmative current functional test result")
+    if name == "trial_offer_migration":
+        checks = proof.get("checks")
+        if (proof.get("status") != "PASS" or not isinstance(checks, list)
+                or any(not isinstance(case, str) for case in checks)
+                or Counter(checks) != Counter(TRIAL_MIGRATION_CASES)):
+            raise ValueError(f"{name}: missing, extra or duplicate migration evidence")
+        return {"cases": len(checks), "case_names": checks}
     if name == "payment_policy" and (
             proof.get("owned_database") is not True
             or type(proof.get("source_real_parity_cases")) is not int

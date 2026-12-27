@@ -116,6 +116,7 @@ function fixtureCurrentMessage(string $key): string {
 }
 require __DIR__.'/auth.php';
 require __DIR__.'/set-user.php';
+require_once $root.'/src/Presentation/MainMenu.php';
 require __DIR__.'/get-main-keys.php';
 require_once $root.'/src/Presentation/Text.php';
 require_once $root.'/src/Telegram/UserProfile.php';
@@ -180,7 +181,7 @@ def write_runtime(w: Path) -> None:
     files={
         "auth.php": '<?php\n'+extract_function(ROOT/"bot.php","achbotWebhookIngressAuthenticated"),
         "set-user.php": '<?php\n'+extract_function(ROOT/"config.php","setUser"),
-        "get-main-keys.php": '<?php\n'+extract_function(ROOT/"src/Presentation/MainMenu.php","achbotMainButtonNamespace")+'\n'+extract_function(ROOT/"src/Presentation/MainMenu.php","achbotReferralBannerAvailable")+'\n'+extract_function(ROOT/"src/Presentation/MainMenu.php","achbotMainMenuForContext")+'\n'+extract_function(ROOT/"config.php","getMainKeys"),
+        "get-main-keys.php": '<?php\n'+extract_function(ROOT/"config.php","getMainKeys"),
         "membership-source.php":current_section("config.php",
             "$joniedState = null;", "// Channel exemption is dispatched"),
         "onboarding-source.php":current_section("botRuntime.php",

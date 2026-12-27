@@ -180,12 +180,12 @@ def main():
         sql(None,'CREATE DATABASE fresh_single CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci')
         sql('fresh_single',(ROOT/'database/current-schema.sql').read_text())
         new=set(sql('fresh_single','SHOW TABLES').splitlines())
-        expected={'storage_maintenance','broadcast_automations','broadcast_automation_members','broadcast_ad_entries','broadcast_ad_attributions','promotion_admin_drafts', 'customer_segments', 'broadcast_recipients', 'broadcast_history_cleanup', 'add_link', 'bc_jobs', 'bc_messages', 'chats', 'chats_info', 'discounts', 'discount_redemptions', 'discount_allowance_adjustments', 'gift_list', 'increase_day', 'increase_order', 'increase_plan', 'needed_sofwares', 'orders_list', 'payment_attempts', 'payment_delivery_attempts', 'payment_delivery_intents', 'payment_delivery_parts', 'payment_followup_attempts', 'payment_followup_intents', 'payment_message_refs', 'payment_transactions', 'pays', 'referral_awards', 'send_list', 'server_categories', 'server_config', 'server_info', 'server_plans', 'service_effects', 'service_mutations', 'service_operations', 'service_plan_changes', 'setting', 'users', 'wallet_adjustments', 'wallet_entries'}
+        expected={'trial_offer_guard','trial_offers','trial_offer_rounds','trial_claims','storage_maintenance','broadcast_automations','broadcast_automation_members','broadcast_ad_entries','broadcast_ad_attributions','promotion_admin_drafts', 'customer_segments', 'broadcast_recipients', 'broadcast_history_cleanup', 'add_link', 'bc_jobs', 'bc_messages', 'chats', 'chats_info', 'discounts', 'discount_redemptions', 'discount_allowance_adjustments', 'gift_list', 'increase_day', 'increase_order', 'increase_plan', 'needed_sofwares', 'orders_list', 'payment_attempts', 'payment_delivery_attempts', 'payment_delivery_intents', 'payment_delivery_parts', 'payment_followup_attempts', 'payment_followup_intents', 'payment_message_refs', 'payment_transactions', 'pays', 'referral_awards', 'send_list', 'server_categories', 'server_config', 'server_info', 'server_plans', 'service_effects', 'service_mutations', 'service_operations', 'service_plan_changes', 'setting', 'users', 'wallet_adjustments', 'wallet_entries'}
         assert new==expected and not (new & RETIRED),(new-expected,expected-new)
-        assert sql('fresh_single',"SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE()")=='657'
-        assert sql('fresh_single',"SELECT COUNT(*) FROM (SELECT TABLE_NAME,INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() GROUP BY TABLE_NAME,INDEX_NAME) AS indexes")=='186'
-        assert sql('fresh_single',"SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE() AND CONSTRAINT_TYPE='CHECK'")=='63'
-        assert sql('fresh_single',"SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE()")=='41'
+        assert sql('fresh_single',"SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE()")=='684'
+        assert sql('fresh_single',"SELECT COUNT(*) FROM (SELECT TABLE_NAME,INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() GROUP BY TABLE_NAME,INDEX_NAME) AS indexes")=='193'
+        assert sql('fresh_single',"SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE() AND CONSTRAINT_TYPE='CHECK'")=='68'
+        assert sql('fresh_single',"SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE()")=='43'
         assert sql('fresh_single',"SELECT CONCAT(COLUMN_TYPE,':',IS_NULLABLE) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='service_operations' AND COLUMN_NAME='successful_at_us'")=='bigint(20) unsigned:YES'
         assert sql('fresh_single',"SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME='service_operations' AND CONSTRAINT_NAME='ck_service_success_at'")=='1'
         checks.append('current_schema_structure_counts')
@@ -195,8 +195,12 @@ def main():
         assert sql(db,"SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND ((TABLE_NAME='send_list' AND COLUMN_NAME='offset') OR (TABLE_NAME='users' AND COLUMN_NAME='id')) ORDER BY TABLE_NAME").splitlines()==['int(11)']*2
         checks.append('message_action_cursor_matches_full_unsigned_message_identity')
         for table in sorted(new):
-            assert sql('fresh_single','SELECT COUNT(*) FROM `'+table+'`')=='0',table
-            checks.append('empty:'+table)
+            if table=='trial_offer_guard':
+                assert sql('fresh_single','SELECT id FROM trial_offer_guard')=='1'
+                checks.append('singleton:trial_offer_guard')
+            else:
+                assert sql('fresh_single','SELECT COUNT(*) FROM `'+table+'`')=='0',table
+                checks.append('empty:'+table)
         assert sql('fresh_single',"SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='service_operations' AND COLUMN_NAME='historical_pay_id'")=='0'
         assert sql('fresh_single',"SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='payment_followup_attempts' AND COLUMN_NAME IN ('ack_chat_id','ack_message_id')")=='2'
         assert sql('fresh_single',"SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE() AND TABLE_NAME='payment_followup_attempts' AND CONSTRAINT_NAME='ck_followup_attempt_ack_identity'")=='1'
@@ -249,6 +253,19 @@ def main():
         def table_definitions(database):
             return {table:re.sub(r" AUTO_INCREMENT=\d+",'',sql(database,"SHOW CREATE TABLE "+table))
                     for table in sql(database,'SHOW TABLES').splitlines()}
+        upgrade_current='adjacent_upgrade_fixture'
+        sql(None,'CREATE DATABASE '+upgrade_current+' CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci')
+        sql(upgrade_current,subprocess.check_output(
+            ['git','show','v0.19.1:database/current-schema.sql'],cwd=ROOT,text=True))
+        sql(upgrade_current,"INSERT INTO users(userid,name,username,date,wallet) VALUES (1001,'fixture','fixture','1700000000',12345)")
+        original=sql(upgrade_current,'SELECT * FROM users')
+        owned.apply_v0191_to_current_migration(work,env,upgrade_current)
+        assert sql(upgrade_current,'SELECT * FROM users')==original
+        assert sql(upgrade_current,'SELECT id FROM trial_offer_guard')=='1'
+        actual={t:owned.normalized_create_table(v) for t,v in table_definitions(upgrade_current).items()}
+        canonical={t:owned.normalized_create_table(v) for t,v in table_definitions('fresh_single').items()}
+        assert actual==canonical,[t for t in sorted(set(actual)|set(canonical)) if actual.get(t)!=canonical.get(t)]
+        checks.append('adjacent_upgrade_matches_fresh_schema_and_preserves_original_user')
         assert sql('fresh_single',"SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_COLLATION<>'utf8mb4_unicode_ci'")=='0'
         assert sql('fresh_single',"SELECT COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='add_link' AND COLUMN_NAME='token'")=='utf8mb4_bin'
         from broadcast_252_schema_plan import statements as broadcast_cutover, pre_cutover_schema
