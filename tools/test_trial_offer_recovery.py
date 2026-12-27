@@ -47,6 +47,7 @@ function fixtureDispatch(mysqli $db,int $id,int $server,?int $group,string $endp
     return [fixtureResponse($e),$name,0,$id];
 }
 function fixtureObserve(mysqli $db,array $e): array {
+    $GLOBALS['fixture_reads']=($GLOBALS['fixture_reads']??0)+1;
     $n=achbotProviderRow($db,'SELECT * FROM fixture_native_accounts WHERE effect_id=?','i',[(int)$e['id']]);
     if (!$n || $n['operation_id']!==$e['operation_id'] || $n['username']!==$e['remote_username'] ||
         (int)$n['expire']!==(int)$e['requested_expire'] || (int)$n['bytes']!==(int)$e['requested_bytes'])
@@ -116,6 +117,8 @@ try {
     if ($argv[5]==='deliver') {
         $r=achbotProviderRow($db,'SELECT id FROM payment_delivery_intents WHERE effect_id=?','i',[(int)$argv[4]]);
         echo json_encode(achbotServiceDeliveryDispatch($db,(int)$r['id']),JSON_THROW_ON_ERROR);
+    } elseif ($argv[5]==='recover') {
+        echo json_encode(achbotTrialOfferRecover($db,1001,(int)$argv[4]),JSON_THROW_ON_ERROR);
     } else echo json_encode(achbotTrialOfferProvision($db,1001,(int)$argv[4]),JSON_THROW_ON_ERROR);
 }
 catch (Throwable $e) {echo json_encode(['error'=>$e->getMessage()],JSON_THROW_ON_ERROR);}
@@ -168,6 +171,54 @@ try {
     $report=achbotTrialOfferReport($db,3,1);
     echo json_encode(['claim'=>$claim,'account'=>$account,'alerts'=>$GLOBALS['alerts'],'report'=>$report],JSON_THROW_ON_ERROR);
 } catch (Throwable $e) {echo json_encode(['error'=>$e->getMessage()],JSON_THROW_ON_ERROR);}
+"""
+
+RECOVERY_CALLBACK = INTEGRATION.split("function openOffer", 1)[0].replace("9002", "9003") + r"""
+function editText($message,$text,$keys,$mode) {
+    $GLOBALS['screen']=['text'=>$text,'keyboard'=>json_decode($keys,true)];
+}
+try {
+    $GLOBALS['fixture_lost']=true;
+    $update=updateFor('trialOffer',888,['inline_keyboard'=>[[['text'=>'trial','callback_data'=>'trialOffer']]]]);
+    if (!achbotTrialOfferHandle($db,9003,$update,888)) throw new RuntimeException('open_not_handled');
+    $screen=$GLOBALS['screen'];
+    if (!$screen) throw new RuntimeException('open_not_rendered');
+    $data=$screen['keyboard']['inline_keyboard'][0][0]['callback_data'];
+    if (!str_starts_with($data,'toC_4_')) throw new RuntimeException('unavailable_priority_not_skipped');
+    $update=updateFor($data,888,$screen['keyboard']);
+    $db->query("UPDATE server_plans SET active=1 WHERE id=9");
+    achbotTrialOfferHandle($db,9003,$update,888);
+    if (achbotProviderRow($db,'SELECT id FROM trial_claims WHERE userid=9003'))
+        throw new RuntimeException('priority_change_not_rechecked');
+    $db->query("UPDATE server_plans SET active=0 WHERE id=9");
+    if (!achbotTrialOfferHandle($db,9003,$update,888) ||
+        end($GLOBALS['alerts'])!==achbotMessage('trial_offer.review'))
+        throw new RuntimeException('lost_response_not_review');
+    $claim=achbotProviderRow($db,'SELECT * FROM trial_claims WHERE userid=9003');
+    $effect=achbotProviderRow($db,"SELECT * FROM service_effects WHERE source_kind='free_trial_offer' AND source_ref=?",
+        's',['trial_offer:9003:'.$claim['id']]);
+    if (!$effect || $effect['state']!=='dispatching') throw new RuntimeException('effect_not_pending');
+    $db->query("UPDATE trial_offers SET status='paused',ends_at=1000000000 WHERE id=4");
+    $db->query("UPDATE server_info SET ucount=0 WHERE id=2");
+    $GLOBALS['fixture_lost']=false;
+    $bad=substr($data,0,-1).(substr($data,-1)==='0'?'1':'0');
+    $forged=updateFor($bad,888,['inline_keyboard'=>[[['text'=>'trial','callback_data'=>$bad]]]]);
+    achbotTrialOfferHandle($db,9003,$forged,888);
+    if (($GLOBALS['fixture_reads']??0)!==0) throw new RuntimeException('forged_callback_read');
+    $foreign=updateFor($data,888,$screen['keyboard']);
+    $foreign->callback_query->message->chat->id=9002;
+    achbotTrialOfferHandle($db,9003,$foreign,888);
+    if (($GLOBALS['fixture_reads']??0)!==0) throw new RuntimeException('foreign_callback_read');
+    achbotTrialOfferHandle($db,9003,$update,888);
+    if (($GLOBALS['fixture_reads']??0)!==1 ||
+        end($GLOBALS['alerts'])!==achbotMessage('trial_offer.completed'))
+        throw new RuntimeException('callback_recovery_not_completed');
+    achbotTrialOfferHandle($db,9003,$update,888);
+    if (($GLOBALS['fixture_reads']??0)!==1 ||
+        end($GLOBALS['alerts'])!==achbotMessage('trial_offer.completed'))
+        throw new RuntimeException('completed_retry_changed');
+    echo json_encode(['ok'=>true]);
+} catch (Throwable $e) {echo json_encode(['error'=>$e->getMessage()]);}
 """
 
 
@@ -243,6 +294,11 @@ def check():
                         SELECT 3,1,3,id,userid,'{"offer_id":1,"round":3,"plan_id":7,"server_id":2,"volume_bytes":524288000,"duration_seconds":86400}' FROM users WHERE userid=1001;
                     INSERT INTO trial_claims(id,offer_id,round_no,user_row_id,userid,snapshot)
                         SELECT 4,2,1,id,userid,'{"offer_id":2,"round":1,"plan_id":8,"server_id":3,"volume_bytes":524288000,"duration_seconds":86400}' FROM users WHERE userid=1001""")
+                # Recovery must not treat a claim with no effect as permission
+                # to reserve, dispatch, or record a failure.
+                assert run(1, "recover")[0]["status"] == "review"
+                assert sql("SELECT COUNT(*) FROM service_effects") == "0"
+                assert sql("SELECT dispatch_failed FROM trial_claims WHERE id=1") == "0"
                 first, log = run(1)
                 assert first.get("status") == "completed", (first, log)
                 assert first["delivery_state"] == "acknowledged", (first, log)
@@ -260,22 +316,22 @@ def check():
                 lost, log = run(2, "lost")
                 assert lost.get("status") == "review", (lost, log)
                 sql("UPDATE fixture_native_accounts SET operation_id=REPEAT('f',32) WHERE effect_id=2")
-                assert run(2)[0]["status"] == "review"
+                assert run(2, "recover")[0]["status"] == "review"
                 sql("UPDATE fixture_native_accounts n JOIN service_effects e ON e.id=n.effect_id SET n.operation_id=e.operation_id WHERE n.effect_id=2")
                 sql("UPDATE fixture_native_accounts SET bytes=1 WHERE effect_id=2")
-                assert run(2)[0]["status"] == "review"
+                assert run(2, "recover")[0]["status"] == "review"
                 sql("UPDATE fixture_native_accounts SET bytes=2147483648 WHERE effect_id=2")
                 with ThreadPoolExecutor(max_workers=2) as pool:
-                    recovered = list(pool.map(lambda _: run(2)[0], range(2)))
+                    recovered = list(pool.map(lambda _: run(2, "recover")[0], range(2)))
                 assert all(r["status"] in ("completed", "review") for r in recovered), recovered
-                completed, log = run(2)
+                completed, log = run(2, "recover")
                 assert completed["status"] == "completed", (completed, log)
                 assert completed["delivery_state"] == "acknowledged", (completed, log)
                 assert run(2)[0] == completed
                 interrupted, log = run(3, "verified_lost")
                 assert interrupted["status"] == "review", (interrupted, log)
                 assert sql("SELECT state FROM service_effects WHERE id=3") == "verified"
-                assert run(3)[0]["status"] == "completed"
+                assert run(3, "recover")[0]["status"] == "completed"
                 assert sql("SELECT COUNT(*) FROM fixture_native_accounts") == "3"
                 assert sql("SELECT COUNT(*) FROM service_effects") == "3"
                 assert sql("SELECT COUNT(*) FROM orders_list") == "3"
@@ -302,7 +358,7 @@ def check():
                 sql("UPDATE server_config SET panel_url='https://changed.invalid' WHERE id=3")
                 assert run(4)[0]["status"] == "review"
                 sql("UPDATE server_config SET panel_url='https://fixture.invalid' WHERE id=3")
-                pg, log = run(4)
+                pg, log = run(4, "recover")
                 assert pg["status"] == "completed", (pg, log)
                 assert pg["delivery_state"] == "acknowledged", (pg, log)
                 assert run(4)[0] == pg
@@ -313,8 +369,9 @@ def check():
                     INSERT INTO trial_offers(id,name,group_id,plan_id,server_id,volume_bytes,duration_seconds,eligibility,priority,status,revision)
                         VALUES(3,'Campaign offer',1,7,2,524288000,43200,'both',10,'open',REPEAT('c',32));
                     INSERT INTO trial_offer_rounds(offer_id,round_no,created_by) VALUES(3,1,9001);
-                    INSERT INTO discounts(id,hash_id,type,amount,expire_date,expire_count,rule_mode,starts_at,ends_at)
-                        VALUES(31,'fixture','amount',1,0,-1,'campaign',100,2000000000);
+                    INSERT INTO discounts(id,hash_id,type,amount,expire_date,expire_count,rule_mode,starts_at,ends_at,rule_config)
+                        VALUES(31,'fixture','amount',1,0,-1,'campaign',100,2000000000,
+                            '{"routes":["standard"],"stack":false,"segments":[1]}');
                     INSERT INTO send_list(id,type,state,title,text,text_html) VALUES(40,'text',5,'template','x','x');
                     INSERT INTO broadcast_automations(id,template_job_id,actor,actor_row_id,revision,approval_token,mode,start_at,period_seconds,grace_seconds,cooldown_seconds,next_due,campaign_id,campaign_stage_key,campaign_stage_position)
                         VALUES(41,40,9001,(SELECT id FROM users WHERE userid=9001),REPEAT('a',32),REPEAT('b',24),'schedule',100,0,300,0,100,31,REPEAT('c',32),0);
@@ -344,6 +401,28 @@ def check():
                 assert sql("SELECT COUNT(*) FROM fixture_pg_user") == "1"
                 assert sql("SELECT COUNT(*) FROM service_effects") == "5"
                 assert sql("SELECT COUNT(*) FROM orders_list") == "5"
+                sql("""INSERT INTO users(userid,name,username,wallet,date,isAdmin,first_start)
+                        VALUES(9003,'Fixture recovery','fixture_recovery',0,'1700000000',0,'sent');
+                    INSERT INTO customer_segments(id,title,definition,revision)
+                        VALUES(2,'Recovery','{"kind":"users","ids":[9003]}',REPEAT('2',32));
+                    INSERT INTO customer_segments(id,title,definition,revision,archived_at)
+                        VALUES(3,'Unavailable','{"kind":"users","ids":[9003]}',REPEAT('3',32),NOW());
+                    INSERT INTO server_plans(id,catid,server_id,title,duration_seconds,volume_bytes,price,descr,active,date)
+                        VALUES(9,1,2,'Unavailable',86400,524288000,0,'fixture',0,'fixture');
+                    INSERT INTO trial_offers(id,name,group_id,plan_id,server_id,volume_bytes,duration_seconds,eligibility,priority,status,revision)
+                        VALUES(4,'Recovery',2,7,2,524288000,43200,'both',20,'open',REPEAT('d',32)),
+                              (5,'Archived',3,7,2,524288000,43200,'both',40,'open',REPEAT('e',32)),
+                              (6,'Inactive plan',2,9,2,524288000,43200,'both',30,'open',REPEAT('f',32));
+                    INSERT INTO trial_offer_rounds(offer_id,round_no,created_by) VALUES(4,1,9001),(5,1,9001),(6,1,9001)""")
+                p = subprocess.run(["php", "-d", "allow_url_fopen=0", "-d",
+                                    "disable_functions=curl_init,fsockopen,pfsockopen,stream_socket_client",
+                                    "-r", RECOVERY_CALLBACK, str(source), str(work / "mysql.sock"), DB],
+                                   cwd=ROOT, env=env, capture_output=True, text=True, timeout=30, check=True)
+                actual = json.loads(p.stdout)
+                assert actual == {'ok': True}, (actual, p.stderr)
+                assert sql("SELECT COUNT(*) FROM fixture_native_accounts") == "5"
+                assert sql("SELECT COUNT(*) FROM service_effects") == "6"
+                assert sql("SELECT COUNT(*) FROM orders_list") == "6"
         finally:
             tempfile.tempdir = old
     print("PASS trial_offer_recovery")

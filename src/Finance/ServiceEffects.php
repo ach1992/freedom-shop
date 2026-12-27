@@ -281,7 +281,7 @@ function achbotOfferEffectAssertLocked(mysqli $db,array $claim,array $effect,int
  */
 function achbotCreateNonPaymentAccount(
     mysqli $db, string $kind, string $sourceRef, int $actor,
-    int $ordinal, int $count, array $p
+    int $ordinal, int $count, array $p, ?object $campaignTrialUpdate=null
 ): array {
     require_once __DIR__.'/OperationalReports.php';
     achbotOperationalReportRequireReady($db);
@@ -315,6 +315,8 @@ function achbotCreateNonPaymentAccount(
         $sourceValid=preg_match('/\Atrial_offer:'.$actor.':[1-9][0-9]*\z/D',$sourceRef)===1;
     } else $sourceValid=preg_match('/\Abulk:'.$actor.':[1-9][0-9]*\z/D',$sourceRef)===1;
     if (!$sourceValid) throw new RuntimeException('nonpaid_effect_source_binding_invalid');
+    if ($campaignTrialUpdate!==null && $kind!=='free_trial')
+        throw new RuntimeException('nonpaid_campaign_source_invalid');
     achbotRequireServerDisplay($db,$serverId,(string)$p['server_type']);
     if ($db->begin_transaction()!==true)
         throw new RuntimeException('nonpaid_effect_begin');
@@ -337,6 +339,22 @@ function achbotCreateNonPaymentAccount(
                 throw new DomainException('nonpaid_trial_disabled');
             if (!$isPrimaryAdmin && in_array($owners[0]['freetrial'],['reserved','used'],true))
                 throw new DomainException('nonpaid_effect_trial_already_claimed');
+        }
+        if ($campaignTrialUpdate!==null) {
+            require_once __DIR__.'/../Broadcast/TrialEntry.php';
+            $callback=$campaignTrialUpdate->callback_query->data??null;
+            $message=$campaignTrialUpdate->callback_query->message->message_id??null;
+            if (!is_string($callback) ||
+                preg_match('/\AbcTrialPlan_([1-9][0-9]*)_([1-9][0-9]*)_([1-9][0-9]*)\z/D',$callback,$origin)!==1 ||
+                (string)(int)$origin[1]!==$origin[1] ||
+                (string)(int)$origin[2]!==$origin[2] ||
+                (string)(int)$origin[3]!==$origin[3] || (int)$origin[3]!==$planId ||
+                !is_int($message) || !function_exists('achbotWebhookIngressAuthenticated') ||
+                !achbotWebhookIngressAuthenticated() ||
+                !\AchBot\Telegram\Conversation\verifiedCallback($campaignTrialUpdate,$actor,$message) ||
+                achbotNonPaymentSourceRef($campaignTrialUpdate,$actor,'free_trial',$callback,$isPrimaryAdmin)!==$sourceRef ||
+                achbotBroadcastTrialGuard($db,$actor,(int)$origin[1],(int)$origin[2],0,time(),true)===null)
+                throw new DomainException('nonpaid_campaign_unavailable');
         }
         $offerClaim=$kind==='free_trial_offer'
             ?achbotOfferEffectClaimLocked($db,$sourceRef,$actor,$owners[0],$p):null;
@@ -390,6 +408,12 @@ function achbotCreateNonPaymentAccount(
             $kind,$sourceRef,$actor,$ordinal,$count,$planId,$serverId,
             $group,$endpoint,$remark,$expiry,$bytes
         ],JSON_THROW_ON_ERROR));
+        if ($campaignTrialUpdate!==null) {
+            // Refresh the clock and eligibility after potentially waiting for
+            // target/name locks, immediately before capacity and effect writes.
+            if (achbotBroadcastTrialGuard($db,$actor,(int)$origin[1],(int)$origin[2],0,time(),true)===null)
+                throw new DomainException('nonpaid_campaign_unavailable');
+        }
         $reserved=0;
         if ($ordinal===1) {
             $reserve=$db->prepare('UPDATE server_info SET ucount=ucount-?

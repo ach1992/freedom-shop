@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 import database_fixture as fixture
+import test_trial_offer_recovery as recovery
 
 ROOT = Path(__file__).resolve().parents[1]
 PHP = r"""
@@ -19,7 +20,10 @@ $db->query('SET SESSION innodb_lock_wait_timeout=10');
 $a=json_decode($argv[4],true,512,JSON_THROW_ON_ERROR);
 function alert($text,$modal=false) {$GLOBALS['events'][]=['alert',$text,$modal];}
 function editText($id,$body,$keys,$mode) {$GLOBALS['events'][]=['edit',$body,json_decode($keys,true),$mode];}
-function sendMessage($body,$keys,$mode) {$GLOBALS['events'][]=['send',$body,json_decode($keys,true),$mode];}
+function sendMessage($body,$keys,$mode) {
+    $GLOBALS['events'][]=['send',$body,json_decode($keys,true),$mode];
+    return (object)['ok'=>true,'result'=>(object)['message_id'=>888,'chat'=>(object)['id'=>$GLOBALS['recipient']]]];
+}
 function achbotWebhookIngressAuthenticated(): bool {return !($GLOBALS['unauthenticated']??false);}
 try {
     $uid=$a['user']??1001;
@@ -41,6 +45,18 @@ try {
                 'from'=>['id'=>$a['bot']??123,'is_bot'=>true],
                 'reply_markup'=>['inline_keyboard'=>[[['callback_data'=>$data]]]]]]]));
             return [achbotTrialOfferHandle($db,$uid,$u,55),$GLOBALS['events']];
+        })(),
+        'broadcast_callback'=>(function() use ($db,$uid,$a,$argv) {
+            $GLOBALS['events']=[];$GLOBALS['botToken']='123:fixture';$GLOBALS['recipient']=$uid;
+            $GLOBALS['unauthenticated']=$a['unauthenticated']??false;
+            $connection=$db;$from_id=$uid;$message_id=$a['message'];$data=$a['data'];
+            $botState=['testAccount'=>'off'];$userInfo=['freetrial'=>'used'];$admin=9001;
+            $update=json_decode(json_encode(['callback_query'=>['data'=>$data,'from'=>['id'=>$uid,'is_bot'=>false],
+                'message'=>['message_id'=>$message_id,'chat'=>['id'=>$a['chat']??$uid,'type'=>'private'],
+                'from'=>['id'=>123,'is_bot'=>true],
+                'reply_markup'=>['inline_keyboard'=>[[['callback_data'=>$data]]]]]]]));
+            require $argv[1].'/src/Purchase/TrialCatalogue.php';
+            return $GLOBALS['events'];
         })()
     };
     echo json_encode($r,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
@@ -69,7 +85,8 @@ def check():
                         cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)
                     assert result.returncode == 0, result.stderr
                     assert not result.stderr or all(line.startswith(("achbot_trial_entry user_id=",
-                                                                     "achbot_trial_menu_unavailable "))
+                                                                     "achbot_trial_menu_unavailable ",
+                                                                     "achbot_trial_offer_provision claim_id="))
                                                      for line in result.stderr.splitlines()), result.stderr
                     return json.loads(result.stdout)
 
@@ -118,14 +135,14 @@ def check():
                 assert 'trialOffer' in callbacks(call('menu', user=9002, trial='used', public='off'))
                 assert 'trialOffer' not in callbacks(call('menu', user=9001, trial='used', public='off'))
                 assert 'getTestAccount' in callbacks(call('menu', user=9001, trial='not_used', public='on'))
-                # An unavailable higher-priority group is skipped, without
-                # bypassing the domain's own priority/authorization checks.
+                # An unavailable higher-priority group must not mask a
+                # valid lower-priority offer for either matching customer.
                 sql("UPDATE customer_segments SET archived_at=NOW() WHERE id=2")
                 assert call('quote', user=9001) is None
-                # The shared evaluator still blocks this lower candidate.
-                assert call('quote', user=9002) is None
-                assert 'getTestAccount' in callbacks(call('menu', trial='not_used', public='on'))
-                assert 'trialOffer' not in callbacks(call('menu', trial='used', public='off'))
+                assert call('quote', user=9002)['offer_id'] == 1
+                assert call('quote')['offer_id'] == 1
+                assert 'trialOffer' in callbacks(call('menu', trial='not_used', public='on'))
+                assert 'trialOffer' in callbacks(call('menu', trial='used', public='off'))
                 sql("UPDATE customer_segments SET archived_at=NULL WHERE id=2")
                 # Unexpected segment failure must not suppress ordinary trials.
                 sql("UPDATE customer_segments SET definition='{}' WHERE id=2")
@@ -173,8 +190,14 @@ def check():
                 assert 'error' in call('claim', user=9002, offer=2, token=direct_token)
                 assert 'error' in call('claim', offer=2, token='0' * 32)
                 assert sql('SELECT COUNT(*) FROM service_effects') == '0'
+                assert sql('SELECT dispatch_failed FROM trial_claims WHERE userid=1001') == '0'
                 sql("UPDATE trial_offers SET volume_bytes=1073741824,revision=REPEAT('c',32) WHERE id=2")
-                assert call('claim', offer=2, token=direct_token)['created'] is False
+                if snapshot.get('campaign_id') == 1:
+                    assert call('claim', offer=2, broadcast=42, message=777, token=campaign_token)['created'] is False
+                    assert 'error' in call('claim', offer=2, token=direct_token)
+                else:
+                    assert call('claim', offer=2, token=direct_token)['created'] is False
+                    assert 'error' in call('claim', offer=2, broadcast=42, message=777, token=campaign_token)
                 edited_view = json.loads(call('view')[1])
                 edited_token = edited_view['inline_keyboard'][0][0]['callback_data'].split('_')[-1]
                 assert 'terms_changed' in call('claim', offer=2, token=edited_token)['error']
@@ -183,17 +206,31 @@ def check():
                 assert 'pending' in fallback['error'], fallback
                 sql("""UPDATE trial_offers SET current_round=2,ends_at=1000000000 WHERE id=2;
                     INSERT INTO trial_offer_rounds(offer_id,round_no,created_by) VALUES(2,2,9001);
+                    UPDATE customer_segments SET definition='{"kind":"users","ids":[9002]}',revision=REPEAT('d',32) WHERE id=2;
                     UPDATE server_info SET ucount=0 WHERE id=2""")
                 assert 'getTestAccount' in callbacks(call('menu', trial='not_used', public='on'))
-                assert call('callback', data=direct_callback)[1] == [['alert', review, True]]
-                assert call('callback', data=campaign_callback)[1] == [['alert', review, True]]
-                assert call('claim', offer=2, token=direct_token)['created'] is False
+                if snapshot.get('campaign_id') is None:
+                    assert call('callback', data=direct_callback)[1] == [['alert', review, True]]
+                    assert call('claim', offer=2, token=direct_token)['created'] is False
+                    assert 'error' in call('claim', offer=2, broadcast=42, message=777, token=campaign_token)
+                else:
+                    assert call('callback', data=campaign_callback)[1] == [['alert', review, True]]
+                    assert call('claim', offer=2, broadcast=42, message=777, token=campaign_token)['created'] is False
+                    assert 'error' in call('claim', offer=2, token=direct_token)
+                sql("UPDATE trial_claims SET snapshot=JSON_SET(snapshot,'$.volume_bytes',1) WHERE userid=1001")
+                assert 'error' in call('claim', offer=2, token=direct_token)
+                sql("UPDATE trial_claims SET snapshot=JSON_SET(snapshot,'$.volume_bytes',2147483648) WHERE userid=1001")
                 sql("UPDATE discounts SET is_active=0 WHERE id=1")
-                assert 'campaign_unavailable' in call('claim', offer=2, broadcast=42, message=777, token=campaign_token)['error']
-                assert call('callback', data=campaign_callback)[1][0][1] != review
+                if snapshot.get('campaign_id') == 1:
+                    assert call('claim', offer=2, broadcast=42, message=777, token=campaign_token)['created'] is False
+                    assert call('callback', data=campaign_callback)[1] == [['alert', review, True]]
+                    assert 'campaign_unavailable' in call('claim', offer=2, broadcast=42, message=778, token=campaign_token)['error']
+                else:
+                    assert 'campaign_unavailable' in call('claim', offer=2, broadcast=42, message=777, token=campaign_token)['error']
+                    assert call('callback', data=campaign_callback)[1][0][1] != review
                 sql("UPDATE discounts SET is_active=1 WHERE id=1")
-                # A durable in-flight effect is also read-only, never recovered
-                # or dispatched by a repeated confirmation.
+                # A malformed in-flight effect cannot be recovered or
+                # dispatched by a repeated confirmation.
                 sql("""INSERT INTO service_effects(source_kind,source_ref,actor_userid,ordinal,operation_id,
                     target_server_id,target_key,endpoint_sha256,plan_id,remote_username,requested_expire,
                     requested_bytes,request_sha256,state)
@@ -201,7 +238,8 @@ def check():
                     2,'fixture',REPEAT('b',64),7,'fixture',2000000000,2147483648,REPEAT('c',64),'dispatching'
                     FROM trial_claims WHERE userid=1001""")
                 before = sql("SELECT CONCAT(state,':',COALESCE(provider_state,''),':',COALESCE(order_id,0)) FROM service_effects")
-                assert call('callback', data=direct_callback)[1] == [['alert', review, True]]
+                original_callback = campaign_callback if snapshot.get('campaign_id') == 1 else direct_callback
+                assert call('callback', data=original_callback)[1] == [['alert', review, True]]
                 assert sql("SELECT CONCAT(state,':',COALESCE(provider_state,''),':',COALESCE(order_id,0)) FROM service_effects") == before
                 assert sql('SELECT COUNT(*) FROM service_effects') == '1'
                 sql("UPDATE server_plans SET active=0 WHERE id=7")
@@ -216,10 +254,110 @@ def check():
                 assert call('callback', user=9002, data=callback_a, autocommit_off=True)[1] == [['alert', review, True]]
                 assert sql('SELECT COUNT(*) FROM trial_claims') == '2'
                 assert sql('SELECT COUNT(*) FROM service_effects') == '1'
+                # A standalone delivered offer is still bound to the exact
+                # recipient, button, and current offer membership.
+                sql("""INSERT INTO users(userid,name,username,wallet,date,isAdmin,first_start)
+                        VALUES(9003,'Fixture','fixture3',0,'1700000000',0,'sent');
+                    INSERT INTO customer_segments(id,title,definition,revision)
+                        VALUES(4,'Standalone','{"kind":"users","ids":[9003]}',REPEAT('4',32));
+                    INSERT INTO trial_offers(id,name,group_id,plan_id,server_id,volume_bytes,duration_seconds,eligibility,priority,status,revision)
+                        VALUES(3,'Standalone',4,7,2,524288000,43200,'both',30,'open',REPEAT('e',32));
+                    INSERT INTO trial_offer_rounds(offer_id,round_no,created_by) VALUES(3,1,9001);
+                    INSERT INTO send_list(id,type,state,audience_snapshot,audience_frozen_at,confirmed_by,delivery_purpose,button_definition)
+                        VALUES(43,'text',3,'{"kind":"segment","id":4}',NOW(6),9001,'marketing',
+                            '[[{"kind":"trial","text":"trial","offer_id":3}]]');
+                    INSERT INTO broadcast_recipients(broadcast_id,user_row_id,userid,delivery_state,attempted_at,resolved_at)
+                        SELECT 43,id,userid,'acknowledged',NOW(6),NOW(6) FROM users WHERE userid=9003;
+                    INSERT INTO bc_messages(broadcast_id,userid,message_id,reply_markup)
+                        VALUES(43,9003,779,'{"inline_keyboard":[[{"text":"trial","callback_data":"bcTrial_43_3"}]]}')""")
+                assert 'unavailable' in call('campaign', user=9002, offer=3, broadcast=43, message=779)['error']
+                assert 'unavailable' in call('campaign', user=9003, offer=3, broadcast=43, message=780)['error']
+                assert 'unavailable' in call('campaign', user=9003, offer=2, broadcast=43, message=779)['error']
+                standalone = call('campaign', user=9003, offer=3, broadcast=43, message=779)
+                assert standalone['campaign_id'] == 0 and standalone['quote']['volume_bytes'] == 524288000
+                events = call('broadcast_callback', user=9003, data='bcTrial_43_3', message=779)
+                assert [event[0] for event in events] == ['send', 'alert'] and '500' in events[0][1], events
+                assert call('broadcast_callback', user=9002, data='bcTrial_43_3', message=779)[0][0] == 'alert'
+                assert call('broadcast_callback', user=9003, data='bcTrial_43_3', message=779, unauthenticated=True)[0][0] == 'alert'
+                assert sql('SELECT COUNT(*) FROM trial_claims') == '2'
+                standalone_view = json.loads(call('view', user=9003, broadcast=43, message=779)[1])
+                standalone_token = standalone_view['inline_keyboard'][0][0]['callback_data'].split('_')[-1]
+                sql("UPDATE customer_segments SET definition='{\"kind\":\"users\",\"ids\":[9002]}',revision=REPEAT('6',32) WHERE id=4")
+                assert 'terms_changed' in call('claim', user=9003, offer=3, broadcast=43, message=779, token=standalone_token)['error']
+                sql("UPDATE customer_segments SET definition='{\"kind\":\"users\",\"ids\":[9003]}',revision=REPEAT('4',32) WHERE id=4")
+                sql("UPDATE bc_messages SET deleted=1 WHERE broadcast_id=43")
+                assert 'campaign_unavailable' in call('claim', user=9003, offer=3, broadcast=43, message=779, token=standalone_token)['error']
+                sql("UPDATE bc_messages SET deleted=0 WHERE broadcast_id=43")
+                admitted = call('claim', user=9003, offer=3, broadcast=43, message=779, token=standalone_token)
+                assert admitted['created'] is True and 'campaign_id' not in json.loads(admitted['claim']['snapshot'])
+                sql("UPDATE trial_offers SET status='paused' WHERE id=3")
+                assert call('claim', user=9003, offer=3, broadcast=43, message=779, token=standalone_token)['created'] is False
+                assert 'error' in call('claim', user=9002, offer=3, broadcast=43, message=779, token=standalone_token)
         finally:
             tempfile.tempdir = previous
     print("trial offer entry: PASS")
 
 
+def check_completed_readback():
+    # Reuse the source-real synthetic Native/delivery fixture, but assert
+    # what the actual customer callback reports and that retry has no effects.
+    first = "if (!achbotTrialOfferHandle($db,9002,$update,888)) throw new RuntimeException('confirmation_not_handled');"
+    retry = "if (!achbotTrialOfferHandle($db,9002,$update,888)) throw new RuntimeException('retry_not_handled');"
+    original = recovery.INTEGRATION
+    assert original.count(first) == original.count(retry) == 1
+    snapshot = """json_encode([
+        achbotProviderRow($db,'SELECT COUNT(*) AS n FROM service_effects'),
+        achbotProviderRow($db,'SELECT COUNT(*) AS n FROM orders_list'),
+        achbotProviderRow($db,'SELECT COUNT(*) AS n FROM payment_delivery_intents'),
+        achbotProviderRow($db,'SELECT COUNT(*) AS n FROM fixture_pg_user')])"""
+    recovery.INTEGRATION = original.replace(first, first + """
+    if (end($GLOBALS['alerts'])!==achbotMessage('trial_offer.completed'))
+        throw new RuntimeException('first_completion_not_reported');
+    $before=""" + snapshot + ";").replace(retry, retry + """
+    if (end($GLOBALS['alerts'])!==achbotMessage('trial_offer.completed'))
+        throw new RuntimeException('readback_completion_not_reported');
+    if ($before!==""" + snapshot + """) throw new RuntimeException('readback_wrote_effect');""")
+    try:
+        recovery.check()
+    finally:
+        recovery.INTEGRATION = original
+
+
+def check_expired_campaign_recovery():
+    # Exercise the actual callback and synthetic Native adapter: the first
+    # dispatch is uncertain, then only an authenticated read can reconcile it.
+    first = "if (!achbotTrialOfferHandle($db,9002,$update,888)) throw new RuntimeException('confirmation_not_handled');"
+    retry = "if (!achbotTrialOfferHandle($db,9002,$update,888)) throw new RuntimeException('retry_not_handled');"
+    original = recovery.INTEGRATION
+    assert original.count(first) == original.count(retry) == 1
+    recovery.INTEGRATION = original.replace(first, """
+    $GLOBALS['fixture_lost']=true;
+    """ + first + """
+    if (end($GLOBALS['alerts'])!==achbotMessage('trial_offer.review'))
+        throw new RuntimeException('uncertain_not_reported');
+    $before=(int)achbotProviderRow($db,'SELECT COUNT(*) AS n FROM fixture_native_accounts')['n'];
+    $db->query("UPDATE discounts SET is_active=0 WHERE id=31");
+    $db->query("UPDATE trial_offers SET status='paused',ends_at=1000000000 WHERE id=3");
+    $db->query("UPDATE customer_segments SET definition='{\\"kind\\":\\"users\\",\\"ids\\":[9001]}' WHERE id=1");
+    $GLOBALS['fixture_lost']=false;
+    $bad=substr($data,0,-1).(substr($data,-1)==='0'?'1':'0');
+    $forged=updateFor($bad,888,['inline_keyboard'=>[[['text'=>'trial','callback_data'=>$bad]]]]);
+    achbotTrialOfferHandle($db,9002,$forged,888);
+    if (($GLOBALS['fixture_reads']??0)!==0) throw new RuntimeException('forged_recovery_read');
+    array_pop($GLOBALS['alerts']);
+    """).replace(retry, retry + """
+    if (($GLOBALS['fixture_reads']??0)!==1 ||
+        end($GLOBALS['alerts'])!==achbotMessage('trial_offer.completed') ||
+        (int)achbotProviderRow($db,'SELECT COUNT(*) AS n FROM fixture_native_accounts')['n']!==$before)
+        throw new RuntimeException('expired_campaign_recovery_failed');
+    """)
+    try:
+        recovery.check()
+    finally:
+        recovery.INTEGRATION = original
+
+
 if __name__ == '__main__':
     check()
+    check_completed_readback()
+    check_expired_campaign_recovery()

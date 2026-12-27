@@ -5,15 +5,30 @@ require_once __DIR__.'/Core.php';
 require_once __DIR__.'/../Finance/ServiceEffects.php';
 require_once __DIR__.'/../Finance/ServiceDelivery.php';
 
-/** The caller authenticates the customer and commits claim admission first.
- * Existing effects are observed only; recovery never dispatches CREATE. */
+/** The caller authenticates the customer and commits a new claim first. */
 function achbotTrialOfferProvision(mysqli $db,int $userid,int $claimId): array {
+    return achbotTrialOfferProvisionWithMode($db,$userid,$claimId,false);
+}
+
+/** Recover an authenticated existing claim. Missing effects never authorize CREATE. */
+function achbotTrialOfferRecover(mysqli $db,int $userid,int $claimId): array {
+    return achbotTrialOfferProvisionWithMode($db,$userid,$claimId,true);
+}
+
+function achbotTrialOfferProvisionWithMode(mysqli $db,int $userid,int $claimId,bool $recoveryOnly): array {
     if ($userid<=0 || $claimId<=0) throw new InvalidArgumentException('trial_offer_provision_input');
     achbotEffectRequireAutocommit($db);
     $claim=achbotProviderRow($db,'SELECT c.* FROM trial_claims c JOIN users u
         ON u.id=c.user_row_id AND u.userid=c.userid WHERE c.id=? AND c.userid=?',
         'ii',[$claimId,$userid]);
     if (!$claim) throw new DomainException('trial_offer_provision_owner');
+    if ($recoveryOnly) {
+        $effect=achbotProviderRow($db,"SELECT id FROM service_effects
+            WHERE source_kind='free_trial_offer' AND source_ref=? AND ordinal=1",
+            's',['trial_offer:'.$userid.':'.$claimId]);
+        if (!$effect) return ['status'=>(int)$claim['dispatch_failed']===1?'failed':'review',
+            'effect_id'=>null,'order_id'=>null];
+    }
     // Cover preflight as well as reservation: an absent effect is not evidence
     // of failure while a second invocation is still preparing the same claim.
     $lease=achbotDatabaseLockName($db,'trial-offer:'.$claimId);
@@ -21,7 +36,7 @@ function achbotTrialOfferProvision(mysqli $db,int $userid,int $claimId): array {
     if (($held['acquired']??null)===null) throw new RuntimeException('trial_offer_lease_unavailable');
     if ((int)$held['acquired']!==1) return ['status'=>'review','effect_id'=>null,'order_id'=>null];
     try {
-        return achbotTrialOfferProvisionOwned($db,$userid,$claimId);
+        return achbotTrialOfferProvisionOwned($db,$userid,$claimId,$recoveryOnly);
     } finally {
         try {achbotProviderRow($db,'SELECT RELEASE_LOCK(?) AS released','s',[$lease]);}
         catch (Throwable $e) {error_log('achbot_trial_offer_lease claim_id='.$claimId.' reason=release_unconfirmed');}
@@ -29,7 +44,7 @@ function achbotTrialOfferProvision(mysqli $db,int $userid,int $claimId): array {
 }
 
 /** Called only while holding the database-scoped claim lease. */
-function achbotTrialOfferProvisionOwned(mysqli $db,int $userid,int $claimId): array {
+function achbotTrialOfferProvisionOwned(mysqli $db,int $userid,int $claimId,bool $recoveryOnly): array {
     $claim=achbotProviderRow($db,'SELECT c.* FROM trial_claims c JOIN users u
         ON u.id=c.user_row_id AND u.userid=c.userid WHERE c.id=? AND c.userid=?',
         'ii',[$claimId,$userid]);
@@ -88,6 +103,8 @@ function achbotTrialOfferProvisionOwned(mysqli $db,int $userid,int $claimId): ar
     if ((int)$claim['dispatch_failed']===1) return $existing!==null?
         ['status'=>'review','effect_id'=>$existing['effect_id'],'order_id'=>null]:
         ['status'=>'failed','effect_id'=>null,'order_id'=>null];
+    if ($recoveryOnly && $existing===null)
+        return ['status'=>'review','effect_id'=>null,'order_id'=>null];
     if (($existing['status']??null)==='completed') return $existing;
     $startedWithoutEffect=$existing===null;
     $beforeCreate=true;

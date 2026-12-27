@@ -28,6 +28,89 @@ window, ended permanently and archived. Archive retains rule identities,
 original operations, reservations and adjustment evidence. Editing or
 pausing is never a modification of an issued invoice or funded service.
 
+## Group trial offers
+
+An operations-authorized administrator opens Bot Settings → «🎁 پیشنهادهای
+تست گروهی». Create an existing dynamic customer group first, for example one
+whose conditions exclude customers with a valid subscription. In «ساخت
+پیشنهاد», enter a name, group ID, active server ID, active zero-price plan ID
+on that server, volume (for example `500 MB` or `2 GB`), duration (for example
+`12 h`), eligibility, integer priority and optional Tehran start/end times
+(`YYYY-MM-DD HH:MM` or `none`). Save the reviewed terms paused, then use
+«بازگشایی پیشنهاد» to inspect the audience preview and confirm opening.
+The plan must also have an available active top-level category, server capacity
+and supported provider. The offer pins its own volume and duration; it does not
+edit the shared plan or require another public plan.
+
+Choose `first` for customers without received or pending trial evidence,
+`regrant` for previous recipients, or `both` for either. A previous purchase
+alone is not previous trial receipt: use `both` when former customers with and
+without trials should qualify. Group membership, including subscription
+conditions and exclusions, is evaluated again for new claims. The group path
+works with public trials off and does not reset `users.freetrial` or historical
+effects. The ordinary public path retains its own eligibility and usage checks.
+When a group offer applies, the main menu displays it in preference to the
+public trial row; otherwise the ordinary row follows its existing rules.
+
+The offer detail allows pause, edit, regrant, customer overlap inspection and
+current-round reporting. Editing saves the offer paused. A confirmed new round
+also pauses it for review; reopen separately. Pause, reopen, edits and adding a
+campaign entry do not replenish the current round. One claim is allowed per
+customer, offer and round; a new round is an explicit new allowance, still
+subject to current eligibility. Review the eligibility mode and group before
+regranting. Existing claims and their original terms remain evidence.
+
+Higher priority wins; smaller offer ID breaks ties. The customer overlap
+inspection shows membership in open, current offers, not actual claim
+eligibility. The opening preview treats the selected offer as open and in its
+window and compares other currently open offers; it reports eligible,
+overlapping, winning and unknown counts and selected-plan availability. It is
+a snapshot, not a reservation or a guarantee of individual eligibility or
+another offer's plan availability. Unknown or unavailable group evidence is
+not a positive match. Recheck current terms and membership at confirmation;
+an already claimed higher-priority offer is not an automatic grant of a
+lower-priority offer.
+
+The direct menu and campaign path use the same claim identity, unique to
+customer, offer and round. Confirmation shows actual offer volume, duration and
+deadline before admitting the claim. Changed terms, membership, offer window,
+plan or relevant campaign authorization can invalidate a new confirmation.
+Claims retain their original snapshot and use a distinct `free_trial_offer`
+effect reference, not the ordinary `trial:<userid>` identity. Provisioning
+uses the existing Native and delivery owners. A repeated confirmation can
+return completion or a review status; it is not permission for a second
+service.
+
+Recovery observes the original effect and uses authenticated Native readback
+to verify the pinned identity and entitlement before local finalization.
+An absent effect, missing remote account, conflict or unverified response is
+not permission to issue another CREATE; it may remain in review. Local
+serialization and readback do not promise remote exactly-once execution.
+Preserve the claim, effect and delivery evidence and investigate unresolved
+outcomes under the [Native recovery contract](WALLET-FIRST-ARCHITECTURE.md#native-execution-and-recovery);
+do not reset flags or blindly replay. Customer delivery is separate from
+verified provisioning.
+
+The current-round offer report separates claims, provisioned, pending, failed
+and unknown, with totals, unattributed claims and campaign buckets. Later paid
+purchases count verified full-success checkout BUY operations with a positive
+net debit and an exact completion instant strictly after the claim; free
+grants, refunds and partial resolutions are not paid sales. Missing evidence
+or clocks are reported as unknown. The paid-customer/claim ratio is an
+observed cohort measure, not proof of campaign causation; unattributed does not
+necessarily mean direct entry. The report does not modify or reconstruct
+experiment assignments.
+
+The source-owned PHP interfaces in `src/Purchase/TrialOffers.php`,
+`TrialOfferPreview.php`, `TrialOfferEntry.php` and `TrialOfferReports.php`
+provide the underlying authorized commands and observations for trusted local
+integrations. Locked writes and claims require a caller-owned transaction;
+campaign entry also requires the original broadcast and message IDs. These
+are not a public HTTP or CRM administration API: no separate CRM transport
+or experiment-management contract is established here. Existing instances
+need a separately authorized, backup-backed adjacent schema transition;
+source availability is not installation or permission to send a campaign.
+
 ## Configure a campaign
 
 Campaign drafts can contain ordered, optional message stages. The same
@@ -51,26 +134,23 @@ partial retention, refunds, cancellation and unfunded drafts are not full
 successes. Compacted missing ACK evidence is not known zero. Conditions
 use the shared tree; unknown evidence does not establish a positive match.
 
-Campaign message buttons support `{"kind":"trial","text":"…"}`
-for the ordinary public trial and an optional positive integer `offer_id`
-for a group offer. The composer defaults to «🎁 دریافت تست رایگان» and
-accepts 0 for the public path. Preview is non-admitting; delivered callbacks
-require the exact acknowledged original recipient, message and keyboard.
-The campaign must still be active at entry and at confirmation. Public
-selection and confirmation also use the existing public trial checks.
-If original delivery evidence has been cleaned up or is unknown, the button
-fails closed.
+Campaign message buttons support `{"kind":"trial","text":"…"}` for the
+ordinary public trial, or an additional positive integer `offer_id` for one
+group offer. In the composer choose the trial action, whose default label is
+«🎁 دریافت تست رایگان», and enter 0 for public or the offer ID for a group.
+In the native button definition omit `offer_id` for public: JSON `0` is not
+valid. Preview, saved drafts and scheduled stages retain the same action;
+preview does not admit a claim. The first customer tap opens public plan
+selection or the selected group offer's terms, not checkout or provisioning.
 
-Group entry additionally requires the separately supplied
-`achbotTrialOfferCampaignEntry(mysqli $db, int $userId, int $offerId, int $campaignId)`
-owner; without it the button is unavailable. That owner must retain the
-original broadcast and message IDs for confirmation and call
-`achbotBroadcastTrialGuard` again with the original actor, offer and current
-time. The guard is not group membership, offer eligibility, allowance or
-Native-effect authorization, and does not lock the campaign. Authentication,
-current eligibility, lifecycle serialization and Native-effect safety remain
-with the group claim owner. No group offer or claim engine is supplied by the
-campaign button alone.
+The delivered callback requires the exact acknowledged original recipient,
+message and keyboard. A campaign stage must still be active and its current
+audience must match at entry and confirmation. The group offer must also be
+the customer's current winning offer; naming an offer on the button does not
+override priority. Public entry uses the existing public trial checks. A stale
+or forwarded button, or cleaned-up/unknown original delivery evidence, fails
+closed. A standalone broadcast can use the public action; group-offer buttons
+require a linked campaign stage.
 
 Private preview and saving never enqueue customer messages. Final campaign
 confirmation materializes linked automation templates in the same transaction;

@@ -141,6 +141,18 @@ function achbotTrialOfferQuoteLocked(mysqli $db,int $userid,int $offerId,int $ro
     foreach ($offers as $candidate) {
         if ($candidate['status']!=='open' || ($candidate['starts_at']!==null && $now<(int)$candidate['starts_at']) ||
             ($candidate['ends_at']!==null && $now>=(int)$candidate['ends_at'])) continue;
+        $candidateGroup=achbotSegmentRead($db,(int)$candidate['group_id'],$now,true);
+        $available=$candidateGroup!==null;
+        foreach ($candidateGroup['dependencies']??[] as $dep)
+            if ($dep['revision']===null) $available=false;
+        if (!$available) {
+            if ((int)$candidate['id']===$offerId) throw new DomainException('trial_claim_group_unavailable');
+            continue;
+        }
+        if (!achbotAudienceMatches($db,$userid,$candidateGroup['definition'],$now,true)) {
+            if ((int)$candidate['id']===$offerId) throw new DomainException('trial_claim_not_member');
+            continue;
+        }
         $ownClaim=achbotProviderRow($db,'SELECT id FROM trial_claims WHERE offer_id=? AND round_no=? AND userid=? FOR UPDATE',
             'iii',[(int)$candidate['id'],(int)$candidate['current_round'],$userid]);
         $eligible=match($candidate['eligibility']) {
@@ -158,12 +170,8 @@ function achbotTrialOfferQuoteLocked(mysqli $db,int $userid,int $offerId,int $ro
                 });
             continue;
         }
-        $candidateGroup=achbotSegmentRead($db,(int)$candidate['group_id'],$now,true);
-        if (!$candidateGroup) throw new DomainException('trial_claim_group_unavailable');
-        foreach ($candidateGroup['dependencies']??[] as $dep)
-            if ($dep['revision']===null) throw new DomainException('trial_claim_group_unavailable');
-        if (!achbotAudienceMatches($db,$userid,$candidateGroup['definition'],$now,true)) {
-            if ((int)$candidate['id']===$offerId) throw new DomainException('trial_claim_not_member');
+        if (!achbotTrialOfferPlanLocked($db,$candidate,$now)) {
+            if ((int)$candidate['id']===$offerId) throw new DomainException('trial_claim_plan_unavailable');
             continue;
         }
         if ((int)$candidate['id']!==$offerId) throw new DomainException('trial_claim_higher_priority');
@@ -171,8 +179,6 @@ function achbotTrialOfferQuoteLocked(mysqli $db,int $userid,int $offerId,int $ro
         break;
     }
     if ($group===null) throw new DomainException('trial_claim_unavailable');
-    $plan=achbotTrialOfferPlanLocked($db,$offer,$now);
-    if (!$plan) throw new DomainException('trial_claim_plan_unavailable');
     return ['offer_id'=>$offerId,'name'=>$offer['name'],'round'=>$round,'offer_revision'=>$revision,
         'group'=>$group,'plan_id'=>(int)$offer['plan_id'],'server_id'=>(int)$offer['server_id'],
         'volume_bytes'=>(int)$offer['volume_bytes'],'duration_seconds'=>(int)$offer['duration_seconds'],

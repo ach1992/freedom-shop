@@ -71,7 +71,7 @@ function achbotTrialOfferAudiencePreview(mysqli $db,int $offerId,int $now,?strin
         }
         if (!$selected) throw new DomainException('trial_offer_stale');
         if ($revision!==null && !hash_equals($selected['revision'],$revision)) throw new DomainException('trial_offer_stale');
-        $plans=[];$groups=[];$unavailable=[];
+        $plans=[];$groups=[];$availableOffers=[];
         foreach ($active as $offer) {
             $gid=(int)$offer['group_id'];
             if (!array_key_exists($gid,$groups)) {
@@ -80,16 +80,26 @@ function achbotTrialOfferAudiencePreview(mysqli $db,int $offerId,int $now,?strin
                     if ($dependency['revision']===null) $group=null;
                 $groups[$gid]=$group===null?null:achbotAudienceExecutionPlan($group['definition'],$now);
             }
-            if ($groups[$gid]===null) $unavailable[]=(int)$offer['id'];
-            else $plans[(int)$offer['id']]=$groups[$gid];
+            if ($groups[$gid]===null) {
+                if ((int)$offer['id']===$offerId) return ['unavailable'=>[$offerId]];
+                continue;
+            }
+            $plans[(int)$offer['id']]=$groups[$gid];
+            $availableOffers[]=$offer;
         }
-        if ($unavailable) return ['unavailable'=>$unavailable];
-        $plan=achbotProviderRow($db,'SELECT p.id FROM server_plans p JOIN server_info i ON i.id=p.server_id
-            JOIN server_config c ON c.id=p.server_id JOIN server_categories cat ON cat.id=p.catid
-            WHERE p.id=? AND p.server_id=? AND p.active=1 AND p.price=0 AND i.active=1 AND i.state=1
-            AND i.ucount>0 AND cat.active=1 AND cat.parent=0','ii',[(int)$selected['plan_id'],(int)$selected['server_id']]);
-        $available=$plan!==null && achbotSupportsPlan($db,(int)$selected['plan_id'],(int)$selected['server_id']) &&
-            achbotPlanUnit($selected,'days',false,$now)!==null;
+        // Match claim-time selection: unavailable competitors cannot win.
+        $active=$availableOffers;
+        $availability=[];
+        foreach ($active as $offer) {
+            $plan=achbotProviderRow($db,'SELECT p.id FROM server_plans p JOIN server_info i ON i.id=p.server_id
+                JOIN server_config c ON c.id=p.server_id JOIN server_categories cat ON cat.id=p.catid
+                WHERE p.id=? AND p.server_id=? AND p.active=1 AND p.price=0 AND i.active=1 AND i.state=1
+                AND i.ucount>0 AND cat.active=1 AND cat.parent=0','ii',[(int)$offer['plan_id'],(int)$offer['server_id']]);
+            $availability[(int)$offer['id']]=$plan!==null &&
+                achbotSupportsPlan($db,(int)$offer['plan_id'],(int)$offer['server_id'],false,false,true) &&
+                achbotPlanUnit($offer,'days',false,$now)!==null;
+        }
+        $available=$availability[$offerId];
         $out=['unavailable'=>[],'plan_available'=>$available,'eligible'=>0,'overlap'=>0,'winner'=>0,'unknown'=>0];
         $cursor=null;$query=['where'=>'u.userid>0','fields'=>'u.step,u.freetrial'];
         do {
@@ -144,7 +154,12 @@ function achbotTrialOfferAudiencePreview(mysqli $db,int $offerId,int $now,?strin
                 if (!array_key_exists($offerId,$candidates) || $candidates[$offerId]) continue;
                 ++$out['eligible'];
                 if (count($candidates)>1) ++$out['overlap'];
-                if ($available && array_key_first($candidates)===$offerId) ++$out['winner'];
+                // Claims also skip higher-priority offers whose plan is unavailable.
+                foreach ($candidates as $id=>$_own) {
+                    if (!$availability[$id]) continue;
+                    if ($id===$offerId) ++$out['winner'];
+                    break;
+                }
             }
             $cursor=end($first);
         } while (count($first)===4096);

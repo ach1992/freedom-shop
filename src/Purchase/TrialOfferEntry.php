@@ -10,7 +10,7 @@ require_once __DIR__.'/../../messages/loader.php';
 function achbotTrialOfferCampaignLocked(mysqli $db,int $userId,int $offerId,int $broadcastId,int $messageId,int $now): int {
     achbotTrialOfferOwnerLocked($db,$userId);
     $campaign=achbotBroadcastTrialGuard($db,$userId,$broadcastId,$messageId,$offerId,$now,true);
-    if ($campaign===null || $campaign<=0) throw new DomainException('trial_campaign_unavailable');
+    if ($campaign===null) throw new DomainException('trial_campaign_unavailable');
     return $campaign;
 }
 
@@ -58,7 +58,7 @@ function achbotTrialOfferEntryTransaction(mysqli $db,callable $operation): mixed
     }
 }
 
-/** Entry point for campaign integrations. A campaign never grants membership. */
+/** Broadcast entry requires original delivery evidence; it never grants membership. */
 function achbotTrialOfferCampaignEntry(mysqli $db,int $userId,int $offerId,int $broadcastId,int $messageId): array {
     return achbotTrialOfferEntryTransaction($db,static function() use ($db,$userId,$offerId,$broadcastId,$messageId): array {
         $now=time();
@@ -75,8 +75,9 @@ function achbotTrialOfferEntryToken(array $quote,int $userId,int $broadcastId,in
 }
 
 /** Match only the original displayed quote, never a mutable current offer.
- * Campaign authorization is checked separately before this read. */
-function achbotTrialOfferEntryExistingLocked(mysqli $db,array $user,int $offerId,int $broadcastId,int $messageId,int $campaignId,string $token): ?array {
+ * Null context means the campaign recorded on the original claim; an explicit
+ * context is allowed only after the current broadcast guard has passed. */
+function achbotTrialOfferEntryExistingLocked(mysqli $db,array $user,int $offerId,int $broadcastId,int $messageId,?int $campaignId,string $token): ?array {
     $q=achbotProviderStatement($db,'SELECT * FROM trial_claims WHERE offer_id=? AND userid=? AND user_row_id=? FOR UPDATE',
         'iii',[$offerId,(int)$user['userid'],(int)$user['id']]);
     try {$claims=$q->get_result()->fetch_all(MYSQLI_ASSOC);} finally {$q->close();}
@@ -85,8 +86,13 @@ function achbotTrialOfferEntryExistingLocked(mysqli $db,array $user,int $offerId
         if (!is_array($quote) || ($quote['offer_id']??null)!==$offerId ||
             ($quote['round']??null)!==(int)$claim['round_no'])
             throw new RuntimeException('trial_claim_snapshot_invalid');
+        $originalCampaign=array_key_exists('campaign_id',$quote)?$quote['campaign_id']:0;
+        if (!is_int($originalCampaign) || $originalCampaign<0 ||
+            (array_key_exists('campaign_id',$quote) && $originalCampaign===0) ||
+            ($originalCampaign>0 && $broadcastId===0 && $campaignId===null))
+            continue;
         unset($quote['campaign_id']);
-        if (hash_equals(achbotTrialOfferEntryToken($quote,(int)$user['userid'],$broadcastId,$messageId,$campaignId),$token))
+        if (hash_equals(achbotTrialOfferEntryToken($quote,(int)$user['userid'],$broadcastId,$messageId,$campaignId??$originalCampaign),$token))
             return ['created'=>false,'claim'=>$claim];
     }
     return null;
@@ -99,13 +105,19 @@ function achbotTrialOfferEntryClaim(mysqli $db,int $userId,int $offerId,int $bro
         if (($broadcastId===0)!==($messageId===0) || $broadcastId<0 || $messageId<0)
             throw new DomainException('trial_campaign_unavailable');
         $user=achbotTrialOfferOwnerLocked($db,$userId);
-        $campaignId=$broadcastId>0?achbotTrialOfferCampaignLocked($db,$userId,$offerId,$broadcastId,$messageId,$now):0;
-        $existing=achbotTrialOfferEntryExistingLocked($db,$user,$offerId,$broadcastId,$messageId,$campaignId,$token);
+        // An original confirmation may reconcile its existing claim even
+        // after the campaign or offer expires. It cannot admit new work.
+        $existing=achbotTrialOfferEntryExistingLocked($db,$user,$offerId,$broadcastId,$messageId,null,$token);
         if ($existing!==null) return $existing;
+        $campaignId=$broadcastId>0?achbotTrialOfferCampaignLocked($db,$userId,$offerId,$broadcastId,$messageId,$now):0;
         $quote=achbotTrialOfferSelectLocked($db,$userId,$now);
         if (!$quote || $quote['offer_id']!==$offerId ||
             !hash_equals(achbotTrialOfferEntryToken($quote,$userId,$broadcastId,$messageId,$campaignId),$token))
             throw new DomainException('trial_claim_terms_changed');
+        // A concurrent claim from another entry point is readable only after
+        // this entry's current authorization and original terms both match.
+        $existing=achbotTrialOfferEntryExistingLocked($db,$user,$offerId,$broadcastId,$messageId,$campaignId,$token);
+        if ($existing!==null) return $existing;
         // A new view of edited terms must not impersonate the original
         // confirmation of an already admitted round.
         if (achbotProviderRow($db,'SELECT id FROM trial_claims WHERE offer_id=? AND round_no=? AND userid=? FOR UPDATE',
@@ -113,45 +125,6 @@ function achbotTrialOfferEntryClaim(mysqli $db,int $userId,int $offerId,int $bro
             throw new DomainException('trial_claim_terms_changed');
         return achbotTrialOfferClaimLocked($db,$userId,$offerId,$quote['round'],$quote['offer_revision'],
             $quote['group']['revision'],$quote['duration_seconds'],$now,$campaignId);
-    });
-}
-
-/** Observe local completion evidence only. Never invoke provisioning/recovery. */
-function achbotTrialOfferEntryStatus(mysqli $db,int $userId,int $claimId): string {
-    require_once __DIR__.'/../Finance/ServiceEffects.php';
-    require_once __DIR__.'/../Finance/ServiceDelivery.php';
-    return achbotTrialOfferEntryTransaction($db,static function() use ($db,$userId,$claimId): string {
-        $user=achbotTrialOfferOwnerLocked($db,$userId);
-        $claim=achbotProviderRow($db,'SELECT * FROM trial_claims WHERE id=? AND userid=? AND user_row_id=? FOR UPDATE',
-            'iii',[$claimId,$userId,(int)$user['id']]);
-        if (!$claim) throw new DomainException('trial_claim_owner_unavailable');
-        $source='trial_offer:'.$userId.':'.$claimId;
-        $effect=achbotProviderRow($db,"SELECT * FROM service_effects WHERE source_kind='free_trial_offer'
-            AND source_ref=? AND ordinal=1 FOR UPDATE",'s',[$source]);
-        if (!$effect || $effect['state']!=='local_recorded' || $effect['provider_state']!=='linked' ||
-            (int)$effect['order_id']<=0) return 'review';
-        achbotOfferEffectAssertLocked($db,$claim,$effect,$userId);
-        $order=achbotProviderRow($db,'SELECT * FROM orders_list WHERE id=? AND userid=? AND provider_effect_id=? FOR UPDATE',
-            'iii',[(int)$effect['order_id'],$userId,(int)$effect['id']]);
-        $delivery=achbotProviderRow($db,'SELECT * FROM payment_delivery_intents WHERE effect_id=? AND order_id=? AND user_id=? FOR UPDATE',
-            'iii',[(int)$effect['id'],(int)$effect['order_id'],$userId]);
-        if (!$order || !$delivery) return 'review';
-        if (achbotDeliveryRetainedMarker($delivery)) {
-            require_once __DIR__.'/../Finance/DeliveryRetention.php';
-            $binding=achbotDeliveryRetainedEvidenceLocked($db,$delivery);
-            $expected=['v'=>3,'service_id'=>null,'source_kind'=>'free_trial_offer',
-                'source_ref'=>$source,'ordinal'=>1,'user_id'=>$userId,'effect_id'=>(int)$effect['id'],
-                'order_id'=>(int)$effect['order_id'],'server_id'=>(int)$effect['target_server_id'],
-                'native_operation'=>$effect['operation_id'],'native_target_key'=>$effect['target_key'],
-                'native_request_sha256'=>$effect['request_sha256'],
-                'native_user_id'=>(int)$effect['provider_remote_user_id'],
-                'native_created_at'=>$effect['provider_remote_created_at'],
-                'remark'=>$effect['remote_username'],'expire'=>(int)$effect['requested_expire']];
-            if (!is_array($binding)) return 'review';
-            foreach ($expected as $key=>$value)
-                if (!array_key_exists($key,$binding) || $binding[$key]!==$value) return 'review';
-        } else achbotNonpaidDeliveryValidateLocked($db,$delivery);
-        return 'completed';
     });
 }
 
@@ -189,17 +162,15 @@ function achbotTrialOfferHandle(mysqli $db,int $userId,$update,int $messageId): 
             $claim=achbotTrialOfferEntryClaim($db,$userId,(int)base_convert($confirm[1],36,10),
                 (int)base_convert($confirm[2],36,10),(int)base_convert($confirm[3],36,10),$confirm[4]);
             $admitted=true;
-            // A retry is observation only, including when no effect was
-            // recorded. Never turn missing evidence into another dispatch.
-            if (!$claim['created']) {
-                $status=achbotTrialOfferEntryStatus($db,$userId,(int)$claim['claim']['id']);
-                alert(achbotMessage('trial_offer.'.$status),true);
-                return true;
-            }
             require_once __DIR__.'/TrialOfferProvision.php';
-            $result=achbotTrialOfferProvision($db,$userId,(int)$claim['claim']['id']);
+            // Recovery observes the original effect and may finalize it; it
+            // never reserves or dispatches when the effect is missing.
+            $result=$claim['created']
+                ?achbotTrialOfferProvision($db,$userId,(int)$claim['claim']['id'])
+                :achbotTrialOfferRecover($db,$userId,(int)$claim['claim']['id']);
             alert(match($result['status']) {
                 'completed'=>achbotMessage('trial_offer.completed'),
+                'failed'=>achbotMessage('trial_offer.failed'),
                 default=>achbotMessage('trial_offer.review')
             },true);
         } else {
@@ -213,7 +184,10 @@ function achbotTrialOfferHandle(mysqli $db,int $userId,$update,int $messageId): 
     } catch (Throwable $e) {
         error_log('achbot_trial_entry user_id='.$userId.' class='.get_class($e).
             ($e instanceof DomainException?' reason='.preg_replace('/[^a-z0-9_]/','',strtolower($e->getMessage())):''));
-        alert($admitted || ($e instanceof DomainException && $e->getMessage()==='trial_claim_pending')
+        // An unexpected confirmation failure can include a lost commit ACK.
+        // Do not present possible admission as a definite unavailability.
+        alert($admitted || (isset($confirm) && $confirm && !($e instanceof DomainException)) ||
+            ($e instanceof DomainException && $e->getMessage()==='trial_claim_pending')
             ?achbotMessage('trial_offer.review'):achbotMessage('trial_offer.unavailable'),true);
     }
     return true;

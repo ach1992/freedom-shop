@@ -4,6 +4,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(40
 require_once __DIR__.'/Buttons.php';
 require_once __DIR__.'/../Panel/ProviderStorage.php';
 require_once __DIR__.'/../Telegram/Conversation.php';
+require_once __DIR__.'/../Finance/PromotionRules.php';
 
 /** Reusable campaign-origin check. A transactional caller can lock the
  * original evidence and campaign for the duration of claim admission.
@@ -37,11 +38,18 @@ function achbotBroadcastTrialGuard(mysqli $db,int $actor,int $broadcast,int $mes
     if (($snapshot['kind']??null)==='campaign_stage') {
         $campaign=$snapshot['campaign_id']??null;
         if (!is_int($campaign) || $campaign<=0 || (int)$row['parent_campaign']!==$campaign) return null;
-        $rule=achbotProviderRow($db,"SELECT id FROM discounts WHERE id=? AND rule_mode='campaign'
+        $rule=achbotProviderRow($db,"SELECT * FROM discounts WHERE id=? AND rule_mode='campaign'
             AND is_active=1 AND archived_at IS NULL AND ended_at IS NULL
-             AND starts_at<=? AND (ends_at IS NULL OR ends_at>?)
-             AND (expire_date=0 OR expire_date>?)".($lock?' FOR UPDATE':''),'iiii',[$campaign,$now,$now,$now]);
+              AND starts_at<=? AND (ends_at IS NULL OR ends_at>?)
+              AND (expire_date=0 OR expire_date>?)".($lock?' FOR UPDATE':''),'iiii',[$campaign,$now,$now,$now]);
         if (!$rule) return null;
-    } elseif ($row['parent_campaign']!==null || $offer!==0) return null;
+        // Delivery evidence is not a continuing grant. Resolve the current
+        // campaign policy, including exclusions and referenced group revisions,
+        // at each entry and again under the claim transaction's locks.
+        $config=achbotPromotionRuleConfig($rule,$now);
+        $audience=achbotPromotionAudienceDefinition($db,$rule,$config,$now,$lock);
+        if ($audience===null || $audience['definition']===null ||
+            !achbotAudienceMatches($db,$actor,$audience['definition'],$now,$lock)) return null;
+    } elseif ($row['parent_campaign']!==null) return null;
     return $campaign;
 }

@@ -34,8 +34,11 @@ foreach ([0,-1,'23',null] as $bad) {
         throw new RuntimeException('invalid offer accepted');
     } catch (DomainException $expected) {}
 }
-$db->query("INSERT INTO discounts(id,hash_id,type,amount,expire_date,expire_count,rule_mode,starts_at,ends_at)
-    VALUES(31,'fixture','amount',1,0,-1,'campaign',100,2000000000)");
+$db->query("INSERT INTO customer_segments(id,title,definition,revision) VALUES
+    (31,'Campaign','{\"kind\":\"users\",\"ids\":[1001]}',REPEAT('1',32))");
+$db->query("INSERT INTO discounts(id,hash_id,type,amount,expire_date,expire_count,rule_mode,starts_at,ends_at,rule_config)
+    VALUES(31,'fixture','amount',1,0,-1,'campaign',100,2000000000,
+    '{\"routes\":[\"standard\"],\"stack\":false,\"segments\":[31]}')");
 $db->query("INSERT INTO send_list(id,type,state,title,text,text_html) VALUES(40,'text',5,'template','x','x')");
 $db->query("INSERT INTO broadcast_automations(id,template_job_id,actor,actor_row_id,revision,approval_token,mode,start_at,period_seconds,grace_seconds,cooldown_seconds,next_due,campaign_id,campaign_stage_key,campaign_stage_position)
     VALUES(41,40,9001,(SELECT id FROM users WHERE userid=9001),REPEAT('a',32),REPEAT('b',24),'schedule',100,0,300,0,100,31,REPEAT('c',32),0)");
@@ -48,6 +51,11 @@ $db->query("INSERT INTO broadcast_recipients(broadcast_id,user_row_id,userid,del
     SELECT 42,id,userid,'acknowledged',NOW(6),NOW(6) FROM users WHERE userid=1001");
 $db->query("INSERT INTO bc_messages(broadcast_id,userid,message_id,reply_markup) VALUES(42,1001,777,'$savedMarkup')");
 check(achbotBroadcastTrialGuard($db,1001,42,777,23,1700000000)===31,'eligible campaign');
+$db->query("UPDATE customer_segments SET definition='{\"kind\":\"users\",\"ids\":[9001]}' WHERE id=31");
+check(achbotBroadcastTrialGuard($db,1001,42,777,23,1700000000)===null,'removed campaign member');
+$db->query("UPDATE customer_segments SET definition='{\"kind\":\"all\",\"conditions\":[{\"kind\":\"everyone\"},{\"kind\":\"users\",\"ids\":[1001],\"negated\":true}]}' WHERE id=31");
+check(achbotBroadcastTrialGuard($db,1001,42,777,23,1700000000)===null,'current exclusion');
+$db->query("UPDATE customer_segments SET definition='{\"kind\":\"users\",\"ids\":[1001]}' WHERE id=31");
 check(achbotBroadcastTrialGuard($db,9001,42,777,23,1700000000)===null,'forwarded');
 check(achbotBroadcastTrialGuard($db,1001,42,778,23,1700000000)===null,'wrong message');
 check(achbotBroadcastTrialGuard($db,1001,42,777,24,1700000000)===null,'wrong offer');

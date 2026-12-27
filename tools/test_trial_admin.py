@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Synthetic admin trial-offer screens and revision-bound pause."""
+"""Synthetic admin trial-offer screens and revision-bound administration."""
 import hashlib
 import json
 import subprocess
@@ -32,6 +32,29 @@ if (isset($a['audience'])) {
         $after=(int)$connection->query("SHOW SESSION STATUS LIKE 'Com_select'")->fetch_assoc()['Value'];
         echo json_encode(['preview'=>$preview,'selects'=>$after-$before],JSON_THROW_ON_ERROR);
     } catch (Throwable $e) {echo json_encode(['error'=>get_class($e).':'.$e->getMessage()]);}
+    return;
+}
+if (isset($a['quote'])) {
+    try {
+        $connection->begin_transaction();
+        $offer=achbotTrialAdminRecord($connection,$a['quote']['offer']);
+        $quote=achbotTrialOfferQuoteLocked($connection,$a['quote']['user'],(int)$offer['id'],
+            (int)$offer['current_round'],$offer['revision'],1800000000);
+        echo json_encode(['offer_id'=>$quote['offer_id']],JSON_THROW_ON_ERROR);
+    } catch (Throwable $e) {echo json_encode(['error'=>get_class($e).':'.$e->getMessage()]);}
+    finally {$connection->rollback();}
+    return;
+}
+if (isset($a['write'])) {
+    try {
+        $connection->begin_transaction();
+        $offer=achbotTrialAdminRecord($connection,$a['write']['offer']);
+        $terms=achbotTrialAdminTerms($offer);
+        foreach ($a['write']['changes'] as $key=>$value) $terms[$key]=$value;
+        achbotTrialOfferWriteLocked($connection,$from_id,$admin,(int)$offer['id'],$offer['revision'],$terms,1800000000);
+        echo json_encode(['written'=>true],JSON_THROW_ON_ERROR);
+    } catch (Throwable $e) {echo json_encode(['error'=>get_class($e).':'.$e->getMessage()]);}
+    finally {$connection->rollback();}
     return;
 }
 function editText($id,$body,$keys,$mode,$actor) {
@@ -82,6 +105,91 @@ def check():
                     assert proc.returncode == 0 and not proc.stderr, (proc.stdout, proc.stderr)
                     return json.loads(proc.stdout)
 
+                # Exercise the actual actor-owned route from an empty catalogue.
+                sql("""INSERT INTO customer_segments(id,title,definition,revision) VALUES
+                    (10,'Group one','{"kind":"users","ids":[1001]}',REPEAT('1',32)),
+                    (11,'Group two','{"kind":"users","ids":[1001]}',REPEAT('2',32));
+                    INSERT INTO server_categories(id,title,parent,active) VALUES (10,'Trial',0,1);
+                    INSERT INTO server_info(id,title,ucount,remark,flag,active,state) VALUES (20,'Fixture','10','fixture','',1,1);
+                    INSERT INTO server_config(id,panel_url,type,username,password,provider_connection_id,provider_instance_key,provider_version,provider_enabled)
+                        VALUES (20,'https://fixture.invalid','pasarguard','fixture','fixture',20,REPEAT('a',32),'5.5.1',1);
+                    INSERT INTO server_plans(id,catid,server_id,title,duration_seconds,volume_bytes,price,descr,active,date,provider_group_ids)
+                        VALUES (70,10,20,'Trial',86400,1073741824,0,'fixture',1,'fixture','[1]')""")
+                n = 100
+                def route(**kwargs):
+                    nonlocal n
+                    n += 1
+                    result = call(n, **kwargs)
+                    assert "error" not in result, result
+                    return result
+                def action(state, name):
+                    return route(data=f"promoTrial_{state['token']}_{name}")
+                def wizard(start, name, group, volume, priority):
+                    state = start["state"]
+                    view = start
+                    values = (name, str(group), "20", "70", volume, "12 h", "both",
+                              str(priority), "none", "none")
+                    prompts = ("نام پیشنهاد", "شناسه یک گروه", "شناسه سرور", "شناسه پلن",
+                               "حجم را", "مدت را", "نوع دریافت", "اولویت عدد", "شروع به وقت", "پایان به وقت")
+                    for value, prompt in zip(values, prompts, strict=True):
+                        assert prompt in view["events"][0][1], view
+                        view = route(text=value)
+                        state = view["state"]
+                    assert state["screen"] == "save"
+                    return action(state, "save")
+                listing = route(data="promoTrialList_0")
+                assert "promoTrialCreate" in str(listing["events"])
+                first = wizard(route(data="promoTrialCreate"), "First", 10, "500 MB", 10)
+                first_id = first["state"]["id"]
+                assert sql(f"SELECT CONCAT(status,':',volume_bytes,':',current_round) FROM trial_offers WHERE id={first_id}") == "paused:524288000:1"
+                detail = route(data=f"promoTrialOpen_{first_id}")
+                preview = action(detail["state"], "resume")
+                assert "پیش‌نمایش مخاطبان" in preview["events"][0][1], preview
+                assert "500" in str(preview["events"]) and "12" in str(preview["events"])
+                action(preview["state"], "confirm")
+                assert sql(f"SELECT status FROM trial_offers WHERE id={first_id}") == "open"
+                second = wizard(route(data="promoTrialCreate"), "Second", 11, "2 GB", 20)
+                second_id = second["state"]["id"]
+                detail = route(data=f"promoTrialOpen_{second_id}")
+                preview = action(detail["state"], "resume")
+                assert "هم‌پوشانی" in preview["events"][0][1] and "2" in preview["events"][0][1]
+                action(preview["state"], "confirm")
+                assert sql(f"SELECT volume_bytes FROM trial_offers WHERE id={second_id}") == "2147483648"
+                detail = route(data=f"promoTrialOpen_{first_id}")
+                edit = action(detail["state"], "edit")
+                wizard(edit, "Edited", 10, "1 GB", 30)
+                assert sql(f"SELECT CONCAT(status,':',current_round,':',volume_bytes) FROM trial_offers WHERE id={first_id}") == "paused:1:1073741824"
+                detail = route(data=f"promoTrialOpen_{first_id}")
+                resume = action(detail["state"], "resume")
+                sql(f"UPDATE trial_offers SET revision=REPEAT('c',32) WHERE id={first_id}")
+                assert "stale" in call(n + 1, data=f"promoTrial_{resume['state']['token']}_confirm")["error"]
+                n += 1
+                detail = route(data=f"promoTrialOpen_{first_id}")
+                resume = action(detail["state"], "resume")
+                action(resume["state"], "confirm")
+                detail = route(data=f"promoTrialOpen_{first_id}")
+                regrant = action(detail["state"], "regrant")
+                action(regrant["state"], "confirm")
+                assert sql(f"SELECT CONCAT(status,':',current_round) FROM trial_offers WHERE id={first_id}") == "paused:2"
+                assert "stale" in call(n + 1, data=f"promoTrial_{regrant['state']['token']}_confirm")["error"]
+                n += 1
+                detail = route(data=f"promoTrialOpen_{first_id}")
+                resume = action(detail["state"], "resume")
+                action(resume["state"], "confirm")
+                detail = route(data=f"promoTrialOpen_{first_id}")
+                pause = action(detail["state"], "pause")
+                action(pause["state"], "confirm")
+                assert sql(f"SELECT CONCAT(status,':',current_round) FROM trial_offers WHERE id={first_id}") == "paused:2"
+                assert sql("SELECT COUNT(*) FROM trial_claims") == "0"
+                assert sql("SELECT volume_bytes FROM server_plans WHERE id=70") == "1073741824"
+                route(data="promoTrialList_0")
+                sql(f"""DELETE FROM trial_offer_rounds WHERE offer_id IN ({first_id},{second_id});
+                    DELETE FROM trial_offers WHERE id IN ({first_id},{second_id});
+                    DELETE FROM server_plans WHERE id=70;
+                    DELETE FROM server_config WHERE id=20;
+                    DELETE FROM server_info WHERE id=20;
+                    DELETE FROM server_categories WHERE id=10;
+                    DELETE FROM customer_segments WHERE id IN (10,11)""")
                 sql("""INSERT INTO customer_segments(id,title,definition,revision) VALUES
                     (1,'A','{"kind":"users","ids":[1001]}',REPEAT('1',32)),
                     (2,'B','{"kind":"users","ids":[1001,9002]}',REPEAT('2',32));
@@ -237,6 +345,29 @@ def check():
                 result = call(32, audience=3)
                 assert result["preview"] == dict(unavailable=[], plan_available=True,
                     eligible=3, overlap=1, winner=2, unknown=0), result
+                # Compare the aggregate winner with the real locked quote when
+                # only the higher-priority offer's plan is unavailable.
+                sql("""INSERT INTO server_plans(id,catid,server_id,title,duration_seconds,volume_bytes,price,descr,active,date,provider_group_ids)
+                    VALUES (8,1,2,'Peer trial',86400,1073741824,0,'fixture',1,'fixture','[1]');
+                    UPDATE trial_offers SET plan_id=8 WHERE id=4;
+                    UPDATE trial_offers SET status='open' WHERE id=3""")
+                assert call(32, audience=3)["preview"] == result["preview"]
+                assert "higher_priority" in call(32, quote=dict(offer=3, user=1004))["error"]
+                sql("UPDATE server_plans SET active=0 WHERE id=8")
+                skipped = call(32, audience=3)["preview"]
+                assert (skipped["eligible"], skipped["overlap"], skipped["winner"]) == (3, 1, 3), skipped
+                assert call(32, quote=dict(offer=3, user=1004)) == {"offer_id": 3}
+                sql("""UPDATE server_plans SET active=1 WHERE id=8;
+                    UPDATE trial_offers SET duration_seconds=400000000 WHERE id=4""")
+                assert call(32, audience=3)["preview"]["winner"] == 3
+                assert call(32, quote=dict(offer=3, user=1004)) == {"offer_id": 3}
+                sql("""UPDATE trial_offers SET duration_seconds=86400 WHERE id=4;
+                    INSERT INTO trial_claims(offer_id,round_no,user_row_id,userid,snapshot)
+                    SELECT 4,1,id,userid,'{}' FROM users WHERE userid=1004""")
+                assert call(32, audience=3)["preview"]["winner"] == 2
+                assert "higher_priority" in call(32, quote=dict(offer=3, user=1004))["error"]
+                sql("""DELETE FROM trial_claims WHERE offer_id=4 AND userid=1004;
+                    UPDATE trial_offers SET status='paused' WHERE id=3""")
                 detail = call(33, data="promoTrialOpen_3")
                 report = call(34, data=f"promoTrial_{detail['state']['token']}_report")
                 body = report["events"][0][1]
@@ -259,8 +390,56 @@ def check():
                 assert not unavailable["plan_available"] and unavailable["eligible"] == 3 and unavailable["winner"] == 0
                 sql("""UPDATE server_plans SET active=1 WHERE id=7;
                     UPDATE customer_segments SET archived_at=NOW() WHERE id=4""")
-                assert 4 in call(36, audience=3)["preview"]["unavailable"]
-                sql("UPDATE customer_segments SET archived_at=NULL WHERE id=4")
+                # An archived higher-priority peer cannot prevent opening the
+                # healthy offer, and claim-time selection must agree.
+                skipped = call(36, audience=3)["preview"]
+                assert skipped == dict(unavailable=[], plan_available=True,
+                    eligible=3, overlap=0, winner=3, unknown=0), skipped
+                assert call(36, audience=4)["preview"] == {"unavailable": [4]}
+                assert "group_unavailable" in call(36, quote=dict(offer=4, user=1004))["error"]
+                detail = route(data="promoTrialOpen_3")
+                resume = action(detail["state"], "resume")
+                assert resume["state"]["screen"] == "resume"
+                action(resume["state"], "confirm")
+                assert call(36, quote=dict(offer=3, user=1004)) == {"offer_id": 3}
+                assert sql("SELECT status FROM trial_offers WHERE id=3") == "open"
+                # The orphaned offer can be paused but not edited or opened.
+                before = sql("""SELECT CONCAT_WS(':',name,group_id,plan_id,server_id,
+                    volume_bytes,duration_seconds,eligibility,priority,current_round)
+                    FROM trial_offers WHERE id=4""")
+                detail = route(data="promoTrialOpen_4")
+                pause = action(detail["state"], "pause")
+                sql("UPDATE trial_offers SET revision=REPEAT('9',32) WHERE id=4")
+                assert "stale" in call(n + 1, data=f"promoTrial_{pause['state']['token']}_confirm")["error"]
+                n += 1
+                assert sql("SELECT status FROM trial_offers WHERE id=4") == "open"
+                detail = route(data="promoTrialOpen_4")
+                pause = action(detail["state"], "pause")
+                action(pause["state"], "confirm")
+                assert sql("SELECT status FROM trial_offers WHERE id=4") == "paused"
+                assert sql("""SELECT CONCAT_WS(':',name,group_id,plan_id,server_id,
+                    volume_bytes,duration_seconds,eligibility,priority,current_round)
+                    FROM trial_offers WHERE id=4""") == before
+                detail = route(data="promoTrialOpen_4")
+                resume = action(detail["state"], "resume")
+                assert resume["state"]["screen"] == "resume_unavailable"
+                assert "_confirm" not in str(resume["events"])
+                for changes in (dict(name="changed"), dict(status="open")):
+                    assert "group_unavailable" in call(36, write=dict(offer=4, changes=changes))["error"]
+                # A live group with an archived referenced group is equally
+                # unavailable for its own activation and skipped as a peer.
+                sql("""INSERT INTO customer_segments(id,title,definition,revision,archived_at)
+                    VALUES (5,'Archived dependency','{"kind":"users","ids":[1004]}',REPEAT('5',32),NOW());
+                    UPDATE customer_segments SET archived_at=NULL,
+                    definition='{"kind":"segment_ref","segments":[5]}' WHERE id=4;
+                    UPDATE trial_offers SET status='open' WHERE id=4""")
+                assert call(36, audience=3)["preview"]["winner"] == 3
+                assert call(36, audience=4)["preview"] == {"unavailable": [4]}
+                assert call(36, quote=dict(offer=3, user=1004)) == {"offer_id": 3}
+                assert "group_unavailable" in call(36, quote=dict(offer=4, user=1004))["error"]
+                sql("""UPDATE trial_offers SET status='paused' WHERE id=3;
+                    UPDATE customer_segments SET definition='{"kind":"users","ids":[1003,1004,1005,1006,1008]}' WHERE id=4""")
+                route(data="promoTrialList_0")
                 sql("""UPDATE customer_segments SET definition='{"kind":"any","conditions":[
                     {"kind":"users","ids":[1003,1004,1005,1006,1007,1008]},
                     {"kind":"registered","operator":"at_least","days":1}]}' WHERE id=3;

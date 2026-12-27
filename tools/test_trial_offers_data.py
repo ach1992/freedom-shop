@@ -184,6 +184,10 @@ def check():
                 assert paused["status"] == "paused"
                 equal_paused = call("write", id=int(equal["id"]), expected=equal["revision"],
                                     terms={**both_terms, "name": "Tie", "status": "paused"})
+                # Keep the earlier nonmember check, then include this user so
+                # the reserved-trial check reaches first-time eligibility.
+                sql("""UPDATE customer_segments SET definition='{"kind":"users","ids":[1001,9002]}',
+                    revision=REPEAT('4',32) WHERE id=2""")
                 sql("UPDATE users SET freetrial='reserved' WHERE userid=9002")
                 assert "not_first" in call("quote", user=9002, id=int(first["id"]), round=1,
                                            revision=first["revision"])["error"]
@@ -211,8 +215,11 @@ def check():
                                              duration=7200)["error"]
                 sql("UPDATE server_plans SET active=0 WHERE id=7")
                 assert "plan_unavailable" in call("quote", **eqbase)["error"]
-                assert "higher_priority" in call("quote", user=1001, id=oid, round=2,
-                                                revision=renewed["revision"])["error"]
+                # An unavailable higher-priority offer cannot mask the
+                # requested offer's own unavailable plan.
+                assert "plan_unavailable" in call("quote", **{**eqbase, "user": 1001})["error"]
+                assert "plan_unavailable" in call("quote", user=1001, id=oid, round=2,
+                                                  revision=renewed["revision"])["error"]
                 assert sql("SELECT freetrial FROM users WHERE userid=1001") == "used"
                 assert sql("SELECT COUNT(*) FROM service_effects") == "0"
                 # A verified group-offer effect is prior receipt even when the

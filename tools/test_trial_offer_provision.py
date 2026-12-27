@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Socket-only synthetic checks of offer effect admission and replay fencing."""
 import json
+import select
 import shutil
 import subprocess
 import tempfile
@@ -12,6 +13,8 @@ import test_trial_offer_recovery as recovery
 
 ROOT = Path(__file__).resolve().parents[1]
 DB = fixture.NAMES[1]
+PHP_COMMAND = ["php", "-d", "allow_url_fopen=0", "-d",
+               "disable_functions=curl_init,fsockopen,pfsockopen,stream_socket_client"]
 PHP = r"""
 mysqli_report(MYSQLI_REPORT_ERROR|MYSQLI_REPORT_STRICT);
 require $argv[1].'/src/Purchase/TrialOfferProvision.php';
@@ -56,6 +59,8 @@ try {
         echo "LOCKED\n";fflush(STDOUT);fgets(STDIN);
         achbotProviderRow($db,'SELECT RELEASE_LOCK(?) AS released','s',[$lease]);
         $r=true;
+    } elseif ($a['action']==='recover') {
+        $r=achbotTrialOfferRecover($db,$a['actor'],$a['claim']);
     } else {
         if ($a['presentation']??false) $GLOBALS['botState']=['remark'=>'digits'];
         $r=achbotTrialOfferProvision($db,$a['actor'],$a['claim']);
@@ -69,7 +74,7 @@ try {
 
 
 def check():
-    with tempfile.TemporaryDirectory(prefix=".offer-provision-", dir=ROOT) as temp:
+    with tempfile.TemporaryDirectory(prefix=".op-", dir=ROOT) as temp:
         previous = tempfile.tempdir
         tempfile.tempdir = temp
         try:
@@ -78,7 +83,7 @@ def check():
                     return fixture.sql_command(work, env, q, DB).strip()
 
                 def run(**a):
-                    p = subprocess.run(["php", "-r", PHP, str(ROOT), str(work / "mysql.sock"),
+                    p = subprocess.run(PHP_COMMAND + ["-r", PHP, str(ROOT), str(work / "mysql.sock"),
                                         DB, json.dumps(a)], cwd=ROOT, env=env, capture_output=True,
                                        text=True, check=True, timeout=30)
                     assert not p.stderr or all(line.startswith("achbot_trial_offer_")
@@ -122,6 +127,7 @@ def check():
                 assert run(action="source", actor=1001, kind="free_trial",
                            ref="trial:1001") is True
                 assert "error" in run(action="provision", actor=9002, claim=1)
+                assert "error" in run(action="recover", actor=9002, claim=1)
                 sql("""INSERT INTO service_effects(source_kind,source_ref,actor_userid,ordinal,
                     operation_id,reserved_count,target_server_id,target_key,endpoint_sha256,plan_id,remote_username,
                     requested_expire,requested_bytes,request_sha256,state,provider_state)
@@ -152,19 +158,23 @@ def check():
                 sql("UPDATE trial_claims SET dispatch_failed=1 WHERE id=1")
                 assert run(action="history", actor=1001) == {"received": True, "pending": True}
                 assert run(action="provision", actor=1001, claim=1)["status"] == "review"
+                assert run(action="recover", actor=1001, claim=1) == {
+                    "status": "review", "effect_id": 1, "order_id": None}
                 sql("UPDATE trial_claims SET dispatch_failed=0 WHERE id=1")
                 # A busy invocation must not infer failure from a missing effect.
                 sql("""INSERT INTO trial_offer_rounds(offer_id,round_no,created_by) VALUES(2,2,9001),(2,3,9001);
                     INSERT INTO trial_claims(id,offer_id,round_no,user_row_id,userid,snapshot)
                     SELECT 3,2,2,id,userid,'{"offer_id":2,"round":2,"plan_id":7,"server_id":2,"volume_bytes":100,"duration_seconds":86400}'
                     FROM users WHERE userid=9002""")
-                holder = subprocess.Popen(["php", "-r", PHP, str(ROOT), str(work / "mysql.sock"),
+                holder = subprocess.Popen(PHP_COMMAND + ["-r", PHP, str(ROOT), str(work / "mysql.sock"),
                                            DB, json.dumps(dict(action="hold", actor=9002, claim=3))],
                                           cwd=ROOT, env=env, stdin=subprocess.PIPE,
                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
                 try:
                     assert holder.stdout.readline().strip() == "LOCKED"
                     assert run(action="provision", actor=9002, claim=3)["status"] == "review"
+                    assert run(action="recover", actor=9002, claim=3) == {
+                        "status": "review", "effect_id": None, "order_id": None}
                     assert sql("SELECT dispatch_failed FROM trial_claims WHERE id=3") == "0"
                     assert run(action="history", actor=9002) == {"received": False, "pending": True}
                 finally:
@@ -185,6 +195,7 @@ def check():
                 assert sql("SELECT dispatch_failed FROM trial_claims WHERE id=3") == "1"
                 assert run(action="history", actor=9002) == {"received": False, "pending": False}
                 assert run(action="provision", actor=9002, claim=3) == failed
+                assert run(action="recover", actor=9002, claim=3) == failed
                 # A new round is independent; an unknown failure after entering
                 # the common creator must remain pending, never be guessed failed.
                 sql("""INSERT INTO server_info(id,title,ucount,remark,flag,active,state)
@@ -229,7 +240,9 @@ def check():
                     "$GLOBALS['fixture_lost']=$argv[5]==='lost';",
                     "$GLOBALS['fixture_hold']=$argv[5]==='hold';\n$GLOBALS['fixture_lost']=$argv[5]==='lost';"
                 ).replace("achbotTrialOfferProvision($db,1001,(int)$argv[4])",
-                          "achbotTrialOfferProvision($db,9001,(int)$argv[4])")
+                          "achbotTrialOfferProvision($db,9001,(int)$argv[4])"
+                ).replace("achbotTrialOfferRecover($db,1001,(int)$argv[4])",
+                          "achbotTrialOfferRecover($db,9001,(int)$argv[4])")
                 sql("""CREATE TABLE fixture_messages(id INT AUTO_INCREMENT PRIMARY KEY,user_id BIGINT);
                     CREATE TABLE fixture_native_accounts(effect_id BIGINT PRIMARY KEY,operation_id VARCHAR(32),
                         username VARCHAR(100),expire BIGINT,bytes BIGINT);
@@ -247,14 +260,15 @@ def check():
                     INSERT INTO trial_claims(id,offer_id,round_no,user_row_id,userid,snapshot)
                         SELECT 5,3,1,id,userid,'{"offer_id":3,"round":1,"plan_id":8,"server_id":3,"volume_bytes":100,"duration_seconds":86400}'
                         FROM users WHERE userid=9001""")
-                base = ["php", "-d", "allow_url_fopen=0", "-d",
-                        "disable_functions=curl_init,fsockopen,pfsockopen,stream_socket_client",
-                        "-r", driver, str(source), str(work / "mysql.sock"), DB, "5"]
+                base = PHP_COMMAND + ["-r", driver, str(source), str(work / "mysql.sock"), DB, "5"]
                 holder = subprocess.Popen(base + ["hold"], cwd=ROOT, env=env, stdin=subprocess.PIPE,
                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
                 try:
                     assert holder.stdout.readline().strip() == "DISPATCH"
                     retry = subprocess.run(base + ["ok"], cwd=ROOT, env=env, capture_output=True,
+                                           text=True, check=True, timeout=30)
+                    assert json.loads(retry.stdout)["status"] == "review", (retry.stdout, retry.stderr)
+                    retry = subprocess.run(base + ["recover"], cwd=ROOT, env=env, capture_output=True,
                                            text=True, check=True, timeout=30)
                     assert json.loads(retry.stdout)["status"] == "review", (retry.stdout, retry.stderr)
                     assert sql("SELECT dispatch_failed FROM trial_claims WHERE id=5") == "0"
@@ -266,6 +280,9 @@ def check():
                 completed = json.loads(out)
                 assert holder.returncode == 0 and completed["status"] == "completed", (out, err)
                 retry = subprocess.run(base + ["ok"], cwd=ROOT, env=env, capture_output=True,
+                                       text=True, check=True, timeout=30)
+                assert json.loads(retry.stdout) == completed, (retry.stdout, retry.stderr)
+                retry = subprocess.run(base + ["recover"], cwd=ROOT, env=env, capture_output=True,
                                        text=True, check=True, timeout=30)
                 assert json.loads(retry.stdout) == completed, (retry.stdout, retry.stderr)
                 assert sql("SELECT COUNT(*) FROM fixture_native_accounts") == "1"
@@ -324,11 +341,68 @@ def check():
                 } catch (Throwable $e) { $db->rollback();echo json_encode(['error'=>$e->getMessage()]); }
                 """
                 for uid, offer, revision in ((9003, 4, "c"*32), (9004, 5, "d"*32)):
-                    p = subprocess.run(["php", "-r", quote_driver, str(source), str(work / "mysql.sock"),
+                    p = subprocess.run(PHP_COMMAND + ["-r", quote_driver, str(source), str(work / "mysql.sock"),
                                         DB, str(uid), str(offer), revision], cwd=ROOT, env=env,
                                        capture_output=True, text=True, check=True, timeout=30)
                     assert json.loads(p.stdout) == {"created": True, "round": 2}, (p.stdout, p.stderr)
                 assert sql("SELECT COALESCE(freetrial,'NULL') FROM users WHERE userid IN (9003,9004) ORDER BY userid") == "NULL\nused"
+
+                # Recovery reaches its missing-effect decision first, but is
+                # paused before returning while the original creator runs.
+                # If recovery acquired the lease first, the creator returns
+                # review instead of dispatching and this assertion fails.
+                sql("""INSERT INTO trial_offer_rounds(offer_id,round_no,created_by) VALUES(3,3,9001);
+                    INSERT INTO trial_claims(id,offer_id,round_no,user_row_id,userid,snapshot)
+                        SELECT 100,3,3,id,userid,'{"offer_id":3,"round":3,"plan_id":8,"server_id":3,"volume_bytes":100,"duration_seconds":86400}'
+                        FROM users WHERE userid=9001""")
+                provision = source / "src/Purchase/TrialOfferProvision.php"
+                raw = provision.read_text()
+                pause = """if (($GLOBALS['fixture_hold_recovery']??false)===true) {
+        echo "RECOVERY_PAUSED\\n";fflush(STDOUT);fgets(STDIN);
+    }"""
+                missing = """if (!$effect) return ['status'=>(int)$claim['dispatch_failed']===1?'failed':'review',
+            'effect_id'=>null,'order_id'=>null];"""
+                assert raw.count(missing) == 1
+                raw = raw.replace(missing, """if (!$effect) {
+            """ + pause + """
+            return ['status'=>(int)$claim['dispatch_failed']===1?'failed':'review',
+                'effect_id'=>null,'order_id'=>null];
+        }""", 1)
+                lease = "$held=achbotProviderRow($db,'SELECT GET_LOCK(?,0) AS acquired','s',[$lease]);"
+                assert raw.count(lease) == 1
+                provision.write_text(raw.replace(lease, lease + "\n    " + pause, 1))
+                race_driver = driver.replace(
+                    "$GLOBALS['fixture_hold']=$argv[5]==='hold';",
+                    "$GLOBALS['fixture_hold_recovery']=$argv[5]==='recover_hold';\n"
+                    "$GLOBALS['fixture_hold']=$argv[5]==='hold';"
+                ).replace("$argv[5]==='recover'", "in_array($argv[5],['recover','recover_hold'],true)"
+                ).replace("achbotTrialOfferRecover($db,1001,", "achbotTrialOfferRecover($db,9001,")
+                race = PHP_COMMAND + ["-r", race_driver, str(source), str(work / "mysql.sock"), DB, "100"]
+                before = int(sql("SELECT COUNT(*) FROM fixture_native_accounts"))
+                holder = subprocess.Popen(race + ["recover_hold"], cwd=ROOT, env=env,
+                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                          stderr=subprocess.PIPE, text=True)
+                try:
+                    assert select.select([holder.stdout], [], [], 30)[0], "recovery did not reach pause"
+                    assert holder.stdout.readline().strip() == "RECOVERY_PAUSED"
+                    assert sql("SELECT COUNT(*) FROM service_effects WHERE source_ref='trial_offer:9001:100'") == "0"
+                    created = subprocess.run(race + ["ok"], cwd=ROOT, env=env, capture_output=True,
+                                             text=True, check=True, timeout=30)
+                    created_result = json.loads(created.stdout)
+                    assert created_result["status"] == "completed", (created.stdout, created.stderr)
+                    assert sql("SELECT COUNT(*) FROM fixture_native_accounts") == str(before + 1)
+                finally:
+                    holder.stdin.write("\n")
+                    holder.stdin.flush()
+                    out, err = holder.communicate(timeout=30)
+                assert holder.returncode == 0 and json.loads(out) == {
+                    "status": "review", "effect_id": None, "order_id": None}, (out, err)
+                assert sql("SELECT dispatch_failed FROM trial_claims WHERE id=100") == "0"
+                assert sql("SELECT COUNT(*) FROM service_effects WHERE source_ref='trial_offer:9001:100'") == "1"
+                retry = subprocess.run(race + ["recover"], cwd=ROOT, env=env, capture_output=True,
+                                       text=True, check=True, timeout=30)
+                assert json.loads(retry.stdout) == created_result, (retry.stdout, retry.stderr)
+                assert sql("SELECT COUNT(*) FROM fixture_native_accounts") == str(before + 1)
         finally:
             tempfile.tempdir = previous
     print("PASS trial_offer_provision")
