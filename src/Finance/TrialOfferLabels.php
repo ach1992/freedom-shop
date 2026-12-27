@@ -4,12 +4,12 @@ if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(40
 
 function achbotTrialPickerLabel(array $offer,int $now): string {
     $status=match(true) {
-        $offer['status']==='paused'=>'paused',
-        $offer['ends_at']!==null && (int)$offer['ends_at']<=$now=>'expired',
-        $offer['starts_at']!==null && (int)$offer['starts_at']>$now=>'scheduled',
-        default=>'open'
+        $offer['status']==='paused'=>achbotMessage('trial_admin.paused'),
+        $offer['ends_at']!==null && (int)$offer['ends_at']<=$now=>achbotMessage('trial_admin.expired'),
+        $offer['starts_at']!==null && (int)$offer['starts_at']>$now=>achbotMessage('trial_admin.scheduled'),
+        default=>achbotMessage('trial_admin.open')
     };
-    return achbotMessage('trial_admin.'.$status).' | #'.$offer['id'].' — '.$offer['name'].' | '.
+    return $status.' | #'.$offer['id'].' — '.$offer['name'].' | '.
         achbotMessage('trial_admin.round',['value'=>$offer['current_round']]);
 }
 

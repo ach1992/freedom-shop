@@ -135,12 +135,12 @@ function achbotTrialAdminWizardView(mysqli $db,array $state): array {
         if (!$items) {
             $reason=match($field) {
                 'group'=>achbotProviderRow($db,'SELECT id FROM customer_segments WHERE archived_at IS NOT NULL LIMIT 1')
-                    ?'archived_groups':'no_group',
-                'server'=>'no_server',
+                    ?achbotMessage('trial_admin.archived_groups'):achbotMessage('trial_admin.no_group'),
+                'server'=>achbotMessage('trial_admin.no_server'),
                 'plan'=>achbotProviderRow($db,'SELECT id FROM server_info WHERE id=? AND ucount<=0','i',[$state['terms']['server_id']])
-                    ?'no_capacity':'no_plan'
+                    ?achbotMessage('trial_admin.no_capacity'):achbotMessage('trial_admin.no_plan')
             };
-            $lines[]=achbotMessage('trial_admin.'.(empty($state['picker_page'])?$reason:'page_changed'));
+            $lines[]=empty($state['picker_page'])?$reason:achbotMessage('trial_admin.page_changed');
         }
         foreach (array_slice($items,0,10) as $row)
             $rows[]=[achbotPromotionButton(achbotPromotionEditorLabel('#'.$row['id'].' — '.$row['title'],64),
@@ -214,8 +214,11 @@ function achbotTrialAdminWizardNextView(mysqli $db,array $state,array $next,?arr
     if ($next['screen']!=='save') return achbotTrialAdminWizardView($db,$next);
     $display=$next['terms']+['current_round'=>$state['id']===null?1:(int)$offer['current_round']];
     $actions=[];
-    foreach (['name','group','server','volume','eligibility','priority','start'] as $field)
-        $actions[]=achbotPromotionButton(achbotMessage('trial_admin.change_'.$field),'promoTrial_'.$next['token'].'_change_'.$field);
+    foreach (['name'=>achbotMessage('trial_admin.change_name'),'group'=>achbotMessage('trial_admin.change_group'),
+        'server'=>achbotMessage('trial_admin.change_server'),'volume'=>achbotMessage('trial_admin.change_volume'),
+        'eligibility'=>achbotMessage('trial_admin.change_eligibility'),'priority'=>achbotMessage('trial_admin.change_priority'),
+        'start'=>achbotMessage('trial_admin.change_start')] as $field=>$label)
+        $actions[]=achbotPromotionButton($label,'promoTrial_'.$next['token'].'_change_'.$field);
     return achbotGroupViewText(achbotMessage($state['id']===null?'trial_admin.create_notice':'trial_admin.edit_notice'),
         achbotTrialAdminLines($display),[...array_chunk($actions,2),
             [achbotPromotionButton(achbotMessage('payment.customer_groups.save_draft'),'promoTrial_'.$next['token'].'_draft')],
