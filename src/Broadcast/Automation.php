@@ -46,6 +46,8 @@ function achbotAutomationFacts(mysqli $db,int $actor,int $primary,int $draft,arr
         ($job['type']!=='forwardall' && $job['text_html']===null) ||
         ($rule!==null && $job['automation_draft_config']===null))
         throw new DomainException('automation_template_unavailable');
+    require_once __DIR__.'/Buttons.php';
+    if (!achbotBroadcastTrialRoundsCurrent($db,$job,$locked)) throw new DomainException('automation_draft_changed');
     if ($job['automation_draft_config']!==null &&
         achbotAutomationDraftConfig($job)!==$config)
         throw new DomainException('automation_draft_changed');
@@ -143,7 +145,8 @@ function achbotAutomationApplyEditLocked(mysqli $db,int $actor,array $facts,int 
 
 function achbotAutomationTemplate(mysqli $db,array $rule,int $now,?array $campaign=null): ?array {
     $job=achbotProviderRow($db,'SELECT * FROM send_list WHERE id=? AND state=5 FOR UPDATE','i',[(int)$rule['template_job_id']]);
-    if (!$job) return null;
+    require_once __DIR__.'/Buttons.php';
+    if (!$job || !achbotBroadcastTrialRoundsCurrent($db,$job,true)) return null;
     $snapshot=achbotBroadcastDraftSnapshot($job);
     if ($snapshot===null || !in_array($job['delivery_purpose'],['marketing','service'],true)) return null;
     $c=achbotAutomationConfig(['mode'=>$rule['mode'],'start_at'=>(int)$rule['start_at'],

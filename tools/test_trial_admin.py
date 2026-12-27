@@ -58,6 +58,7 @@ if (isset($a['write'])) {
     finally {$connection->rollback();}
     return;
 }
+function alert($message,$popup=false) {$GLOBALS['events'][]=['alert',$message,null];}
 function editText($id,$body,$keys,$mode,$actor) {
     $GLOBALS['events'][]=['edit',$body,json_decode($keys,true)];
     return ['ok'=>true,'result'=>['message_id'=>$id,'chat'=>['id'=>$actor]]];
@@ -284,6 +285,8 @@ def check():
                     rejected_back(old_back)
                     destination = route(data=back_button(picker))
                     assert destination['state']['field']=='name' and destination['state']['terms']['name']=='Back test'
+                    warning = route(data=back_button(destination))
+                    assert warning['state']['exit_confirm'] and warning['events'][0][0]=='alert'
                     check_destination(route(data=back_button(destination)), edit)
                     if edit:
                         rejected_back(old_back)
@@ -292,6 +295,9 @@ def check():
                     old_back = back_button(start)
                     review = wizard(start, "Back test", 10, "1 GB", 10, save=False)
                     rejected_back(old_back)
+                    action(review['state'],'change_priority')
+                    review = route(text='15')
+                    assert review['state']['screen']=='save' and review['state']['terms']['priority']==15
                     review_back = back_button(review)
                     previous_field = route(data=review_back)
                     assert previous_field['state']['field']=='end'

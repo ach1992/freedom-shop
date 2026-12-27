@@ -53,6 +53,22 @@ function achbotBroadcastButtonDefinition(?string $json): ?array {
     }
     return $rows;
 }
+function achbotBroadcastTrialRoundsCurrent(mysqli $db,array $job,bool $locked): bool {
+    if (!isset($job['button_definition'])) return true;
+    $pins=[];
+    foreach (achbotBroadcastButtonRows($job) as $row) foreach ($row as $button) {
+        if ($button['kind']!=='trial' || !isset($button['offer_round'])) continue;
+        $id=$button['offer_id'];
+        if (isset($pins[$id]) && $pins[$id]!==$button['offer_round']) return false;
+        $pins[$id]=$button['offer_round'];
+    }
+    ksort($pins,SORT_NUMERIC);
+    foreach ($pins as $id=>$round) {
+        $offer=achbotProviderRow($db,'SELECT current_round FROM trial_offers WHERE id=?'.($locked?' FOR UPDATE':''),'i',[$id]);
+        if (!$offer || (int)$offer['current_round']!==$round) return false;
+    }
+    return true;
+}
 function achbotBroadcastButtonUrl($url): bool {
     if (!is_string($url) || preg_match('/[\\x00-\\x20\\x7f]/',$url)) return false;
     $parts=parse_url($url);

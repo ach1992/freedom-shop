@@ -400,6 +400,17 @@ function achbotPromotionSegmentDependencies(mysqli $db,int $id,int $now): array 
     } finally {$q->close();}
     return ['references'=>$refs,'private_drafts'=>$drafts];
 }
+function achbotPromotionTrialProof(mysqli $db,array $config,int $now,bool $locked): ?array {
+    if (!empty($config['trial']['offer_id'])) {
+        $trial=achbotProviderRow($db,'SELECT current_round,revision,group_id FROM trial_offers WHERE id=?'.($locked?' FOR UPDATE':''),
+            'i',[$config['trial']['offer_id']]);
+        if (!$trial || (int)$trial['current_round']!==$config['trial']['round']) throw new DomainException('trial_offer_stale');
+        $group=achbotSegmentRead($db,(int)$trial['group_id'],$now,$locked);
+        if (!$group) throw new DomainException('trial_offer_group_unavailable');
+        return [$trial['revision'],$group['revision'],$group['dependencies']??[]];
+    }
+    return null;
+}
 /** Revision-bound operator preview; include referenced group revisions so
  * a changed definition cannot be implicitly enabled from an older screen. */
 function achbotPromotionAdminPreview(mysqli $db,array $r,int $now,bool $locked=false,bool $measure=true,bool $inspect=false): ?array {
@@ -413,6 +424,13 @@ function achbotPromotionAdminPreview(mysqli $db,array $r,int $now,bool $locked=f
     $complete=$aud['definition']!==null;
     $approvable=$complete && $targets['complete'];
     $evidence=[achbotPromotionRuleRevision($r),$aud['segments']];
+    if (!empty($config['trial']['offer_id'])) {
+        try {$evidence[]=achbotPromotionTrialProof($db,$config,$now,$locked);}
+        catch (DomainException $error) {
+            if (!$inspect) throw $error;
+            $approvable=false;
+        }
+    }
     if (!empty($aud['inline_dependencies'])) $evidence[]=$aud['inline_dependencies'];
     $identity=substr(hash('sha256',json_encode($evidence,JSON_THROW_ON_ERROR)),0,24);
     return ['token'=>$approvable?$identity:null,'identity'=>$identity,
@@ -436,6 +454,13 @@ function achbotPromotionAdminStateLocked(mysqli $db,int $actor,int $primary,int 
         $postEnd=achbotCampaignStageHasFuture($db,$r);
     }
     if ($action==='enable') {
+        if ($r['rule_mode']==='campaign') {
+            require_once __DIR__.'/../Broadcast/CampaignStages.php';
+            foreach (achbotCampaignStageRecords($db,$id,true) as $record) {
+                if (in_array($record['rule']['state'],['finished','ended','archived'],true)) continue;
+                if (!achbotBroadcastTrialRoundsCurrent($db,$record['job'],true)) throw new DomainException('trial_offer_stale');
+            }
+        }
         $preview=achbotPromotionAdminPreview($db,$r,$now,true);
         if ($preview===null || ($status==='ended' && !$postEnd) || $preview['token']===null || !hash_equals($preview['token'],$expected))
             throw new DomainException('promotion_preview_stale');

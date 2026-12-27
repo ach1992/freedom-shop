@@ -230,6 +230,9 @@ function achbotCommercialRoute(array $cached,?array $e,bool $callback,string $da
         $action=$m[2];
         if ($e['draft']['mode']==='campaign') {
             require_once __DIR__.'/../../Broadcast/ComposerRoutes.php';
+            if ($screen==='trial_pick' && $action==='trial_create' && empty($e['draft']['stage_only'])) {
+                achbotTrialAdminNested($cached,$e);return true;
+            }
             if (achbotCampaignStageListRoute($connection,$cached,$e,$action,$now)) return true;
         }
         if (!empty($e['draft']['stage_only']) && $screen==='home' && !in_array($action,['exit','save','preview'],true))

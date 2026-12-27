@@ -218,6 +218,7 @@ function achbotCampaignStagePlan(mysqli $db,array $draft,array $candidate,int $n
                 throw new DomainException('campaign_stage_dependency_unresolved');
             $config=achbotCampaignStageTiming($stage['timing'],$candidate);
             $job=achbotCampaignStageJob($stage,$snapshot,$config,$stage['revision']??str_repeat('0',32),$now);
+            if (!achbotBroadcastTrialRoundsCurrent($db,$job,$locked)) throw new DomainException('trial_offer_stale');
             $count=null;
             if (!$locked && $measure && !$snapshot['stage_references']) {
                 if (!achbotCampaignStageHasKind($snapshot['condition'],'campaign_eligible') &&

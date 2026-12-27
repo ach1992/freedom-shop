@@ -241,14 +241,7 @@ function achbotPromotionDraftFacts(mysqli $db,array $row,int $actor,string $acti
         if ($id===null && in_array($mode,['coupon','gift'],true) && achbotDiscountCodeConflict($db,$candidate['hash_id'])) throw new DomainException('discount_code_exists');
         $config=achbotPromotionRuleConfig($candidate,$now);
         $targets=achbotPromotionAdminTargets($db,$config,$locked,$inspect);
-        if (!empty($config['trial']['offer_id'])) {
-            $trial=achbotProviderRow($db,'SELECT current_round,revision,group_id FROM trial_offers WHERE id=?'.($locked?' FOR UPDATE':''),
-                'i',[$config['trial']['offer_id']]);
-            if (!$trial || (int)$trial['current_round']!==$config['trial']['round']) throw new DomainException('trial_offer_stale');
-            $group=achbotSegmentRead($db,(int)$trial['group_id'],$now,$locked);
-            if (!$group) throw new DomainException('trial_offer_group_unavailable');
-            $trialProof=[$trial['revision'],$group['revision'],$group['dependencies']??[]];
-        }
+        $trialProof=achbotPromotionTrialProof($db,$config,$now,$locked);
         if ($locked && $id!==null) {
             $current=achbotPromotionAdminRule($db,$id,$mode,true);
             if (!$current || !hash_equals(achbotPromotionRuleRevision($current),$revision))

@@ -290,9 +290,11 @@ function achbotBroadcastWorkingView(mysqli $db,array $e,int $now): array {
         $page=$e['trial_page']??0;
         if (!is_int($page) || $page<0 || $page>intdiv(PHP_INT_MAX,20)-1) throw new DomainException('broadcast_draft_stale');
         $offers=achbotTrialPickerItems($db,$page);
+        $add(achbotMessage('trial_admin.create'),'trial_create');
+        if (!$offers) $blocks[]=Rich\paragraph(achbotMessage('trial_admin.empty'));
         $add(achbotMessage('broadcast.cta.trial_public'),'trial_public');
         foreach (array_slice($offers,0,20) as $offer)
-            $add(achbotTrialPickerLabel($offer,$now),'trial_'.$offer['id']);
+            $add(achbotTrialPickerLabel($offer,$now),'trial_'.$offer['id'].'_'.$offer['current_round']);
         if ($page>0) $add(achbotMessage('payment.customer_groups.previous_page'),'trial_prev');
         if (count($offers)>20) $add(achbotMessage('payment.promotions.next'),'trial_next');
     } elseif ($screen==='button_plans') {
@@ -582,8 +584,9 @@ function achbotBroadcastWorkingAction(mysqli $db,array &$e,string $action,int $n
             $e['trial_page']=$page+($action==='trial_next'?1:-1);return;
         }
         if ($action==='trial_public') unset($e['button_form']['button']['offer_id'],$e['button_form']['button']['offer_round']);
-        elseif (preg_match('/^trial_([1-9][0-9]*)$/D',$action,$m) &&
-            ($index=array_search($m[1],array_map('strval',array_column(array_slice($offers,0,20),'id')),true))!==false) {
+        elseif (preg_match('/^trial_([1-9][0-9]*)_([1-9][0-9]*)$/D',$action,$m) &&
+            ($index=array_search($m[1],array_map('strval',array_column(array_slice($offers,0,20),'id')),true))!==false &&
+            (string)$offers[$index]['current_round']===$m[2]) {
             $e['button_form']['button']['offer_id']=(int)$m[1];
             $e['button_form']['button']['offer_round']=(int)$offers[$index]['current_round'];
         } else throw new DomainException('broadcast_draft_stale');
@@ -623,6 +626,10 @@ function achbotBroadcastWorkingHandle(mysqli $db,int $actor,int $primary,array $
                 if (!$own || !preg_match('/^broadcastW_([a-f0-9]{16})_([a-z0-9_]+)$/D',$action,$m)||!hash_equals($e['token'],$m[1]))
                     throw new DomainException('broadcast_draft_stale');
                 $a=$m[2];$screen=$e['screen'];
+                if ($screen==='button_trial' && $a==='trial_create') {
+                    require_once __DIR__.'/../Finance/Routes/TrialOfferAdministration.php';
+                    achbotTrialAdminNested($cached,$e);return true;
+                }
                 if (isset($e['campaign_parent']) && achbotCampaignStageComposerAction($cached,$e,$a,$now)) return true;
                 if ($a==='back' && $screen==='home') {
                     if (achbotPromotionWorkingDirty($e)&&empty($e['exit_confirm'])) {

@@ -9,8 +9,13 @@ require_once __DIR__.'/../../messages/loader.php';
 /** The caller owns the transaction, including campaign and offer checks. */
 function achbotTrialOfferCampaignLocked(mysqli $db,int $userId,int $offerId,int $broadcastId,int $messageId,int $now): int {
     achbotTrialOfferOwnerLocked($db,$userId);
-    $campaign=achbotBroadcastTrialGuard($db,$userId,$broadcastId,$messageId,$offerId,$now,true);
+    $campaign=achbotBroadcastTrialGuard($db,$userId,$broadcastId,$messageId,$offerId,$now,true,$expectedRound);
     if ($campaign===null) throw new DomainException('trial_campaign_unavailable');
+    if ($expectedRound!==null) {
+        achbotTrialOfferGuardLocked($db);
+        $current=achbotProviderRow($db,'SELECT current_round FROM trial_offers WHERE id=? FOR UPDATE','i',[$offerId]);
+        if (!$current || (int)$current['current_round']!==$expectedRound) throw new DomainException('trial_campaign_unavailable');
+    }
     return $campaign;
 }
 
@@ -59,12 +64,13 @@ function achbotTrialOfferEntryTransaction(mysqli $db,callable $operation): mixed
 }
 
 /** Broadcast entry requires original delivery evidence; it never grants membership. */
-function achbotTrialOfferCampaignEntry(mysqli $db,int $userId,int $offerId,int $broadcastId,int $messageId): array {
-    return achbotTrialOfferEntryTransaction($db,static function() use ($db,$userId,$offerId,$broadcastId,$messageId): array {
+function achbotTrialOfferCampaignEntry(mysqli $db,int $userId,int $offerId,int $broadcastId,int $messageId,mixed $updateId=null): array {
+    return achbotTrialOfferEntryTransaction($db,static function() use ($db,$userId,$offerId,$broadcastId,$messageId,$updateId): array {
         $now=time();
         $campaign=achbotTrialOfferCampaignLocked($db,$userId,$offerId,$broadcastId,$messageId,$now);
         $quote=achbotTrialOfferSelectLocked($db,$userId,$now);
         if (!$quote || $quote['offer_id']!==$offerId) throw new DomainException('trial_claim_unavailable');
+        achbotTrialObserveEntry($db,$userId,$updateId,$quote,$broadcastId,$campaign);
         return ['quote'=>$quote,'campaign_id'=>$campaign];
     });
 }
@@ -203,9 +209,12 @@ function achbotTrialOfferHandle(mysqli $db,int $userId,$update,int $messageId): 
             },true);
         } else {
             if ($data!=='trialOffer') throw new DomainException('trial_campaign_unavailable');
-            $quote=achbotTrialOfferEntryTransaction($db,static fn()=>achbotTrialOfferSelectLocked($db,$userId,time()));
-            if (!$quote) throw new DomainException('trial_claim_unavailable');
-            achbotTrialObserveEntry($db,$userId,$update->update_id??null,$quote);
+            $quote=achbotTrialOfferEntryTransaction($db,static function() use($db,$userId,$update): array {
+                $quote=achbotTrialOfferSelectLocked($db,$userId,time());
+                if (!$quote) throw new DomainException('trial_claim_unavailable');
+                achbotTrialObserveEntry($db,$userId,$update->update_id??null,$quote);
+                return $quote;
+            });
             [$body,$keyboard]=achbotTrialOfferEntryView($quote,$userId);
             alert(achbotMessage('legacy_messages.receving_information'));
             editText($messageId,$body,$keyboard,'HTML');

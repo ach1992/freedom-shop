@@ -17,7 +17,11 @@ $e=['screen'=>'button_kind','button_form'=>['index'=>0,'button'=>['kind'=>'buy',
 $e['draft']['content']['type']='text';
 achbotBroadcastWorkingAction($db,$e,'kind_trial',1700000000);
 check($e['screen']==='button_trial','composer offer prompt');
-achbotBroadcastWorkingAction($db,$e,'trial_23',1700000000);
+$db->query('UPDATE trial_offers SET current_round=2 WHERE id=23');
+try {achbotBroadcastWorkingAction($db,$e,'trial_23_1',1700000000);throw new RuntimeException('accepted stale picker');}
+catch (DomainException $error) {check($error->getMessage()==='broadcast_draft_stale','stale picker round');}
+$db->query('UPDATE trial_offers SET current_round=1 WHERE id=23');
+achbotBroadcastWorkingAction($db,$e,'trial_23_1',1700000000);
 check($e['draft']['buttons']===[[['kind'=>'trial','text'=>$trial,'offer_id'=>23,'offer_round'=>1]]],'composer offer');
 
 $job=['id'=>42,'type'=>'text','button_definition'=>json_encode($e['draft']['buttons'],JSON_THROW_ON_ERROR)];

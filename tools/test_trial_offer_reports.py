@@ -139,6 +139,7 @@ def check():
                                 conversion=dict(numerator=2, denominator=5, complete=False))
                 assert report["claim_sources"]["unknown"] == 5
                 assert report["total"] == expected, report
+                assert report['after_provision']['missing_clock']==1
                 assert call(offer=1, round=1, nonthrowing=True) == report
                 a, b = report["campaigns"]
                 assert (a["campaign_id"], a["claims"], a["paid_purchases"],
@@ -168,6 +169,14 @@ def check():
                 # Reporting is read-only, including experiment assignments.
                 assert sql("SELECT COUNT(*) FROM trial_claims") == "6"
                 assert sql("SELECT COUNT(*) FROM service_operations") == "10"
+                sql("UPDATE trial_claims SET dispatch_failed=0 WHERE id=1")
+                sql("UPDATE service_effects SET verified_at='2024-01-01' WHERE id=1")
+                operation(11,1001,350,anchor+86400000001)
+                after=call(offer=1,round=1)['after_provision']
+                assert after['denominator']==1 and after['missing_clock']==0,after
+                assert after['windows']['1']['amount']==0 and after['windows']['3']['amount']==350,after
+                assert after['windows']['3']['attributed']==350,after
+                assert after['windows']['7']['customers']==1 and after['windows']['7']['unknown']>=2,after
         finally:
             tempfile.tempdir = previous
     print("PASS trial_offer_reports")

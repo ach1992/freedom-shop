@@ -9,7 +9,8 @@ function achbotTrialPickerLabel(array $offer,int $now): string {
         $offer['starts_at']!==null && (int)$offer['starts_at']>$now=>'scheduled',
         default=>'open'
     };
-    return achbotMessage('trial_admin.'.$status).' | #'.$offer['id'].' — '.$offer['name'];
+    return achbotMessage('trial_admin.'.$status).' | #'.$offer['id'].' — '.$offer['name'].' | '.
+        achbotMessage('trial_admin.round',['value'=>$offer['current_round']]);
 }
 
 function achbotTrialPickerItems(mysqli $db,int $page): array {

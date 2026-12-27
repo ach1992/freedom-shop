@@ -143,6 +143,7 @@ function achbotGroupRouteDraft(array $cached,array $e,string $action,?string $in
         } else throw new DomainException('promotion_editor_stale');
     } elseif ($screen==='draft_detail' && $action==='resume') {
         $row=achbotGroupDraftSelected($connection,$actor,$primary,$e);
+        if ($row['mode']==='trial') {achbotTrialAdminResumeDraft($cached,$row);return;}
         if ($row['mode']==='broadcast') {
             require_once __DIR__.'/../../Broadcast/ComposerRoutes.php';
             $working=achbotBroadcastWorkingSession($row['draft'],$row,$e['broadcast_origin']??null);

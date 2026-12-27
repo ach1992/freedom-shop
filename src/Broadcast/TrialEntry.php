@@ -10,7 +10,8 @@ require_once __DIR__.'/../Finance/PromotionRules.php';
  * original evidence and campaign for the duration of claim admission.
  * Returns the campaign ID (zero for a non-campaign broadcast), or null.
  * An unavailable/cleaned-up original is not evidence of authorization. */
-function achbotBroadcastTrialGuard(mysqli $db,int $actor,int $broadcast,int $message,int $offer,int $now,bool $lock=false): ?int {
+function achbotBroadcastTrialGuard(mysqli $db,int $actor,int $broadcast,int $message,int $offer,int $now,bool $lock=false,?int &$expectedRound=null): ?int {
+    $expectedRound=null;
     if ($actor<=0 || $broadcast<=0 || $message<=0 || $offer<0 || $now<=0) return null;
     $row=achbotProviderRow($db,"SELECT s.*,a.campaign_id AS parent_campaign,m.reply_markup
         FROM send_list s JOIN broadcast_recipients r ON r.broadcast_id=s.id AND r.userid=?
@@ -34,13 +35,17 @@ function achbotBroadcastTrialGuard(mysqli $db,int $actor,int $broadcast,int $mes
         if ($button['kind']==='trial' && ($button['offer_id']??0)===$offer) {
             // Identical callbacks cannot distinguish duplicate buttons. All pinned rounds must agree.
             if (isset($button['offer_round'])) {
-                $current=achbotProviderRow($db,'SELECT current_round FROM trial_offers WHERE id=?'.($lock?' FOR UPDATE':''),
-                    'i',[$offer]);
-                if (!$current || (int)$current['current_round']!==$button['offer_round']) return null;
+                if ($expectedRound!==null && $expectedRound!==$button['offer_round']) return null;
+                $expectedRound=$button['offer_round'];
             }
             $found=true;
         }
     if (!$found) return null;
+    // A locked caller compares the pin against the selected quote under the catalogue guard.
+    if (!$lock && $expectedRound!==null) {
+        $current=achbotProviderRow($db,'SELECT current_round FROM trial_offers WHERE id=?','i',[$offer]);
+        if (!$current || (int)$current['current_round']!==$expectedRound) return null;
+    }
     $snapshot=json_decode((string)$row['audience_snapshot'],true,32,JSON_THROW_ON_ERROR);
     $campaign=0;
     if (($snapshot['kind']??null)==='campaign_stage') {

@@ -20,8 +20,7 @@ if (preg_match('/\AbcTrial_([1-9][0-9]*)_(0|[1-9][0-9]*)\z/D',(string)$data,$par
             if (!function_exists('achbotTrialOfferCampaignEntry')) {
                 alert(achbotMessage('purchase.trial_catalogue.get_test_account.alert.d1ae7ac011'),true);return;
             }
-            $entry=achbotTrialOfferCampaignEntry($connection,(int)$from_id,(int)$parts[2],(int)$parts[1],(int)$message_id);
-            achbotTrialObserveEntry($connection,(int)$from_id,$update->update_id??null,$entry['quote'],(int)$parts[1],$entry['campaign_id']);
+            $entry=achbotTrialOfferCampaignEntry($connection,(int)$from_id,(int)$parts[2],(int)$parts[1],(int)$message_id,$update->update_id??null);
             [$body,$keyboard]=achbotTrialOfferEntryView($entry['quote'],(int)$from_id,(int)$parts[1],(int)$message_id,$entry['campaign_id']);
             $sent=sendMessage($body,$keyboard,'HTML');
             if (\AchBot\Telegram\Conversation\acknowledgedMessage($sent,(int)$from_id)===null)

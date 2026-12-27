@@ -719,6 +719,7 @@ function achbotPromoGuideView(mysqli $db,array $e): array {
     }
     if ($campaign && $screen==='trial_pick') {
         $page=$n['page'];$offers=achbotTrialPickerItems($db,$page);
+        $rows[]=achbotPromoGuideRow($e,achbotMessage('trial_admin.create'),'trial_create');
         $rows[]=achbotPromoGuideRow($e,achbotMessage('broadcast.cta.trial_public'),'trial_public');
         foreach (array_slice($offers,0,20) as $offer)
             $rows[]=achbotPromoGuideRow($e,achbotPromotionEditorLabel(achbotTrialPickerLabel($offer,time()),64),'trial_select_'.$offer['id'].'_'.$offer['current_round']);
