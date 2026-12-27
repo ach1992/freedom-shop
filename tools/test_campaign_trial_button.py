@@ -5,7 +5,7 @@ import database_fixture as owned
 
 def verify_campaign_trial_button():
     with owned.owned_database(databases=(owned.NAMES[1],)) as (work, env):
-        for fixture in ('campaign_trial_button.php', 'campaign_trial_routes.php',
+        for fixture in ('campaign_trial_button.php', 'campaign_trial_composer_routes.php', 'campaign_trial_routes.php',
                         'campaign_trial_public_reservation.php'):
             result = subprocess.run(
                 ['php', '-d', 'allow_url_fopen=0', '-d',

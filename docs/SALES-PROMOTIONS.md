@@ -33,17 +33,18 @@ pausing is never a modification of an issued invoice or funded service.
 An operations-authorized administrator opens Bot Settings → «🎁 پیشنهادهای
 تست گروهی». Create an existing dynamic customer group first, for example one
 whose conditions exclude customers with a valid subscription. In «ساخت
-پیشنهاد», enter a name, group ID, active server ID, active zero-price plan ID
-on that server, volume (for example `500 MB` or `2 GB`), duration (for example
-`12 h`), eligibility, integer priority and optional Tehran start/end times
-(`YYYY-MM-DD HH:MM` or `none`). Save the reviewed terms paused, then use
+پیشنهاد», enter a name, select a named existing group, active server and
+active zero-price plan on that server using the paginated buttons, then enter
+volume (for example `500 MB` or `2 GB`), duration (for example `12 h`),
+select eligibility, and enter integer priority. For each Tehran start/end time
+enter `YYYY-MM-DD HH:MM` or choose «بدون محدودیت». Save the reviewed terms paused, then use
 «بازگشایی پیشنهاد» to inspect the audience preview and confirm opening.
 The plan must also have an available active top-level category, server capacity
 and supported provider. The offer pins its own volume and duration; it does not
 edit the shared plan or require another public plan.
 
-Choose `first` for customers without received or pending trial evidence,
-`regrant` for previous recipients, or `both` for either. A previous purchase
+Choose «اولین تست» for customers without received or pending trial evidence,
+«دریافت مجدد» for previous recipients, or «هر دو» for either. A previous purchase
 alone is not previous trial receipt: use `both` when former customers with and
 without trials should qualify. Group membership, including subscription
 conditions and exclusions, is evaluated again for new claims. The group path
@@ -137,7 +138,7 @@ use the shared tree; unknown evidence does not establish a positive match.
 Campaign message buttons support `{"kind":"trial","text":"…"}` for the
 ordinary public trial, or an additional positive integer `offer_id` for one
 group offer. In the composer choose the trial action, whose default label is
-«🎁 دریافت تست رایگان», and enter 0 for public or the offer ID for a group.
+«🎁 دریافت تست رایگان», then select «تست عمومی» or a named group offer.
 In the native button definition omit `offer_id` for public: JSON `0` is not
 valid. Preview, saved drafts and scheduled stages retain the same action;
 preview does not admit a claim. The first customer tap opens public plan

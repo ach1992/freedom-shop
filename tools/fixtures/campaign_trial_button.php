@@ -10,13 +10,16 @@ function check(bool $condition,string $case): void {
 }
 $trial=achbotMessage('broadcast.cta.trial');
 check($trial==='🎁 دریافت تست رایگان','label');
+$db->query("INSERT INTO trial_offers(id,name,group_id,plan_id,server_id,volume_bytes,duration_seconds,eligibility,priority,status,revision)
+    VALUES (23,'Named offer',31,7,2,524288000,43200,'both',10,'paused',REPEAT('a',32))");
 $e=['screen'=>'button_kind','button_form'=>['index'=>0,'button'=>['kind'=>'buy','text'=>'']],
     'draft'=>achbotBroadcastWorkingDraft()];
 $e['draft']['content']['type']='text';
 achbotBroadcastWorkingAction($db,$e,'kind_trial',1700000000);
 check($e['screen']==='button_trial','composer offer prompt');
-achbotBroadcastWorkingInput($e,(object)['text'=>'23']);
+achbotBroadcastWorkingAction($db,$e,'trial_23',1700000000);
 check($e['draft']['buttons']===[[['kind'=>'trial','text'=>$trial,'offer_id'=>23]]],'composer offer');
+$db->query('DELETE FROM trial_offers WHERE id=23');
 $job=['id'=>42,'type'=>'text','button_definition'=>json_encode($e['draft']['buttons'],JSON_THROW_ON_ERROR)];
 $markup=achbotBroadcastButtonMarkup($job,'fixturebot');
 check(json_decode($markup,true)['inline_keyboard'][0][0]['callback_data']==='bcTrial_42_23','delivery markup');
