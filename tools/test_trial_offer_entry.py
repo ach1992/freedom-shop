@@ -295,7 +295,6 @@ def check():
                 assert 'error' in call('claim', user=9002, offer=3, broadcast=43, message=779, token=standalone_token)
         finally:
             tempfile.tempdir = previous
-    print("trial offer entry: PASS")
 
 
 def check_completed_readback():
@@ -361,3 +360,4 @@ if __name__ == '__main__':
     check()
     check_completed_readback()
     check_expired_campaign_recovery()
+    print("trial offer entry: PASS")

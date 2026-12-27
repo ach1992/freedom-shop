@@ -425,8 +425,8 @@ def check():
                 assert sql("SELECT COUNT(*) FROM orders_list") == "6"
         finally:
             tempfile.tempdir = old
-    print("PASS trial_offer_recovery")
 
 
 if __name__ == "__main__":
     check()
+    print("PASS trial_offer_recovery")
