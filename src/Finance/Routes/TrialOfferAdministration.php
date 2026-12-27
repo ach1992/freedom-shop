@@ -3,6 +3,7 @@ declare(strict_types=1);
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
 require_once __DIR__.'/../../Purchase/TrialOffers.php';
 require_once __DIR__.'/../../Purchase/TrialOfferPreview.php';
+require_once __DIR__.'/../../Purchase/TrialOfferReports.php';
 
 function achbotTrialAdminRecord(mysqli $db,int $id): array {
     $row=achbotProviderRow($db,'SELECT * FROM trial_offers WHERE id=?','i',[$id]);
@@ -66,8 +67,61 @@ function achbotTrialAdminDetail(array $offer,array $state): array {
     if ($offer['status']==='open')
         $rows[]=[achbotPromotionButton(achbotMessage('trial_admin.pause'),'promoTrial_'.$token.'_pause')];
     $rows[]=[achbotPromotionButton(achbotMessage('trial_admin.preview'),'promoTrial_'.$token.'_preview')];
+    $rows[]=[achbotPromotionButton(achbotMessage('trial_admin.report'),'promoTrial_'.$token.'_report')];
     $rows[]=[achbotPromotionButton(achbotMessage('trial_admin.back'),'promoTrialList_0')];
     return achbotGroupViewText('#'.$offer['id'],$lines,$rows);
+}
+function achbotTrialAdminReportLines(array $bucket): array {
+    $lines=[
+        achbotMessage('trial_admin.report_claims',['value'=>$bucket['claims']]),
+        achbotMessage('trial_admin.report_provisioned',['value'=>$bucket['provisioned']]),
+        achbotMessage('trial_admin.report_pending',['value'=>$bucket['pending']]),
+        achbotMessage('trial_admin.report_failed',['value'=>$bucket['failed']]),
+        achbotMessage('trial_admin.report_unknown',['value'=>$bucket['unknown']]),
+        achbotMessage('trial_admin.report_paid_purchases',['value'=>$bucket['paid_purchases']]),
+        achbotMessage('trial_admin.report_paid_customers',['value'=>$bucket['paid_customers']]),
+        achbotMessage('trial_admin.report_paid_amount',['value'=>preg_replace('/\B(?=(?:[0-9]{3})+(?![0-9]))/',',',(string)$bucket['paid_amount'])]),
+        achbotMessage('trial_admin.report_paid_unknown',['value'=>$bucket['paid_unknown']]),
+        achbotMessage('trial_admin.report_attribution_unknown',['value'=>$bucket['attribution_unknown']])
+    ];
+    $conversion=$bucket['conversion'];
+    $lines[]=$conversion===null?achbotMessage('trial_admin.report_conversion_empty'):
+        achbotMessage($conversion['complete']?'trial_admin.report_conversion':'trial_admin.report_conversion_incomplete',
+            ['numerator'=>$conversion['numerator'],'denominator'=>$conversion['denominator']]);
+    return $lines;
+}
+function achbotTrialAdminReportView(array $report,array $state,int $page,?array $audience=null): array {
+    $campaigns=$report['campaigns'];
+    if ($page<0 || $page>count($campaigns)) throw new DomainException('trial_offer_stale');
+    $title=achbotMessage('trial_admin.report_title',['id'=>$report['offer_id'],'round'=>$report['round']]);
+    if ($page===0) {
+        $lines=[achbotMessage('trial_admin.report_total'),...achbotTrialAdminReportLines($report['total']),
+            '',achbotMessage('trial_admin.report_unattributed'),...achbotTrialAdminReportLines($report['unattributed'])];
+        if ($audience!==null) {
+            $lines[]='';$lines[]=achbotMessage('trial_admin.audience_title');
+            if ($audience['unavailable']) {
+                $lines[]=achbotMessage('trial_admin.audience_unavailable',['ids'=>implode(', ',$audience['unavailable'])]);
+            } else {
+                $lines[]=achbotMessage('trial_admin.audience_eligible',['value'=>$audience['eligible']]);
+                $lines[]=achbotMessage('trial_admin.audience_overlap',['value'=>$audience['overlap']]);
+                $lines[]=achbotMessage('trial_admin.audience_winner',['value'=>$audience['winner']]);
+                $lines[]=achbotMessage('trial_admin.audience_unknown',['value'=>$audience['unknown']]);
+                if (!$audience['plan_available']) $lines[]=achbotMessage('trial_admin.audience_plan_unavailable');
+            }
+            $lines[]=achbotMessage('trial_admin.audience_note');
+        }
+    } else {
+        $bucket=$campaigns[$page-1];
+        $lines=[achbotMessage('trial_admin.report_campaign',['id'=>$bucket['campaign_id']]),
+            ...achbotTrialAdminReportLines($bucket)];
+    }
+    $lines[]='';$lines[]=achbotMessage('trial_admin.report_note');
+    $rows=[];$nav=[];$token=$state['token'];
+    if ($page>0) $nav[]=achbotPromotionButton(achbotMessage('trial_admin.previous'),'promoTrial_'.$token.'_reportprev');
+    if ($page<count($campaigns)) $nav[]=achbotPromotionButton(achbotMessage('trial_admin.next'),'promoTrial_'.$token.'_reportnext');
+    if ($nav) $rows[]=$nav;
+    $rows[]=[achbotPromotionButton(achbotMessage('trial_admin.back'),'promoTrialOpen_'.$report['offer_id'])];
+    return achbotGroupViewText($title,$lines,$rows);
 }
 /** Pause only the exact revision displayed in the actor-owned confirmation. */
 function achbotTrialAdminPauseLocked(mysqli $db,int $actor,int $primary,array $state,int $now): array {
@@ -122,10 +176,26 @@ function achbotTrialAdminRoute(array $cached,?array $state,bool $callback,string
             [achbotPromotionButton(achbotMessage('trial_admin.back'),'promoTrialOpen_'.$offer['id'])]
         ]),false);return true;
     }
-    if (!$callback || !preg_match('/^promoTrial_([a-f0-9]{16})_(pause|confirm|preview)$/D',$data,$m) ||
+    if (!$callback || !preg_match('/^promoTrial_([a-f0-9]{16})_(pause|confirm|preview|report|reportprev|reportnext)$/D',$data,$m) ||
         !hash_equals((string)($state['token']??''),$m[1])) throw new DomainException('trial_offer_stale');
     $offer=achbotTrialAdminRecord($connection,$state['id']);
     if (!hash_equals($offer['revision'],$state['revision'])) throw new DomainException('trial_offer_stale');
+    if (in_array($m[2],['report','reportprev','reportnext'],true)) {
+        if ($m[2]==='report') {
+            if (($state['screen']??null)!=='detail') throw new DomainException('trial_offer_stale');
+            $page=0;
+        } else {
+            if (($state['screen']??null)!=='report' || !is_int($state['report_page']??null))
+                throw new DomainException('trial_offer_stale');
+            $page=$state['report_page']+($m[2]==='reportnext'?1:-1);
+        }
+        $report=achbotTrialOfferReport($connection,(int)$offer['id'],(int)$offer['current_round']);
+        $next=achbotTrialAdminState($offer,'report');$next['report_page']=$page;
+        $audience=$page===0?achbotTrialOfferAudiencePreview($connection,(int)$offer['id'],$now,$state['revision']):null;
+        $view=achbotTrialAdminReportView($report,$next,$page,$audience);
+        if (!achbotPromotionEditorTransition($cached,$next)) throw new DomainException('trial_offer_stale');
+        achbotPromotionEmit($view,true);return true;
+    }
     if ($m[2]==='confirm') {
         if (($state['screen']??null)!=='pause') throw new DomainException('trial_offer_stale');
         $updated=null;$actor=(int)$from_id;$primary=(int)$admin;

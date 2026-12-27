@@ -153,12 +153,14 @@ CREATE TABLE `trial_claims` (
   `user_row_id` int(11) NOT NULL,
   `userid` bigint(20) NOT NULL,
   `snapshot` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  `dispatch_failed` tinyint(1) NOT NULL DEFAULT 0,
   `created_at` datetime(6) NOT NULL DEFAULT current_timestamp(6),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_trial_claim` (`offer_id`,`round_no`,`userid`),
   KEY `idx_trial_claim_user` (`userid`,`id`),
   CONSTRAINT `fk_trial_claim_round` FOREIGN KEY (`offer_id`,`round_no`) REFERENCES `trial_offer_rounds` (`offer_id`,`round_no`),
-  CONSTRAINT `ck_trial_claim_identity` CHECK (`user_row_id`>0 AND `userid`>0 AND json_valid(`snapshot`))
+  CONSTRAINT `ck_trial_claim_identity` CHECK (`user_row_id`>0 AND `userid`>0 AND json_valid(`snapshot`)),
+  CONSTRAINT `ck_trial_claim_dispatch_failed` CHECK (`dispatch_failed` IN (0,1))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;

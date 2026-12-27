@@ -38,7 +38,13 @@ function achbotEffectSafeFailure(Throwable $error): array {
         'pg_rate_limited','pg_vendor_unavailable','pg_request_rejected',
         'pg_dispatch_target_changed','pg_verify_begin','pg_verify_commit_unknown',
         'pg_effect_verification_unconfirmed','pg_credentials_changed',
-        'pg_create_invalid','pg_groups_required'
+        'pg_create_invalid','pg_groups_required',
+        'offer_effect_binding_conflict','offer_recovery_state_invalid',
+        'offer_recovery_provider_unavailable','offer_recovery_reservation_invalid',
+        'offer_recovery_target_changed','offer_recovery_read_unverified',
+        'offer_recovery_identity_unverified','offer_recovery_observation_invalid',
+        'offer_recovery_verify_unconfirmed','offer_recovery_state_changed',
+        'trial_offer_effect_changed','trial_offer_effect_unverified'
     ];
     $fallback='runtime_error';$depth=0;$source='runtime';
     for ($current=$error;$current!==null && $depth<8;$current=$current->getPrevious()) {
@@ -241,11 +247,13 @@ function achbotOfferEffectDigest(array $claim,array $effect): string {
         (int)$effect['plan_id'],(int)$effect['target_server_id'],
         $effect['target_group_id']===null?null:(int)$effect['target_group_id'],
         $effect['target_key'],$effect['endpoint_sha256'],$effect['remote_username'],
-        $effect['operation_id'],(int)$effect['requested_expire'],(int)$effect['requested_bytes']
+        $effect['operation_id'],(int)$effect['requested_expire'],(int)$effect['requested_bytes'],
+        $effect['provider_snapshot'],$effect['provider_connection_id']===null?null:(int)$effect['provider_connection_id'],
+        $effect['provider_operation_marker'],$effect['provider_entitlement_snapshot']
     ],JSON_THROW_ON_ERROR));
 }
 
-/** Caller holds user, claim and effect locks in that order. */
+/** Check before observation and again under user, claim and effect locks before finality. */
 function achbotOfferEffectAssertLocked(mysqli $db,array $claim,array $effect,int $userid): void {
     $snapshot=json_decode($claim['snapshot'],true,64,JSON_THROW_ON_ERROR);
     if (!is_array($snapshot) || (int)$claim['userid']!==$userid ||
@@ -382,13 +390,6 @@ function achbotCreateNonPaymentAccount(
             $kind,$sourceRef,$actor,$ordinal,$count,$planId,$serverId,
             $group,$endpoint,$remark,$expiry,$bytes
         ],JSON_THROW_ON_ERROR));
-        if ($offerClaim!==null) $fingerprint=achbotOfferEffectDigest($offerClaim,[
-            'source_kind'=>$kind,'source_ref'=>$sourceRef,'actor_userid'=>$actor,
-            'ordinal'=>$ordinal,'reserved_count'=>$count,'plan_id'=>$planId,
-            'target_server_id'=>$serverId,'target_group_id'=>$group,'target_key'=>$targetKey,
-            'endpoint_sha256'=>$endpoint,'remote_username'=>$remark,'operation_id'=>$operation,
-            'requested_expire'=>$expiry,'requested_bytes'=>$bytes]);
-
         $reserved=0;
         if ($ordinal===1) {
             $reserve=$db->prepare('UPDATE server_info SET ucount=ucount-?
@@ -433,6 +434,14 @@ function achbotCreateNonPaymentAccount(
         $effectId=(int)$stmt->insert_id;$stmt->close();
         if ($effectId<=0) throw new RuntimeException('nonpaid_effect_id_missing');
         achbotProviderReserveEffect($db,$effectId,$targetIdentity,$remark,$operation,$expiry,$bytes);
+        if ($offerClaim!==null) {
+            $reservedEffect=achbotProviderRow($db,'SELECT * FROM service_effects WHERE id=? FOR UPDATE','i',[$effectId]);
+            if (!$reservedEffect) throw new RuntimeException('offer_effect_reservation_missing');
+            $digest=achbotOfferEffectDigest($offerClaim,$reservedEffect);
+            $seal=achbotProviderStatement($db,'UPDATE service_effects SET request_sha256=? WHERE id=?','si',[$digest,$effectId]);
+            $changed=$seal->affected_rows;$seal->close();
+            if ($changed!==1) throw new RuntimeException('offer_effect_binding_unconfirmed');
+        }
         if ($db->commit()!==true)
             throw new RuntimeException('nonpaid_effect_commit_unconfirmed');
     } catch (Throwable $e) {

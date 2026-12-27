@@ -5,11 +5,11 @@ require_once __DIR__.'/Buttons.php';
 require_once __DIR__.'/../Panel/ProviderStorage.php';
 require_once __DIR__.'/../Telegram/Conversation.php';
 
-/** Reusable read-only campaign-origin check. The claim owner must recheck
- * at confirmation and serialize its own authorization and effects.
+/** Reusable campaign-origin check. A transactional caller can lock the
+ * original evidence and campaign for the duration of claim admission.
  * Returns the campaign ID (zero for a non-campaign broadcast), or null.
  * An unavailable/cleaned-up original is not evidence of authorization. */
-function achbotBroadcastTrialGuard(mysqli $db,int $actor,int $broadcast,int $message,int $offer,int $now): ?int {
+function achbotBroadcastTrialGuard(mysqli $db,int $actor,int $broadcast,int $message,int $offer,int $now,bool $lock=false): ?int {
     if ($actor<=0 || $broadcast<=0 || $message<=0 || $offer<0 || $now<=0) return null;
     $row=achbotProviderRow($db,"SELECT s.*,a.campaign_id AS parent_campaign,m.reply_markup
         FROM send_list s JOIN broadcast_recipients r ON r.broadcast_id=s.id AND r.userid=?
@@ -17,7 +17,8 @@ function achbotBroadcastTrialGuard(mysqli $db,int $actor,int $broadcast,int $mes
         JOIN bc_messages m ON m.broadcast_id=s.id AND m.userid=r.userid AND m.message_id=? AND m.deleted=0
         LEFT JOIN broadcast_automations a ON a.id=s.automation_id
         WHERE s.id=? AND s.state IN (2,3) AND s.audience_frozen_at IS NOT NULL
-          AND r.delivery_state='acknowledged' AND (u.step IS NULL OR u.step NOT IN ('banned','Bot_Blocked'))",
+          AND r.delivery_state='acknowledged' AND (u.step IS NULL OR u.step NOT IN ('banned','Bot_Blocked'))".
+          ($lock?' FOR UPDATE':''),
         'iii',[$actor,$message,$broadcast]);
     if (!$row) return null;
     $action='bcTrial_'.$broadcast.'_'.$offer;
@@ -38,8 +39,8 @@ function achbotBroadcastTrialGuard(mysqli $db,int $actor,int $broadcast,int $mes
         if (!is_int($campaign) || $campaign<=0 || (int)$row['parent_campaign']!==$campaign) return null;
         $rule=achbotProviderRow($db,"SELECT id FROM discounts WHERE id=? AND rule_mode='campaign'
             AND is_active=1 AND archived_at IS NULL AND ended_at IS NULL
-            AND starts_at<=? AND (ends_at IS NULL OR ends_at>?)
-            AND (expire_date=0 OR expire_date>?)",'iiii',[$campaign,$now,$now,$now]);
+             AND starts_at<=? AND (ends_at IS NULL OR ends_at>?)
+             AND (expire_date=0 OR expire_date>?)".($lock?' FOR UPDATE':''),'iiii',[$campaign,$now,$now,$now]);
         if (!$rule) return null;
     } elseif ($row['parent_campaign']!==null || $offer!==0) return null;
     return $campaign;

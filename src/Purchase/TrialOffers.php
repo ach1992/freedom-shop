@@ -101,7 +101,8 @@ function achbotTrialOfferOwnerLocked(mysqli $db,int $userid): array {
     if ($userid<=0) throw new InvalidArgumentException('trial_claim_input');
     $q=achbotProviderStatement($db,'SELECT id,userid,step,freetrial FROM users WHERE userid=? LIMIT 2 FOR UPDATE','i',[$userid]);
     $users=$q->get_result()->fetch_all(MYSQLI_ASSOC);$q->close();
-    if (count($users)!==1 || $users[0]['step']==='banned') throw new DomainException('trial_claim_owner_unavailable');
+    if (count($users)!==1 || in_array($users[0]['step'],['banned','Bot_Blocked'],true))
+        throw new DomainException('trial_claim_owner_unavailable');
     return $users[0];
 }
 /** A reserved ordinary trial or an admitted offer is not proof of receipt.
@@ -112,7 +113,11 @@ function achbotTrialOfferHistoryLocked(mysqli $db,array $user): array {
         "SELECT id FROM service_effects WHERE actor_userid=? AND source_kind IN ('free_trial','free_trial_offer')
          AND effect_kind='create' AND state IN ('verified','local_recorded') LIMIT 1 FOR UPDATE",'i',[$userid]);
     $pending=$user['freetrial']==='reserved' || (bool)achbotProviderRow($db,
-        'SELECT id FROM trial_claims WHERE userid=? LIMIT 1 FOR UPDATE','i',[$userid]);
+        "SELECT c.id FROM trial_claims c WHERE c.userid=? AND
+         (c.dispatch_failed=0 OR EXISTS (SELECT 1 FROM service_effects e
+          WHERE e.source_kind='free_trial_offer'
+          AND e.source_ref=CONCAT('trial_offer:',c.userid,':',c.id) AND e.ordinal=1))
+         LIMIT 1 FOR UPDATE",'i',[$userid]);
     return ['received'=>$received,'pending'=>$pending];
 }
 /** Evaluate current terms for display or admission. This is not a reservation.
@@ -178,8 +183,9 @@ function achbotTrialOfferQuoteLocked(mysqli $db,int $userid,int $offerId,int $ro
 /** Admit exactly the displayed group revision and duration, not a changed plan.
  * Caller must validate any campaign context inside the same transaction. */
 function achbotTrialOfferClaimLocked(mysqli $db,int $userid,int $offerId,int $round,string $revision,
-    string $groupRevision,int $duration,int $now): array {
+    string $groupRevision,int $duration,int $now,int $campaignId=0): array {
     if ($offerId<=0 || $round<=0) throw new InvalidArgumentException('trial_claim_input');
+    if ($campaignId<0) throw new InvalidArgumentException('trial_claim_input');
     $user=achbotTrialOfferOwnerLocked($db,$userid);
     achbotTrialOfferGuardLocked($db);
     $existing=achbotProviderRow($db,'SELECT * FROM trial_claims WHERE offer_id=? AND round_no=? AND userid=? FOR UPDATE',
@@ -191,6 +197,7 @@ function achbotTrialOfferClaimLocked(mysqli $db,int $userid,int $offerId,int $ro
     $quote=achbotTrialOfferQuoteLocked($db,$userid,$offerId,$round,$revision,$now);
     if (!hash_equals($quote['group']['revision'],$groupRevision) || $quote['duration_seconds']!==$duration)
         throw new DomainException('trial_claim_terms_changed');
+    if ($campaignId>0) $quote['campaign_id']=$campaignId;
     $snapshot=json_encode($quote,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
     $q=achbotProviderStatement($db,'INSERT INTO trial_claims(offer_id,round_no,user_row_id,userid,snapshot) VALUES (?,?,?,?,?)',
         'iiiis',[$offerId,$round,(int)$user['id'],$userid,$snapshot]);

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Synthetic admin trial-offer screens and revision-bound pause."""
+import hashlib
 import json
 import subprocess
 import tempfile
@@ -16,9 +17,23 @@ require $argv[1].'/src/Finance/CustomerGroupEditor.php';
 require $argv[1].'/src/Finance/Routes/TrialOfferAdministration.php';
 $connection=new mysqli('localhost','root','',$argv[3],0,$argv[2]);
 $connection->set_charset('utf8mb4');
+$connection->query("SET time_zone='+00:00'");
 $a=json_decode($argv[4],true,512,JSON_THROW_ON_ERROR);
 $from_id=$a['actor']??9001;$admin=9001;$message_id=55;
 $botToken='123:fixture';$events=[];
+if (isset($a['render_bucket'])) {
+    echo json_encode(achbotTrialAdminReportLines($a['render_bucket']),JSON_THROW_ON_ERROR);
+    return;
+}
+if (isset($a['audience'])) {
+    try {
+        $before=(int)$connection->query("SHOW SESSION STATUS LIKE 'Com_select'")->fetch_assoc()['Value'];
+        $preview=achbotTrialOfferAudiencePreview($connection,$a['audience'],1800000000);
+        $after=(int)$connection->query("SHOW SESSION STATUS LIKE 'Com_select'")->fetch_assoc()['Value'];
+        echo json_encode(['preview'=>$preview,'selects'=>$after-$before],JSON_THROW_ON_ERROR);
+    } catch (Throwable $e) {echo json_encode(['error'=>get_class($e).':'.$e->getMessage()]);}
+    return;
+}
 function editText($id,$body,$keys,$mode,$actor) {
     $GLOBALS['events'][]=['edit',$body,json_decode($keys,true)];
     return ['ok'=>true,'result'=>['message_id'=>$id,'chat'=>['id'=>$actor]]];
@@ -105,6 +120,169 @@ def check():
                 sql("INSERT INTO setting(type,value) VALUES ('ADMIN_ROLE_9002','support')")
                 assert call(15, actor=9002, data=f"promoTrial_{pause['state']['token']}_confirm")["error"].endswith("denied")
                 assert sql("SELECT status FROM trial_offers WHERE id=2") == "open"
+
+                # Reports are current-round, actor-bound and read-only. The
+                # backend supplies the cohort facts; exercise the actual UI.
+                sql("""INSERT INTO users(userid,name,username,wallet,date,isAdmin,first_start)
+                    VALUES (1002,'Synthetic','u2',0,'0',0,'sent');
+                    INSERT INTO trial_offer_rounds(offer_id,round_no,created_by)
+                    VALUES (1,1,9001),(1,2,9001),(2,1,9001);
+                    INSERT INTO trial_claims(id,offer_id,round_no,user_row_id,userid,snapshot,created_at)
+                    SELECT 1,1,1,id,userid,'{"offer_id":1,"round":1,"campaign_id":10}','2024-01-01' FROM users WHERE userid=1001;
+                    INSERT INTO trial_claims(id,offer_id,round_no,user_row_id,userid,snapshot,created_at)
+                    SELECT 2,1,1,id,userid,'{"offer_id":1,"round":1,"campaign_id":20}','2024-01-01' FROM users WHERE userid=1002;
+                    INSERT INTO trial_claims(id,offer_id,round_no,user_row_id,userid,snapshot,created_at)
+                    SELECT 3,1,1,id,userid,'{"offer_id":1,"round":2,"campaign_id":"bad"}','2024-01-01' FROM users WHERE userid=9002;
+                    INSERT INTO trial_claims(id,offer_id,round_no,user_row_id,userid,snapshot,created_at)
+                    SELECT 4,1,2,id,userid,'{"offer_id":1,"round":2}','2024-01-01' FROM users WHERE userid=1001""")
+                owner = int(sql("SELECT id FROM users WHERE userid=1001"))
+                quote = json.dumps(dict(request=dict(kind="BUY", quantity=1, price=1200,
+                                                     server_id=2, order_id=0, plan_id=7),
+                                        target=dict(provider="fixture", physical="fixture")),
+                                   separators=(",", ":"))
+                digest = hashlib.sha256(quote.encode()).hexdigest()
+                sql(f"""INSERT INTO wallet_entries(id,source_kind,source_ref,leg,user_row_id,userid,
+                    delta_toman,balance_before,balance_after,actor_userid,created_at)
+                    VALUES (1,'service_debit','1',0,{owner},1001,-1200,1200,0,1001,'2024-01-01');
+                    INSERT INTO service_operations(id,command_kind,command_ref,user_row_id,userid,kind,
+                    quote_payload,quote_sha256,price_toman,stage,debit_entry_id,reserved_count,created_at,updated_at,successful_at_us)
+                    VALUES (1,'checkout','1',{owner},1001,'BUY','{quote}','{digest}',1200,'completed',1,1,
+                    '2024-01-01','2024-01-02',1704067200000001)""")
+                owner2 = int(sql("SELECT id FROM users WHERE userid=1002"))
+                sql(f"""INSERT INTO wallet_entries(id,source_kind,source_ref,leg,user_row_id,userid,
+                    delta_toman,balance_before,balance_after,actor_userid,created_at)
+                    VALUES (2,'service_debit','2',0,{owner2},1002,-1200,1200,0,1002,'2024-01-01');
+                    INSERT INTO service_operations(id,command_kind,command_ref,user_row_id,userid,kind,
+                    quote_payload,quote_sha256,price_toman,stage,debit_entry_id,reserved_count,created_at,updated_at,successful_at_us)
+                    VALUES (2,'checkout','2',{owner2},1002,'BUY','{quote}','{digest}',1200,'completed',2,1,
+                    '2024-01-01','2024-01-02',NULL)""")
+
+                detail = call(16, data="promoTrialOpen_1")
+                token = detail["state"]["token"]
+                assert f"promoTrial_{token}_report" in str(detail["events"])
+                assert call(17, actor=1001, data=f"promoTrial_{token}_report")["error"].endswith("denied")
+                report = call(18, data=f"promoTrial_{token}_report")
+                body = report["events"][0][1]
+                assert "پیشنهاد #1" in body and "نوبت 1" in body
+                assert "درخواست‌های ثبت‌شده: 3" in body and "در انتظار: 2" in body
+                assert "وضعیت نامشخص: 1" in body and "انتساب نامعتبر: 1" in body
+                assert "خریدهای پولی تکمیل‌شده بعدی: 1" in body and "1,200" in body
+                assert "1/3" in body and "شواهد ناقص" in body and "اثبات اثر" in body
+                assert "شواهد خرید پولی نامشخص: 1" in body
+                assert "بدون انتساب به کمپین" in body
+                assert "stale" in call(19, data=f"promoTrial_{token}_report")["error"]
+                next_button = f"promoTrial_{report['state']['token']}_reportnext"
+                first = call(20, data=next_button)
+                assert "کمپین #10" in first["events"][0][1] and "1/1" in first["events"][0][1]
+                second = call(21, data=f"promoTrial_{first['state']['token']}_reportnext")
+                assert "کمپین #20" in second["events"][0][1] and "شواهد ناقص" in second["events"][0][1]
+                assert "reportnext" not in str(second["events"])
+                assert "stale" in call(22, data=f"promoTrial_{second['state']['token']}_reportnext")["error"]
+                previous_page = call(23, data=f"promoTrial_{second['state']['token']}_reportprev")
+                assert "کمپین #10" in previous_page["events"][0][1]
+
+                # Losing permission or a changed revision rejects a previously
+                # displayed report button rather than revealing a report.
+                sql("DELETE FROM setting WHERE type='ADMIN_ROLE_9002'")
+                other = call(24, actor=9002, data=f"promoTrial_{previous_page['state']['token']}_reportprev")
+                assert "stale" in other["error"] and "events" not in other
+                delegate = call(24, actor=9002, data="promoTrialOpen_2")
+                sql("INSERT INTO setting(type,value) VALUES ('ADMIN_ROLE_9002','support')")
+                assert call(25, actor=9002, data=f"promoTrial_{delegate['state']['token']}_report")["error"].endswith("denied")
+                detail = call(26, data="promoTrialOpen_2")
+                sql("UPDATE trial_offers SET revision=REPEAT('d',32) WHERE id=2")
+                assert "stale" in call(27, data=f"promoTrial_{detail['state']['token']}_report")["error"]
+                detail = call(28, data="promoTrialOpen_2")
+                empty = call(29, data=f"promoTrial_{detail['state']['token']}_report")
+                assert "بدون درخواست" in empty["events"][0][1]
+                assert "reportnext" not in str(empty["events"])
+                lines = call(30, render_bucket=dict(claims=5, provisioned=1, pending=1, failed=1,
+                    unknown=2, paid_purchases=3, paid_customers=2, paid_amount=9223372036854775807,
+                    paid_unknown=0, attribution_unknown=0,
+                    conversion=dict(numerator=2, denominator=5, complete=True)))
+                assert "سرویس ساخته‌شده: 1" in lines
+                assert "ناموفق: 1" in lines and "وضعیت نامشخص: 2" in lines
+                assert "مبلغ خریدهای پولی بعدی (تومان): 9,223,372,036,854,775,807" in lines
+                detail = call(30, data="promoTrialOpen_2")
+                sql("DELETE FROM trial_offer_rounds WHERE offer_id=2 AND round_no=1")
+                missing = call(31, data=f"promoTrial_{detail['state']['token']}_report")
+                assert "round_missing" in missing["error"] and "events" not in missing
+                assert sql("SELECT COUNT(*) FROM trial_claims") == "4"
+                assert sql("SELECT COUNT(*) FROM service_operations") == "2"
+
+                # Hypothetical activation of a paused offer: exact membership,
+                # eligibility, overlap, priority, prior claims and plan availability.
+                sql("""INSERT INTO users(userid,name,username,wallet,date,isAdmin,first_start,freetrial,step) VALUES
+                    (1003,'Synthetic','u3',0,'0',0,'sent',NULL,'none'),
+                    (1004,'Synthetic','u4',0,'0',0,'sent','used','none'),
+                    (1005,'Synthetic','u5',0,'0',0,'sent','reserved','none'),
+                    (1006,'Synthetic','u6',0,'0',0,'sent',NULL,'banned'),
+                    (1007,'Synthetic','u7',0,'0',0,'sent',NULL,'none'),
+                    (1008,'Synthetic','u8',0,'0',0,'sent',NULL,'none');
+                    INSERT INTO customer_segments(id,title,definition,revision) VALUES
+                    (3,'Selected','{"kind":"users","ids":[1003,1004,1005,1006,1007,1008]}',REPEAT('3',32)),
+                    (4,'Peer','{"kind":"users","ids":[1003,1004,1005,1006,1008]}',REPEAT('4',32));
+                    INSERT INTO server_categories(id,title,parent,active) VALUES (1,'Trial',0,1);
+                    INSERT INTO server_info(id,title,ucount,remark,flag,active,state) VALUES (2,'Fixture','10','fixture','',1,1);
+                    INSERT INTO server_config(id,panel_url,type,username,password,provider_connection_id,provider_instance_key,provider_version,provider_enabled)
+                        VALUES (2,'https://fixture.invalid','pasarguard','fixture','fixture',2,REPEAT('a',32),'5.5.1',1);
+                    INSERT INTO server_plans(id,catid,server_id,title,duration_seconds,volume_bytes,price,descr,active,date,provider_group_ids)
+                        VALUES (7,1,2,'Trial',86400,1073741824,0,'fixture',1,'fixture','[1]');
+                    INSERT INTO trial_offers(id,name,group_id,plan_id,server_id,volume_bytes,duration_seconds,eligibility,priority,status,revision)
+                        VALUES (3,'Selected',3,7,2,524288000,43200,'both',10,'paused',REPEAT('e',32)),
+                               (4,'Peer',4,7,2,2147483648,86400,'regrant',20,'open',REPEAT('f',32));
+                    INSERT INTO trial_offer_rounds(offer_id,round_no,created_by) VALUES (3,1,9001),(4,1,9001);
+                    INSERT INTO trial_claims(offer_id,round_no,user_row_id,userid,snapshot)
+                        SELECT 3,1,id,userid,'{}' FROM users WHERE userid=1008""")
+                result = call(32, audience=3)
+                assert result["preview"] == dict(unavailable=[], plan_available=True,
+                    eligible=3, overlap=1, winner=2, unknown=0), result
+                detail = call(33, data="promoTrialOpen_3")
+                report = call(34, data=f"promoTrial_{detail['state']['token']}_report")
+                body = report["events"][0][1]
+                assert "پیش‌نمایش مخاطبان پیش از فعال‌سازی" in body
+                assert "اعمال اولویت: 3" in body and "دیگر: 1" in body and "پلن فعلی: 2" in body
+                assert sql("SELECT status FROM trial_offers WHERE id=3") == "paused"
+                sql("UPDATE trial_offers SET priority=10 WHERE id=4")
+                assert call(34, audience=3)["preview"]["winner"] == 3
+                sql("""UPDATE trial_offers SET priority=20 WHERE id=4;
+                    UPDATE customer_segments SET definition='{"kind":"all","conditions":[
+                        {"kind":"users","ids":[1003,1004,1005,1006,1007,1008]},
+                        {"kind":"subscription","status":"no_valid"}]}' WHERE id=3;
+                    INSERT INTO orders_list(userid,token,fileid,server_id,remark,expire_date,link,amount,status,date)
+                    VALUES (1003,'fixture',7,2,'fixture',2000000000,'fixture',0,1,'0')""")
+                no_valid = call(34, audience=3)["preview"]
+                assert (no_valid["eligible"], no_valid["overlap"], no_valid["winner"]) == (2, 1, 1), no_valid
+                sql("""UPDATE customer_segments SET definition='{"kind":"users","ids":[1003,1004,1005,1006,1007,1008]}' WHERE id=3""")
+                sql("UPDATE server_plans SET active=0 WHERE id=7")
+                unavailable = call(35, audience=3)["preview"]
+                assert not unavailable["plan_available"] and unavailable["eligible"] == 3 and unavailable["winner"] == 0
+                sql("""UPDATE server_plans SET active=1 WHERE id=7;
+                    UPDATE customer_segments SET archived_at=NOW() WHERE id=4""")
+                assert 4 in call(36, audience=3)["preview"]["unavailable"]
+                sql("UPDATE customer_segments SET archived_at=NULL WHERE id=4")
+                sql("""UPDATE customer_segments SET definition='{"kind":"any","conditions":[
+                    {"kind":"users","ids":[1003,1004,1005,1006,1007,1008]},
+                    {"kind":"registered","operator":"at_least","days":1}]}' WHERE id=3;
+                    INSERT INTO users(userid,name,username,wallet,date,isAdmin,first_start)
+                    VALUES (1009,'Synthetic','u9',0,'0',0,'sent')""")
+                uncertain = call(37, audience=3)["preview"]
+                assert uncertain["unknown"] > 0 and uncertain["eligible"] >= 3, uncertain
+                detail = call(38, data="promoTrialOpen_3")
+                report = call(39, data=f"promoTrial_{detail['state']['token']}_report")
+                assert "عضویت نامشخص" in report["events"][0][1] and "حداقل هستند" in report["events"][0][1]
+                sql("""UPDATE customer_segments SET definition='{"kind":"users","ids":[1003,1004,1005,1006,1007,1008]}' WHERE id=3""")
+                # SQL round trips stay page-bounded as customer count grows.
+                baseline = call(40, audience=3)["selects"]
+                sql("""INSERT INTO users(userid,name,username,wallet,date,isAdmin,first_start)
+                    SELECT 11000+seq,'Synthetic','fixture',0,'0',0,'sent' FROM seq_1_to_100""")
+                assert call(41, audience=3)["selects"] == baseline
+                sql("""INSERT INTO users(userid,name,username,wallet,date,isAdmin,first_start)
+                    SELECT 12000+seq,'Synthetic','fixture',0,'0',0,'sent' FROM seq_1_to_4100""")
+                paged = call(42, audience=3)
+                assert paged["preview"] == result["preview"] and paged["selects"] < baseline + 12, paged
+                assert sql("SELECT COUNT(*) FROM trial_claims") == "5"
+                assert sql("SELECT COUNT(*) FROM service_operations") == "2"
         finally:
             tempfile.tempdir = previous
     print("PASS trial_admin")

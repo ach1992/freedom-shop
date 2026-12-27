@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 """Socket-only synthetic checks of offer effect admission and replay fencing."""
 import json
+import shutil
 import subprocess
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import database_fixture as fixture
+import test_trial_offer_recovery as recovery
 
 ROOT = Path(__file__).resolve().parents[1]
 DB = fixture.NAMES[1]
 PHP = r"""
 mysqli_report(MYSQLI_REPORT_ERROR|MYSQLI_REPORT_STRICT);
 require $argv[1].'/src/Purchase/TrialOfferProvision.php';
+require $argv[1].'/src/Purchase/TrialOffers.php';
 $db=new mysqli('localhost','root','',$argv[3],0,$argv[2]);
 $a=json_decode($argv[4],true,512,JSON_THROW_ON_ERROR);
 try {
@@ -34,9 +37,27 @@ try {
         achbotOfferEffectAssertLocked($db,$claim,$e,$a['actor']);
         $db->commit();
         $r=['valid'=>true];
+    } elseif ($a['action']==='registry') {
+        $registry=achbotProviderRegistry()['pasarguard'];
+        $valid=achbotProviderRegistryEntryValid('pasarguard',$registry);
+        unset($registry['offer_recovery_apply']);
+        $r=['valid'=>$valid,'partial'=>achbotProviderRegistryEntryValid('pasarguard',$registry)];
     } elseif ($a['action']==='source') {
         $r=achbotNonpaidDeliverySourceValid($a['actor'],1,$a['kind'],$a['ref']);
+    } elseif ($a['action']==='history') {
+        $db->begin_transaction();
+        $user=achbotTrialOfferOwnerLocked($db,$a['actor']);
+        $r=achbotTrialOfferHistoryLocked($db,$user);
+        $db->commit();
+    } elseif ($a['action']==='hold') {
+        $lease=achbotDatabaseLockName($db,'trial-offer:'.$a['claim']);
+        if ((int)achbotProviderRow($db,'SELECT GET_LOCK(?,0) AS acquired','s',[$lease])['acquired']!==1)
+            throw new RuntimeException('fixture_lease_unavailable');
+        echo "LOCKED\n";fflush(STDOUT);fgets(STDIN);
+        achbotProviderRow($db,'SELECT RELEASE_LOCK(?) AS released','s',[$lease]);
+        $r=true;
     } else {
+        if ($a['presentation']??false) $GLOBALS['botState']=['remark'=>'digits'];
         $r=achbotTrialOfferProvision($db,$a['actor'],$a['claim']);
     }
     echo json_encode($r,JSON_THROW_ON_ERROR);
@@ -76,6 +97,7 @@ def check():
                 args = dict(action="binding", actor=1001, row=row,
                             ref="trial_offer:1001:1", request=request)
                 assert run(**args) == {"claim": 1}
+                assert run(action="registry") == {"valid": True, "partial": False}
                 for changed in (
                     dict(ref="trial_offer:9002:1"),
                     dict(row=row+1),
@@ -124,9 +146,189 @@ def check():
                 assert result == {"status": "review", "effect_id": 1, "order_id": None}, result
                 with ThreadPoolExecutor(max_workers=2) as pool:
                     results = list(pool.map(lambda _: run(action="provision", actor=1001, claim=1), range(2)))
-                assert results == [result, result]
+                assert all(r["status"] == "review" for r in results), results
                 assert sql("SELECT freetrial FROM users WHERE userid=1001") == "used"
                 assert sql("SELECT COUNT(*) FROM service_effects") == "1"
+                sql("UPDATE trial_claims SET dispatch_failed=1 WHERE id=1")
+                assert run(action="history", actor=1001) == {"received": True, "pending": True}
+                assert run(action="provision", actor=1001, claim=1)["status"] == "review"
+                sql("UPDATE trial_claims SET dispatch_failed=0 WHERE id=1")
+                # A busy invocation must not infer failure from a missing effect.
+                sql("""INSERT INTO trial_offer_rounds(offer_id,round_no,created_by) VALUES(2,2,9001),(2,3,9001);
+                    INSERT INTO trial_claims(id,offer_id,round_no,user_row_id,userid,snapshot)
+                    SELECT 3,2,2,id,userid,'{"offer_id":2,"round":2,"plan_id":7,"server_id":2,"volume_bytes":100,"duration_seconds":86400}'
+                    FROM users WHERE userid=9002""")
+                holder = subprocess.Popen(["php", "-r", PHP, str(ROOT), str(work / "mysql.sock"),
+                                           DB, json.dumps(dict(action="hold", actor=9002, claim=3))],
+                                          cwd=ROOT, env=env, stdin=subprocess.PIPE,
+                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                try:
+                    assert holder.stdout.readline().strip() == "LOCKED"
+                    assert run(action="provision", actor=9002, claim=3)["status"] == "review"
+                    assert sql("SELECT dispatch_failed FROM trial_claims WHERE id=3") == "0"
+                    assert run(action="history", actor=9002) == {"received": False, "pending": True}
+                finally:
+                    holder.stdin.write("\n")
+                    holder.stdin.flush()
+                    out, err = holder.communicate(timeout=10)
+                    assert holder.returncode == 0 and not err, (out, err)
+                # Missing server is a definite local preflight failure. It is
+                # durable, terminal for this claim, and no longer first-history.
+                sql("""CREATE TRIGGER fixture_reject_failure BEFORE UPDATE ON trial_claims
+                    FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture rejection'""")
+                assert run(action="provision", actor=9002, claim=3)["status"] == "review"
+                assert sql("SELECT dispatch_failed FROM trial_claims WHERE id=3") == "0"
+                assert run(action="history", actor=9002)["pending"] is True
+                sql("DROP TRIGGER fixture_reject_failure")
+                failed = run(action="provision", actor=9002, claim=3)
+                assert failed == {"status": "failed", "effect_id": None, "order_id": None}, failed
+                assert sql("SELECT dispatch_failed FROM trial_claims WHERE id=3") == "1"
+                assert run(action="history", actor=9002) == {"received": False, "pending": False}
+                assert run(action="provision", actor=9002, claim=3) == failed
+                # A new round is independent; an unknown failure after entering
+                # the common creator must remain pending, never be guessed failed.
+                sql("""INSERT INTO server_info(id,title,ucount,remark,flag,active,state)
+                        VALUES(2,'Fixture',10,'fixture','',1,1);
+                    INSERT INTO server_config(id,panel_url,type,username,password)
+                        VALUES(2,'https://fixture.invalid','pasarguard','fixture','fixture');
+                    INSERT INTO trial_claims(id,offer_id,round_no,user_row_id,userid,snapshot)
+                        SELECT 4,2,3,id,userid,'{"offer_id":2,"round":3,"plan_id":7,"server_id":2,"volume_bytes":100,"duration_seconds":86400}'
+                        FROM users WHERE userid=9002""")
+                unknown = run(action="provision", actor=9002, claim=4, presentation=True)
+                assert unknown == {"status": "review", "effect_id": None, "order_id": None}, unknown
+                assert sql("SELECT dispatch_failed FROM trial_claims WHERE id=4") == "0"
+                assert run(action="history", actor=9002) == {"received": False, "pending": True}
+                assert sql("SELECT COUNT(*) FROM service_effects") == "1"
+
+                # Pause a real common-creator dispatch at a synthetic adapter.
+                # A concurrent retry must return review without a second call,
+                # then subsequent retries return the original completed order.
+                source = work / "source"
+                shutil.copytree(ROOT / "src", source / "src")
+                shutil.copytree(ROOT / "messages", source / "messages")
+                runtime = source / "src/Panel/ProviderRuntime.php"
+                raw = runtime.read_text()
+                needle = "function achbotProviderRegistry(): array {\n    return ["
+                assert raw.count(needle) == 1
+                adapter = recovery.ADAPTER.replace(
+                    "    $q=achbotProviderStatement($db,\"UPDATE service_effects SET provider_state='dispatching'",
+                    """    if (($GLOBALS['fixture_hold']??false)===true) {
+        echo "DISPATCH\\n";fflush(STDOUT);fgets(STDIN);
+    }
+    $q=achbotProviderStatement($db,"UPDATE service_effects SET provider_state='dispatching'""", 1)
+                runtime.write_text(raw.replace(needle, needle + """
+        'fixture_native'=>[
+            'label'=>'admin_settings.management.pasarguard',
+            'username'=>'achbotLocalAccountUsernameValid','target'=>'fixtureTarget',
+            'reserve'=>'fixtureReserve','dispatch'=>'fixtureDispatch','link'=>'fixtureLink',
+            'original_delivery_guard'=>'fixtureGuard','service_account_lock'=>'fixtureAccountLock',
+            'plan'=>'fixturePlan','offer_recovery_observe'=>'fixtureObserve','offer_recovery_apply'=>'fixtureApply'
+        ]+array_fill_keys(achbotProviderRequiredOperations(),'fixtureUnexpected'),
+""", 1) + adapter)
+                driver = recovery.PHP.replace(
+                    "$GLOBALS['fixture_lost']=$argv[5]==='lost';",
+                    "$GLOBALS['fixture_hold']=$argv[5]==='hold';\n$GLOBALS['fixture_lost']=$argv[5]==='lost';"
+                ).replace("achbotTrialOfferProvision($db,1001,(int)$argv[4])",
+                          "achbotTrialOfferProvision($db,9001,(int)$argv[4])")
+                sql("""CREATE TABLE fixture_messages(id INT AUTO_INCREMENT PRIMARY KEY,user_id BIGINT);
+                    CREATE TABLE fixture_native_accounts(effect_id BIGINT PRIMARY KEY,operation_id VARCHAR(32),
+                        username VARCHAR(100),expire BIGINT,bytes BIGINT);
+                    INSERT INTO server_config(id,panel_url,type,username,password)
+                        VALUES(3,'https://fixture.invalid','fixture_native','fixture','fixture');
+                    INSERT INTO server_info(id,title,ucount,remark,flag,active,state)
+                        VALUES(3,'Fixture',10,'fixture','',1,1);
+                    INSERT INTO server_categories(id,title,parent,active) VALUES(1,'Fixture',0,1)
+                        ON DUPLICATE KEY UPDATE active=1,parent=0;
+                    INSERT INTO server_plans(id,catid,server_id,title,duration_seconds,volume_bytes,price,descr,active,date)
+                        VALUES(8,1,3,'Fixture',86400,100,0,'fixture',1,'fixture');
+                    INSERT INTO trial_offers(id,name,group_id,plan_id,server_id,volume_bytes,duration_seconds,eligibility,priority,status,revision)
+                        VALUES(3,'Fixture',1,8,3,100,86400,'both',0,'open',REPEAT('a',32));
+                    INSERT INTO trial_offer_rounds(offer_id,round_no,created_by) VALUES(3,1,9001);
+                    INSERT INTO trial_claims(id,offer_id,round_no,user_row_id,userid,snapshot)
+                        SELECT 5,3,1,id,userid,'{"offer_id":3,"round":1,"plan_id":8,"server_id":3,"volume_bytes":100,"duration_seconds":86400}'
+                        FROM users WHERE userid=9001""")
+                base = ["php", "-d", "allow_url_fopen=0", "-d",
+                        "disable_functions=curl_init,fsockopen,pfsockopen,stream_socket_client",
+                        "-r", driver, str(source), str(work / "mysql.sock"), DB, "5"]
+                holder = subprocess.Popen(base + ["hold"], cwd=ROOT, env=env, stdin=subprocess.PIPE,
+                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                try:
+                    assert holder.stdout.readline().strip() == "DISPATCH"
+                    retry = subprocess.run(base + ["ok"], cwd=ROOT, env=env, capture_output=True,
+                                           text=True, check=True, timeout=30)
+                    assert json.loads(retry.stdout)["status"] == "review", (retry.stdout, retry.stderr)
+                    assert sql("SELECT dispatch_failed FROM trial_claims WHERE id=5") == "0"
+                    assert sql("SELECT COUNT(*) FROM fixture_native_accounts") == "0"
+                finally:
+                    holder.stdin.write("\n")
+                    holder.stdin.flush()
+                    out, err = holder.communicate(timeout=30)
+                completed = json.loads(out)
+                assert holder.returncode == 0 and completed["status"] == "completed", (out, err)
+                retry = subprocess.run(base + ["ok"], cwd=ROOT, env=env, capture_output=True,
+                                       text=True, check=True, timeout=30)
+                assert json.loads(retry.stdout) == completed, (retry.stdout, retry.stderr)
+                assert sql("SELECT COUNT(*) FROM fixture_native_accounts") == "1"
+                assert sql("SELECT COUNT(*) FROM service_effects WHERE source_ref='trial_offer:9001:5'") == "1"
+
+                # A confirmed reservation refusal inside the common creator is
+                # also predispatch; simultaneous retries cannot reserve later.
+                sql("""INSERT INTO trial_offer_rounds(offer_id,round_no,created_by) VALUES(3,2,9001);
+                    INSERT INTO trial_claims(id,offer_id,round_no,user_row_id,userid,snapshot)
+                        SELECT 6,3,2,id,userid,'{"offer_id":3,"round":2,"plan_id":8,"server_id":3,"volume_bytes":100,"duration_seconds":86400}'
+                        FROM users WHERE userid=9001;
+                    UPDATE server_info SET ucount=0 WHERE id=3""")
+                refused = base[:-1] + ["6", "ok"]
+                def run_refused(_):
+                    p = subprocess.run(refused, cwd=ROOT, env=env, capture_output=True,
+                                       text=True, check=True, timeout=30)
+                    return json.loads(p.stdout)
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    outcomes = list(pool.map(run_refused, range(2)))
+                assert all(r["status"] in ("failed", "review") for r in outcomes), outcomes
+                assert any(r["status"] == "failed" for r in outcomes), outcomes
+                assert sql("SELECT dispatch_failed FROM trial_claims WHERE id=6") == "1"
+                assert sql("SELECT COUNT(*) FROM service_effects WHERE source_ref='trial_offer:9001:6'") == "0"
+                sql("UPDATE server_info SET ucount=10 WHERE id=3")
+                assert run_refused(0)["status"] == "failed"
+                assert sql("SELECT COUNT(*) FROM fixture_native_accounts") == "1"
+
+                # First-time and former recipients can enter a later round after
+                # a failed claim, without rewriting ordinary trial history.
+                sql("""UPDATE trial_offers SET status='paused' WHERE id IN (1,2,3);
+                    INSERT INTO users(userid,name,username,wallet,date,isAdmin,first_start,freetrial)
+                        VALUES(9003,'First','first',0,'0',0,'sent',NULL),
+                              (9004,'Former','former',0,'0',0,'sent','used');
+                    INSERT INTO customer_segments(id,title,definition,revision) VALUES
+                        (10,'First','{"kind":"users","ids":[9003]}',REPEAT('1',32)),
+                        (11,'Former','{"kind":"users","ids":[9004]}',REPEAT('2',32));
+                    INSERT INTO trial_offers(id,name,group_id,plan_id,server_id,volume_bytes,duration_seconds,eligibility,priority,status,current_round,revision)
+                        VALUES(4,'First',10,8,3,100,86400,'first',0,'open',2,REPEAT('c',32)),
+                              (5,'Former',11,8,3,100,86400,'regrant',0,'open',2,REPEAT('d',32));
+                    INSERT INTO trial_offer_rounds(offer_id,round_no,created_by)
+                        VALUES(4,1,9001),(4,2,9001),(5,1,9001),(5,2,9001);
+                    INSERT INTO trial_claims(offer_id,round_no,user_row_id,userid,snapshot,dispatch_failed)
+                        SELECT 4,1,id,userid,'{"offer_id":4,"round":1}',1 FROM users WHERE userid=9003;
+                    INSERT INTO trial_claims(offer_id,round_no,user_row_id,userid,snapshot,dispatch_failed)
+                        SELECT 5,1,id,userid,'{"offer_id":5,"round":1}',1 FROM users WHERE userid=9004""")
+                quote_driver = r"""
+                mysqli_report(MYSQLI_REPORT_ERROR|MYSQLI_REPORT_STRICT);
+                require $argv[1].'/src/Purchase/TrialOffers.php';
+                $db=new mysqli('localhost','root','',$argv[3],0,$argv[2]);
+                $uid=(int)$argv[4];$offer=(int)$argv[5];$rev=$argv[6];
+                try {
+                    $db->begin_transaction();
+                    $q=achbotTrialOfferQuoteLocked($db,$uid,$offer,2,$rev,time());
+                    $c=achbotTrialOfferClaimLocked($db,$uid,$offer,2,$rev,$q['group']['revision'],86400,time());
+                    $db->commit();echo json_encode(['created'=>$c['created'],'round'=>$q['round']]);
+                } catch (Throwable $e) { $db->rollback();echo json_encode(['error'=>$e->getMessage()]); }
+                """
+                for uid, offer, revision in ((9003, 4, "c"*32), (9004, 5, "d"*32)):
+                    p = subprocess.run(["php", "-r", quote_driver, str(source), str(work / "mysql.sock"),
+                                        DB, str(uid), str(offer), revision], cwd=ROOT, env=env,
+                                       capture_output=True, text=True, check=True, timeout=30)
+                    assert json.loads(p.stdout) == {"created": True, "round": 2}, (p.stdout, p.stderr)
+                assert sql("SELECT COALESCE(freetrial,'NULL') FROM users WHERE userid IN (9003,9004) ORDER BY userid") == "NULL\nused"
         finally:
             tempfile.tempdir = previous
     print("PASS trial_offer_provision")

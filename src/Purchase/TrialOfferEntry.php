@@ -2,20 +2,16 @@
 declare(strict_types=1);
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
 require_once __DIR__.'/TrialOffers.php';
-require_once __DIR__.'/../Finance/PromotionRules.php';
+require_once __DIR__.'/../Broadcast/TrialEntry.php';
 require_once __DIR__.'/../Telegram/Conversation.php';
 require_once __DIR__.'/../../messages/loader.php';
 
 /** The caller owns the transaction, including campaign and offer checks. */
-function achbotTrialOfferCampaignLocked(mysqli $db,int $userId,int $campaignId,int $now): void {
-    if ($campaignId<=0) throw new InvalidArgumentException('trial_campaign_input');
+function achbotTrialOfferCampaignLocked(mysqli $db,int $userId,int $offerId,int $broadcastId,int $messageId,int $now): int {
     achbotTrialOfferOwnerLocked($db,$userId);
-    achbotTrialOfferGuardLocked($db);
-    $rule=achbotProviderRow($db,"SELECT * FROM discounts WHERE id=? AND rule_mode='campaign' FOR UPDATE",'i',[$campaignId]);
-    $terms=$rule?achbotPromotionTerms($rule,$now):null;
-    if (!$terms || !achbotPromotionRuleActive($rule,$terms,$now) ||
-        achbotPromotionAudienceLocked($db,$rule,$terms['config'],$userId,$now)===null)
-        throw new DomainException('trial_campaign_unavailable');
+    $campaign=achbotBroadcastTrialGuard($db,$userId,$broadcastId,$messageId,$offerId,$now,true);
+    if ($campaign===null || $campaign<=0) throw new DomainException('trial_campaign_unavailable');
+    return $campaign;
 }
 
 /** Returns the winning offer, or null if no group offer applies.
@@ -30,16 +26,19 @@ function achbotTrialOfferSelectLocked(mysqli $db,int $userId,int $now): ?array {
         // QuoteLocked can report a pending allowance before checking group
         // membership. Do not surface another group's pending state here.
         $group=achbotSegmentRead($db,(int)$offer['group_id'],$now,true);
-        if (!$group) throw new DomainException('trial_claim_group_unavailable');
+        if (!$group) continue;
+        $available=true;
         foreach ($group['dependencies']??[] as $dependency)
-            if ($dependency['revision']===null) throw new DomainException('trial_claim_group_unavailable');
+            if ($dependency['revision']===null) $available=false;
+        if (!$available) continue;
         if (!achbotAudienceMatches($db,$userId,$group['definition'],$now,true)) continue;
         try {
             return achbotTrialOfferQuoteLocked($db,$userId,(int)$offer['id'],
                 (int)$offer['current_round'],(string)$offer['revision'],$now);
         } catch (DomainException $e) {
             if (!in_array($e->getMessage(),['trial_claim_unavailable','trial_claim_not_member',
-                'trial_claim_not_first','trial_claim_not_previous'],true)) throw $e;
+                'trial_claim_not_first','trial_claim_not_previous','trial_claim_plan_unavailable',
+                'trial_claim_group_unavailable','trial_claim_higher_priority'],true)) throw $e;
         }
     }
     return null;
@@ -60,36 +59,103 @@ function achbotTrialOfferEntryTransaction(mysqli $db,callable $operation): mixed
 }
 
 /** Entry point for campaign integrations. A campaign never grants membership. */
-function achbotTrialOfferCampaignEntry(mysqli $db,int $userId,int $offerId,int $campaignId): array {
-    return achbotTrialOfferEntryTransaction($db,static function() use ($db,$userId,$offerId,$campaignId): array {
+function achbotTrialOfferCampaignEntry(mysqli $db,int $userId,int $offerId,int $broadcastId,int $messageId): array {
+    return achbotTrialOfferEntryTransaction($db,static function() use ($db,$userId,$offerId,$broadcastId,$messageId): array {
         $now=time();
-        achbotTrialOfferCampaignLocked($db,$userId,$campaignId,$now);
+        $campaign=achbotTrialOfferCampaignLocked($db,$userId,$offerId,$broadcastId,$messageId,$now);
         $quote=achbotTrialOfferSelectLocked($db,$userId,$now);
         if (!$quote || $quote['offer_id']!==$offerId) throw new DomainException('trial_claim_unavailable');
-        return $quote;
+        return ['quote'=>$quote,'campaign_id'=>$campaign];
     });
 }
 
-function achbotTrialOfferEntryToken(array $quote,int $userId,int $campaignId): string {
-    return substr(hash('sha256',json_encode([$userId,$campaignId,$quote],
+function achbotTrialOfferEntryToken(array $quote,int $userId,int $broadcastId,int $messageId,int $campaignId): string {
+    return substr(hash('sha256',json_encode([$userId,$broadcastId,$messageId,$campaignId,$quote],
         JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES)),0,32);
 }
 
-/** Recheck every mutable fact before calling ClaimLocked, including on retries. */
-function achbotTrialOfferEntryClaim(mysqli $db,int $userId,int $offerId,int $campaignId,string $token): array {
-    return achbotTrialOfferEntryTransaction($db,static function() use ($db,$userId,$offerId,$campaignId,$token): array {
+/** Match only the original displayed quote, never a mutable current offer.
+ * Campaign authorization is checked separately before this read. */
+function achbotTrialOfferEntryExistingLocked(mysqli $db,array $user,int $offerId,int $broadcastId,int $messageId,int $campaignId,string $token): ?array {
+    $q=achbotProviderStatement($db,'SELECT * FROM trial_claims WHERE offer_id=? AND userid=? AND user_row_id=? FOR UPDATE',
+        'iii',[$offerId,(int)$user['userid'],(int)$user['id']]);
+    try {$claims=$q->get_result()->fetch_all(MYSQLI_ASSOC);} finally {$q->close();}
+    foreach ($claims as $claim) {
+        $quote=json_decode((string)$claim['snapshot'],true,64,JSON_THROW_ON_ERROR);
+        if (!is_array($quote) || ($quote['offer_id']??null)!==$offerId ||
+            ($quote['round']??null)!==(int)$claim['round_no'])
+            throw new RuntimeException('trial_claim_snapshot_invalid');
+        unset($quote['campaign_id']);
+        if (hash_equals(achbotTrialOfferEntryToken($quote,(int)$user['userid'],$broadcastId,$messageId,$campaignId),$token))
+            return ['created'=>false,'claim'=>$claim];
+    }
+    return null;
+}
+
+/** Existing claims are read back first; fresh admission rechecks mutable facts. */
+function achbotTrialOfferEntryClaim(mysqli $db,int $userId,int $offerId,int $broadcastId,int $messageId,string $token): array {
+    return achbotTrialOfferEntryTransaction($db,static function() use ($db,$userId,$offerId,$broadcastId,$messageId,$token): array {
         $now=time();
-        if ($campaignId>0) achbotTrialOfferCampaignLocked($db,$userId,$campaignId,$now);
+        if (($broadcastId===0)!==($messageId===0) || $broadcastId<0 || $messageId<0)
+            throw new DomainException('trial_campaign_unavailable');
+        $user=achbotTrialOfferOwnerLocked($db,$userId);
+        $campaignId=$broadcastId>0?achbotTrialOfferCampaignLocked($db,$userId,$offerId,$broadcastId,$messageId,$now):0;
+        $existing=achbotTrialOfferEntryExistingLocked($db,$user,$offerId,$broadcastId,$messageId,$campaignId,$token);
+        if ($existing!==null) return $existing;
         $quote=achbotTrialOfferSelectLocked($db,$userId,$now);
         if (!$quote || $quote['offer_id']!==$offerId ||
-            !hash_equals(achbotTrialOfferEntryToken($quote,$userId,$campaignId),$token))
+            !hash_equals(achbotTrialOfferEntryToken($quote,$userId,$broadcastId,$messageId,$campaignId),$token))
+            throw new DomainException('trial_claim_terms_changed');
+        // A new view of edited terms must not impersonate the original
+        // confirmation of an already admitted round.
+        if (achbotProviderRow($db,'SELECT id FROM trial_claims WHERE offer_id=? AND round_no=? AND userid=? FOR UPDATE',
+            'iii',[$offerId,$quote['round'],$userId]))
             throw new DomainException('trial_claim_terms_changed');
         return achbotTrialOfferClaimLocked($db,$userId,$offerId,$quote['round'],$quote['offer_revision'],
-            $quote['group']['revision'],$quote['duration_seconds'],$now);
+            $quote['group']['revision'],$quote['duration_seconds'],$now,$campaignId);
     });
 }
 
-function achbotTrialOfferEntryView(array $quote,int $userId,int $campaignId): array {
+/** Observe local completion evidence only. Never invoke provisioning/recovery. */
+function achbotTrialOfferEntryStatus(mysqli $db,int $userId,int $claimId): string {
+    require_once __DIR__.'/../Finance/ServiceEffects.php';
+    require_once __DIR__.'/../Finance/ServiceDelivery.php';
+    return achbotTrialOfferEntryTransaction($db,static function() use ($db,$userId,$claimId): string {
+        $user=achbotTrialOfferOwnerLocked($db,$userId);
+        $claim=achbotProviderRow($db,'SELECT * FROM trial_claims WHERE id=? AND userid=? AND user_row_id=? FOR UPDATE',
+            'iii',[$claimId,$userId,(int)$user['id']]);
+        if (!$claim) throw new DomainException('trial_claim_owner_unavailable');
+        $source='trial_offer:'.$userId.':'.$claimId;
+        $effect=achbotProviderRow($db,"SELECT * FROM service_effects WHERE source_kind='free_trial_offer'
+            AND source_ref=? AND ordinal=1 FOR UPDATE",'s',[$source]);
+        if (!$effect || $effect['state']!=='local_recorded' || $effect['provider_state']!=='linked' ||
+            (int)$effect['order_id']<=0) return 'review';
+        achbotOfferEffectAssertLocked($db,$claim,$effect,$userId);
+        $order=achbotProviderRow($db,'SELECT * FROM orders_list WHERE id=? AND userid=? AND provider_effect_id=? FOR UPDATE',
+            'iii',[(int)$effect['order_id'],$userId,(int)$effect['id']]);
+        $delivery=achbotProviderRow($db,'SELECT * FROM payment_delivery_intents WHERE effect_id=? AND order_id=? AND user_id=? FOR UPDATE',
+            'iii',[(int)$effect['id'],(int)$effect['order_id'],$userId]);
+        if (!$order || !$delivery) return 'review';
+        if (achbotDeliveryRetainedMarker($delivery)) {
+            require_once __DIR__.'/../Finance/DeliveryRetention.php';
+            $binding=achbotDeliveryRetainedEvidenceLocked($db,$delivery);
+            $expected=['v'=>3,'service_id'=>null,'source_kind'=>'free_trial_offer',
+                'source_ref'=>$source,'ordinal'=>1,'user_id'=>$userId,'effect_id'=>(int)$effect['id'],
+                'order_id'=>(int)$effect['order_id'],'server_id'=>(int)$effect['target_server_id'],
+                'native_operation'=>$effect['operation_id'],'native_target_key'=>$effect['target_key'],
+                'native_request_sha256'=>$effect['request_sha256'],
+                'native_user_id'=>(int)$effect['provider_remote_user_id'],
+                'native_created_at'=>$effect['provider_remote_created_at'],
+                'remark'=>$effect['remote_username'],'expire'=>(int)$effect['requested_expire']];
+            if (!is_array($binding)) return 'review';
+            foreach ($expected as $key=>$value)
+                if (!array_key_exists($key,$binding) || $binding[$key]!==$value) return 'review';
+        } else achbotNonpaidDeliveryValidateLocked($db,$delivery);
+        return 'completed';
+    });
+}
+
+function achbotTrialOfferEntryView(array $quote,int $userId,int $broadcastId=0,int $messageId=0,int $campaignId=0): array {
     $deadline=$quote['ends_at']===null?achbotMessage('trial_offer.no_deadline'):
         (new DateTimeImmutable('@'.$quote['ends_at']))->setTimezone(new DateTimeZone('Asia/Tehran'))->format('Y-m-d H:i:s').' (Asia/Tehran)';
     $body=achbotMessageHtml('trial_offer.terms',[
@@ -97,7 +163,11 @@ function achbotTrialOfferEntryView(array $quote,int $userId,int $campaignId): ar
         'volume'=>achbotUnitLabel(achbotUnitEncode($quote['volume_bytes'],'volume'),'volume',true),
         'duration'=>achbotUnitLabel(achbotUnitEncode($quote['duration_seconds'],'days'),'days'),
         'deadline'=>$deadline]);
-    $action='toC_'.$quote['offer_id'].'_'.$campaignId.'_'.achbotTrialOfferEntryToken($quote,$userId,$campaignId);
+    // These three identities are stored in signed INT columns; base36 keeps
+    // their full range and the complete token within Telegram's 64-byte limit.
+    $action='toC_'.base_convert((string)$quote['offer_id'],10,36).'_'.
+        base_convert((string)$broadcastId,10,36).'_'.base_convert((string)$messageId,10,36).'_'.
+        achbotTrialOfferEntryToken($quote,$userId,$broadcastId,$messageId,$campaignId);
     if (strlen($action)>64) throw new RuntimeException('trial_entry_callback_too_long');
     return [$body,json_encode(['inline_keyboard'=>[
         [['text'=>achbotMessage('trial_offer.confirm'),'callback_data'=>$action]],
@@ -109,33 +179,41 @@ function achbotTrialOfferEntryView(array $quote,int $userId,int $campaignId): ar
 function achbotTrialOfferHandle(mysqli $db,int $userId,$update,int $messageId): bool {
     $data=$update->callback_query->data??null;
     if (!is_string($data) || !($data==='trialOffer' ||
-        preg_match('/\AtoE_([1-9][0-9]{0,9})_([1-9][0-9]{0,9})\z/D',$data,$entry) ||
-        preg_match('/\AtoC_([1-9][0-9]{0,9})_(0|[1-9][0-9]{0,9})_([0-9a-f]{32})\z/D',$data,$confirm))) return false;
-    if (!\AchBot\Telegram\Conversation\verifiedCallback($update,$userId,$messageId)) return true;
+        preg_match('/\AtoE_[0-9]+_[0-9]+\z/D',$data) ||
+        preg_match('/\AtoC_([1-9a-z][0-9a-z]{0,6})_(0|[1-9a-z][0-9a-z]{0,6})_(0|[1-9a-z][0-9a-z]{0,6})_([0-9a-f]{32})\z/D',$data,$confirm))) return false;
+    if (!achbotWebhookIngressAuthenticated() ||
+        !\AchBot\Telegram\Conversation\verifiedCallback($update,$userId,$messageId)) return true;
+    $admitted=false;
     try {
         if (isset($confirm) && $confirm) {
-            $claim=achbotTrialOfferEntryClaim($db,$userId,(int)$confirm[1],(int)$confirm[2],$confirm[3]);
+            $claim=achbotTrialOfferEntryClaim($db,$userId,(int)base_convert($confirm[1],36,10),
+                (int)base_convert($confirm[2],36,10),(int)base_convert($confirm[3],36,10),$confirm[4]);
+            $admitted=true;
+            // A retry is observation only, including when no effect was
+            // recorded. Never turn missing evidence into another dispatch.
+            if (!$claim['created']) {
+                $status=achbotTrialOfferEntryStatus($db,$userId,(int)$claim['claim']['id']);
+                alert(achbotMessage('trial_offer.'.$status),true);
+                return true;
+            }
             require_once __DIR__.'/TrialOfferProvision.php';
             $result=achbotTrialOfferProvision($db,$userId,(int)$claim['claim']['id']);
             alert(match($result['status']) {
                 'completed'=>achbotMessage('trial_offer.completed'),
-                'review'=>achbotMessage('trial_offer.review'),
-                default=>achbotMessage('trial_offer.failed')
+                default=>achbotMessage('trial_offer.review')
             },true);
         } else {
-            $campaignId=isset($entry) && $entry?(int)$entry[2]:0;
-            $quote=$campaignId?achbotTrialOfferCampaignEntry($db,$userId,(int)$entry[1],$campaignId):
-                achbotTrialOfferEntryTransaction($db,static fn()=>achbotTrialOfferSelectLocked($db,$userId,time()));
+            if ($data!=='trialOffer') throw new DomainException('trial_campaign_unavailable');
+            $quote=achbotTrialOfferEntryTransaction($db,static fn()=>achbotTrialOfferSelectLocked($db,$userId,time()));
             if (!$quote) throw new DomainException('trial_claim_unavailable');
-            [$body,$keyboard]=achbotTrialOfferEntryView($quote,$userId,$campaignId);
+            [$body,$keyboard]=achbotTrialOfferEntryView($quote,$userId);
             alert(achbotMessage('legacy_messages.receving_information'));
-            if ($campaignId) sendMessage($body,$keyboard,'HTML');
-            else editText($messageId,$body,$keyboard,'HTML');
+            editText($messageId,$body,$keyboard,'HTML');
         }
     } catch (Throwable $e) {
         error_log('achbot_trial_entry user_id='.$userId.' class='.get_class($e).
             ($e instanceof DomainException?' reason='.preg_replace('/[^a-z0-9_]/','',strtolower($e->getMessage())):''));
-        alert($e instanceof DomainException && $e->getMessage()==='trial_claim_pending'
+        alert($admitted || ($e instanceof DomainException && $e->getMessage()==='trial_claim_pending')
             ?achbotMessage('trial_offer.review'):achbotMessage('trial_offer.unavailable'),true);
     }
     return true;

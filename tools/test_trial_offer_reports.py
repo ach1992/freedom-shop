@@ -145,6 +145,18 @@ def check():
                 assert (b["campaign_id"], b["failed"], b["paid_amount"]) == (20, 1, 800)
                 assert report["unattributed"]["claims"] == 2
                 assert report["unattributed"]["attribution_unknown"] == 1
+                # Definitive predispatch failure changes only its own bucket.
+                sql("UPDATE trial_claims SET dispatch_failed=1 WHERE id=4")
+                failed_report = call(offer=1, round=1)
+                assert (failed_report["total"]["pending"], failed_report["total"]["failed"],
+                        failed_report["total"]["unknown"]) == (1, 2, 1), failed_report
+                assert (failed_report["unattributed"]["pending"], failed_report["unattributed"]["failed"]) == (0, 1)
+                # Contradictory durable effect wins over a failure assertion:
+                # report it unknown, never a confirmed failure or success.
+                sql("UPDATE trial_claims SET dispatch_failed=1 WHERE id=1")
+                conflict = call(offer=1, round=1)
+                assert (conflict["total"]["provisioned"], conflict["total"]["failed"],
+                        conflict["total"]["unknown"]) == (0, 2, 2), conflict
                 second_round = call(offer=1, round=2)
                 assert second_round["total"]["claims"] == 1
                 assert second_round["total"]["paid_customers"] == 1

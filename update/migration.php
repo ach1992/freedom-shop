@@ -52,12 +52,14 @@ CREATE TABLE `trial_claims` (
   `user_row_id` int(11) NOT NULL,
   `userid` bigint(20) NOT NULL,
   `snapshot` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  `dispatch_failed` tinyint(1) NOT NULL DEFAULT 0,
   `created_at` datetime(6) NOT NULL DEFAULT current_timestamp(6),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_trial_claim` (`offer_id`,`round_no`,`userid`),
   KEY `idx_trial_claim_user` (`userid`,`id`),
   CONSTRAINT `fk_trial_claim_round` FOREIGN KEY (`offer_id`, `round_no`) REFERENCES `trial_offer_rounds` (`offer_id`, `round_no`),
-  CONSTRAINT `ck_trial_claim_identity` CHECK (`user_row_id` > 0 and `userid` > 0 and json_valid(`snapshot`))
+  CONSTRAINT `ck_trial_claim_identity` CHECK (`user_row_id` > 0 and `userid` > 0 and json_valid(`snapshot`)),
+  CONSTRAINT `ck_trial_claim_dispatch_failed` CHECK (`dispatch_failed` in (0,1))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 SQL,
 ];
@@ -82,9 +84,13 @@ $inspect=static function(mysqli $db) use($ddl): string {
 };
 return [
     'inspect'=>$inspect,
-    'apply'=>static function(mysqli $db) use($ddl): void {
+    'apply'=>static function(mysqli $db) use($ddl,$inspect): void {
+        $state=$inspect($db);
+        if ($state==='after') return;
+        if ($state!=='before') throw new RuntimeException('trial_schema_before_unproven');
         foreach ($ddl as $statement) if (!$db->query($statement)) throw new RuntimeException('trial_schema_write_failed');
         if (!$db->query('INSERT INTO trial_offer_guard(id) VALUES (1)')) throw new RuntimeException('trial_schema_write_failed');
+        if ($inspect($db)!=='after') throw new RuntimeException('trial_schema_after_unproven');
     },
     'rollbackCompatible'=>static fn(mysqli $db): bool=>false,
 ];

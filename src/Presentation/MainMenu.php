@@ -36,14 +36,12 @@ function achbotMainMenuForContext($connection,$userInfo,$from_id,$admin,$botStat
     $cooperationUrl = \AchBot\Presentation\Text\configuredDestination($botState,'cooperationUrl',true);
     $helpChannelUrl = \AchBot\Presentation\Text\configuredDestination($botState,'helpChannel');
     $groupTrial=false;
-    $trialLookupFailed=false;
     if ($connection instanceof mysqli) {
         require_once __DIR__.'/../Purchase/TrialOfferEntry.php';
         try {
             $groupTrial=achbotTrialOfferEntryTransaction($connection,
                 static fn()=>achbotTrialOfferSelectLocked($connection,(int)$from_id,time()))!==null;
         } catch (Throwable $error) {
-            $trialLookupFailed=true;
             error_log('achbot_trial_menu_unavailable class='.get_class($error));
         }
     }
@@ -77,7 +75,7 @@ function achbotMainMenuForContext($connection,$userInfo,$from_id,$admin,$botStat
         // Owner-approved conditional row: free trial precedes account/view
         // whenever the unchanged eligibility gate makes it visible.
         ($groupTrial ? [['text'=>achbotMessage('trial_offer.button'),'callback_data'=>'trialOffer']] :
-        ((!$trialLookupFailed && ($botState['testAccount'] ?? 'off') == "on" && ($from_id == $admin || $userInfo['freetrial'] != 'used')) ?
+        ((($botState['testAccount'] ?? 'off') == "on" && ($from_id == $admin || $userInfo['freetrial'] != 'used')) ?
             [['text'=>\achbotMessage('legacy_buttons.test_account'),'callback_data'=>"getTestAccount"]] : [])),
         [
             ['text'=>\achbotMessage('legacy_buttons.my_info'),'callback_data'=>"myInfo"],

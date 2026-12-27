@@ -22,8 +22,7 @@ require_once __DIR__.'/../Finance/ServiceConversionFacts.php';
  *
  * An absent campaign_id is unattributed, not proof of a direct entry. A
  * malformed campaign_id is also unattributed and increments attribution_unknown.
- * The current admission path does not yet persist campaign_id. No assignment
- * or experiment journal is modified or reconstructed by this report.
+ * No assignment or experiment journal is modified or reconstructed.
  */
 function achbotTrialOfferReportBucket(): array {
     return ['claims'=>0,'provisioned'=>0,'pending'=>0,'failed'=>0,'unknown'=>0,
@@ -81,7 +80,8 @@ function achbotTrialOfferReport(mysqli $db,int $offerId,int $round): array {
                     's',['trial_offer:'.(int)$claim['userid'].':'.(int)$claim['id']]);
                 $status='unknown';
                 if ($valid && (int)$claim['owner_row']===(int)$claim['user_row_id']) {
-                    if (!$effect) $status='pending';
+                    if (!$effect) $status=(int)$claim['dispatch_failed']===1?'failed':'pending';
+                    elseif ((int)$claim['dispatch_failed']===1) $status='unknown';
                     else {
                         try {
                             achbotOfferEffectAssertLocked($db,$claim,$effect,(int)$claim['userid']);

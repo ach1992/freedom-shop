@@ -14,6 +14,26 @@ function achbotTrialOfferProvision(mysqli $db,int $userid,int $claimId): array {
         ON u.id=c.user_row_id AND u.userid=c.userid WHERE c.id=? AND c.userid=?',
         'ii',[$claimId,$userid]);
     if (!$claim) throw new DomainException('trial_offer_provision_owner');
+    // Cover preflight as well as reservation: an absent effect is not evidence
+    // of failure while a second invocation is still preparing the same claim.
+    $lease=achbotDatabaseLockName($db,'trial-offer:'.$claimId);
+    $held=achbotProviderRow($db,'SELECT GET_LOCK(?,0) AS acquired','s',[$lease]);
+    if (($held['acquired']??null)===null) throw new RuntimeException('trial_offer_lease_unavailable');
+    if ((int)$held['acquired']!==1) return ['status'=>'review','effect_id'=>null,'order_id'=>null];
+    try {
+        return achbotTrialOfferProvisionOwned($db,$userid,$claimId);
+    } finally {
+        try {achbotProviderRow($db,'SELECT RELEASE_LOCK(?) AS released','s',[$lease]);}
+        catch (Throwable $e) {error_log('achbot_trial_offer_lease claim_id='.$claimId.' reason=release_unconfirmed');}
+    }
+}
+
+/** Called only while holding the database-scoped claim lease. */
+function achbotTrialOfferProvisionOwned(mysqli $db,int $userid,int $claimId): array {
+    $claim=achbotProviderRow($db,'SELECT c.* FROM trial_claims c JOIN users u
+        ON u.id=c.user_row_id AND u.userid=c.userid WHERE c.id=? AND c.userid=?',
+        'ii',[$claimId,$userid]);
+    if (!$claim) throw new DomainException('trial_offer_provision_owner');
     $source='trial_offer:'.$userid.':'.$claimId;
     $status=static function() use ($db,$source,$userid,$claimId): ?array {
         $e=achbotProviderRow($db,'SELECT e.id,e.actor_userid,e.state,e.provider_state,e.order_id,
@@ -65,7 +85,12 @@ function achbotTrialOfferProvision(mysqli $db,int $userid,int $claimId): array {
         return ['status'=>'review','effect_id'=>(int)$e['id'],'order_id'=>null];
     };
     $existing=$status();
+    if ((int)$claim['dispatch_failed']===1) return $existing!==null?
+        ['status'=>'review','effect_id'=>$existing['effect_id'],'order_id'=>null]:
+        ['status'=>'failed','effect_id'=>null,'order_id'=>null];
     if (($existing['status']??null)==='completed') return $existing;
+    $startedWithoutEffect=$existing===null;
+    $beforeCreate=true;
     try {
         $snapshot=json_decode($claim['snapshot'],true,64,JSON_THROW_ON_ERROR);
         if (!is_array($snapshot) || !is_int($snapshot['plan_id']??null) || $snapshot['plan_id']<=0 ||
@@ -86,6 +111,7 @@ function achbotTrialOfferProvision(mysqli $db,int $userid,int $claimId): array {
             $naming=$botState;
             if (($naming['remark']??'')==='manual') $naming['remark']='';
             $remark=buildRemark($naming,(string)$server['remark'],'',$userid);
+            $beforeCreate=false;
             [$response,$remark,,$effectId]=achbotCreateNonPaymentAccount(
                 $db,'free_trial_offer',$source,$userid,1,1,[
                     'user_id'=>$userid,'server_type'=>$config['type'],'server_id'=>$serverId,
@@ -164,7 +190,37 @@ function achbotTrialOfferProvision(mysqli $db,int $userid,int $claimId): array {
             ' stage=provision reason='.$diagnostic['reason'].' class='.$diagnostic['class']);
         $existing=$status();
         if ($existing!==null) return $existing;
-        return ['status'=>'failed','effect_id'=>null,'order_id'=>null];
+        // These source-owned exceptions are thrown before reservation commit
+        // and before dispatch. SQL/commit errors and arbitrary adapter errors
+        // are never converted into proof of non-application.
+        $knownPreDispatch=$startedWithoutEffect && ($beforeCreate || in_array($e->getMessage(),[
+            'nonpaid_effect_invalid_request','nonpaid_effect_source_binding_invalid',
+            'nonpaid_effect_admin_required','nonpaid_effect_target_changed',
+            'nonpaid_offering_denied','nonpaid_effect_capacity_insufficient'
+        ],true) && ($e instanceof DomainException || get_class($e)===RuntimeException::class));
+        if ($knownPreDispatch) {
+            try {
+                if (!$db->begin_transaction()) throw new RuntimeException('trial_offer_failure_begin');
+                $user=achbotProviderRow($db,'SELECT id FROM users WHERE userid=? FOR UPDATE','i',[$userid]);
+                $locked=achbotProviderRow($db,'SELECT * FROM trial_claims WHERE id=? FOR UPDATE','i',[$claimId]);
+                $effect=achbotProviderRow($db,"SELECT id FROM service_effects
+                    WHERE source_kind='free_trial_offer' AND source_ref=? AND ordinal=1 FOR UPDATE",'s',[$source]);
+                if (!$user || !$locked || (int)$locked['userid']!==$userid ||
+                    (int)$locked['user_row_id']!==(int)$user['id'] ||
+                    $locked['snapshot']!==$claim['snapshot'] || $effect)
+                    throw new RuntimeException('trial_offer_failure_binding_unconfirmed');
+                $q=achbotProviderStatement($db,'UPDATE trial_claims SET dispatch_failed=1 WHERE id=? AND dispatch_failed=0',
+                    'i',[$claimId]);
+                $changed=$q->affected_rows;$q->close();
+                if ($changed!==1 || $db->warning_count) throw new RuntimeException('trial_offer_failure_write_unconfirmed');
+                if (!$db->commit()) throw new RuntimeException('trial_offer_failure_commit_unknown');
+                return ['status'=>'failed','effect_id'=>null,'order_id'=>null];
+            } catch (Throwable $failure) {
+                try {$db->rollback();} catch (Throwable $ignored) {}
+                error_log('achbot_trial_offer_failure claim_id='.$claimId.' reason=record_unconfirmed');
+            }
+        }
+        return ['status'=>'review','effect_id'=>null,'order_id'=>null];
     }
     try {achbotOperationalReportDispatch($db,$reportRef);} catch (Throwable $e) {
         error_log('achbot_trial_offer_report effect_id='.$effectId.' class='.get_class($e));
