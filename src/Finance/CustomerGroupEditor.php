@@ -101,6 +101,7 @@ function achbotGroupLeafLabel(array $node): string {
         return achbotConditionTreeNegationSummary(achbotGroupLeafLabel($positive),$node);
     }
     $kind=$node['kind'];
+    if ($kind==='trial_claimed') return achbotPromoGuideNodeLabel($node);
     if ($kind==='stage_ack') return achbotMessage('payment.campaigns.stage_ack',['stage'=>$node['stage']]);
     if ($kind==='campaign_unused') return achbotMessage('payment.campaigns.stage_unused');
     if ($kind==='campaign_eligible') return achbotMessage('payment.campaigns.stage_eligible');
@@ -529,6 +530,7 @@ function achbotPromotionDraftsView(mysqli $db,int $actor,int $primary,string|arr
     $more=count($items)>20;if ($more) array_pop($items);
     foreach ($items as $item) {
         $kind=match($item['mode']) {
+            'trial'=>achbotMessage('trial_admin.menu'),
             'campaign'=>achbotMessage('payment.promotions.campaigns'),
             'coupon'=>achbotMessage('payment.promotions.coupons'),
             'gift'=>achbotMessage('payment.promotions.wallet_gifts'),

@@ -192,6 +192,11 @@ function achbotAudienceCompile(array $node,int $now,bool $final=false): array {
             return array_key_exists('referrer',$node)?
                 ['u.refered_by=?',[achbotAudienceInt($node['referrer'],1)]]:
                 ['COALESCE(u.refered_by,0)>0',[]];
+        case 'trial_claimed':
+            achbotAudienceFields($node,['kind','offer_id','round']);
+            return ["EXISTS (SELECT 1 FROM trial_claims tc WHERE tc.userid=u.userid AND tc.user_row_id=u.id
+                AND tc.offer_id=? AND tc.round_no=?".($final?' LIMIT 1 FOR UPDATE':'').')',
+                [achbotAudienceInt($node['offer_id'],1),achbotAudienceInt($node['round'],1)]];
         case 'trial_received':
             achbotAudienceFields($node,['kind']);
             // A reserved/used flag or a plan which is free today is not

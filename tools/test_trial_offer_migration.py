@@ -9,7 +9,7 @@ import tempfile
 import database_fixture as owned
 
 ROOT = Path(__file__).resolve().parents[1]
-TAG = 'v0.19.1'
+TAG = 'v0.20.0'
 TABLES = ('trial_offer_guard', 'trial_offers', 'trial_offer_rounds', 'trial_claims')
 PHP = r'''
 mysqli_report($argv[4]==='strict' ? MYSQLI_REPORT_ERROR|MYSQLI_REPORT_STRICT : MYSQLI_REPORT_OFF);
@@ -77,7 +77,7 @@ def run_mode(baseline, mode):
         for table, (columns, values) in originals.items():
             assert owned.table_value_projection(work, env, old, table, columns) == values, table
 
-        # Compare every table, not just the newly introduced four.
+        # Compare every upgraded table against a fresh install.
         names = sql("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() ORDER BY TABLE_NAME").splitlines()
         assert names == sql("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() ORDER BY TABLE_NAME", fresh).splitlines()
         for table in names:
@@ -124,7 +124,7 @@ def run_mode(baseline, mode):
         assert migration('inspect') == 'incompatible'
         assert migration('apply').startswith('rejected:')
         sql('UPDATE trial_offers SET current_round=1')
-        sql('DROP TABLE trial_claims')
+        sql('DROP TABLE trial_interactions')
         assert migration('inspect') == 'partial'
         assert migration('apply').startswith('rejected:')
 

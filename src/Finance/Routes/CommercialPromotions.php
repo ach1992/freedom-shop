@@ -47,6 +47,16 @@ function achbotCommercialPreviewFacts(mysqli $db,int $actor,int $primary,array $
         achbotPromotionPreviewSections($db,$e['draft'],$facts['candidate'],$facts,$now,
             $resume?achbotPromotionStatusLabel(achbotPromotionAdminStatus($facts['candidate'],$now)):
                 achbotMessage($e['draft']['mode']==='coupon' && $e['draft']['id']===null?'payment.coupons.creation_status':'payment.promotions.guide_draft_status'),true);
+    $trialAudience=null;
+    if (!empty($facts['config']['trial']['offer_id']) && empty($e['draft']['stage_only'])) {
+        $id=$facts['config']['trial']['offer_id'];
+        if ($measure) {
+            $audience=achbotPromotionAudienceDefinition($db,$facts['candidate'],$facts['config'],$now);
+            if (!isset($audience['definition'])) throw new DomainException('promotion_group_unavailable');
+            $trialAudience=achbotTrialOfferAudiencePreview($db,$id,$now,null,$audience['definition']);
+        } else $trialAudience=$e['preview']['trial_audience']??throw new DomainException('promotion_preview_stale');
+        $sections[]=['heading'=>achbotMessage('trial_admin.intersection'),'lines'=>achbotTrialAdminAudienceLines($trialAudience)];
+    }
     $jobs=[];$stageCounts=[];$stageTimes=[];
     if (($facts['stage_plan']??null)!==null) {
         require_once __DIR__.'/../../Broadcast/ComposerRoutes.php';
@@ -67,7 +77,7 @@ function achbotCommercialPreviewFacts(mysqli $db,int $actor,int $primary,array $
     }
     $pages=achbotPromotionRichPreviewPages($sections);
     return ['token'=>$facts['token'],'identity'=>$facts['identity'],'count'=>$facts['count'],'pages'=>$pages,
-        'projection'=>hash('sha256',achbotServiceJson([$facts['identity'],$pages,$facts['count']])),'stage_jobs'=>$jobs,'stage_counts'=>$stageCounts,'stage_times'=>$stageTimes];
+        'projection'=>hash('sha256',achbotServiceJson([$facts['identity'],$pages,$facts['count']])),'stage_jobs'=>$jobs,'stage_counts'=>$stageCounts,'stage_times'=>$stageTimes,'trial_audience'=>$trialAudience];
 }
 function achbotCommercialPreviewSnapshot(mysqli $db,int $actor,int $primary,array $e,int $now,bool $measure): array {
     if ((int)achbotProviderRow($db,'SELECT @@in_transaction AS active')['active']!==0 ||
@@ -189,7 +199,7 @@ function achbotCommercialOpenResume(array $cached,int $id,string $expected,int $
     $e['resume']=true;$e['guide']=['screen'=>'preview'];$e['field']=null;
     $p=achbotCommercialPreviewSnapshot($connection,(int)$from_id,(int)$admin,$e,$now,true);
     if ($p['token']===null || !hash_equals($expected,$p['token'])) throw new DomainException('promotion_preview_stale');
-    $e['preview']=array_intersect_key($p,array_flip(['token','identity','count','projection','stage_counts','stage_times']));
+    $e['preview']=array_intersect_key($p,array_flip(['token','identity','count','projection','stage_counts','stage_times','trial_audience']));
     $view=achbotCommercialPreviewView($e,$p);
     achbotGroupRouteTransition($cached,$e);achbotPromotionEmit($view,true);
 }
@@ -244,7 +254,7 @@ function achbotCommercialRoute(array $cached,?array $e,bool $callback,string $da
         $p=achbotCommercialPreviewSnapshot($connection,$actor,$primary,$e,$now,true);
         if ($p['token']!==null) foreach ($p['stage_jobs'] as $job) if (!achbotBroadcastPresentContent($job,$actor))
             throw new DomainException('broadcast_preview_content_unconfirmed');
-        $e['preview']=array_intersect_key($p,array_flip(['token','identity','count','projection','stage_counts','stage_times']));
+        $e['preview']=array_intersect_key($p,array_flip(['token','identity','count','projection','stage_counts','stage_times','trial_audience']));
         $e['guide']=['screen'=>'preview'];$e['field']=null;$e['token']=bin2hex(random_bytes(8));
         $view=achbotCommercialPreviewView($e,$p);
         achbotGroupRouteTransition($cached,$e);achbotPromotionEmit($view,true);return true;

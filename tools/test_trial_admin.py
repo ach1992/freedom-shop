@@ -82,7 +82,10 @@ try {
     if (!\AchBot\Telegram\Conversation\source($update,$from_id,$data!=='') ||
         ($data!=='' && !\AchBot\Telegram\Conversation\verifiedCallback($update,$from_id,55)) ||
         !achbotAdminCanFor($connection,$from_id,$admin,'operations')) throw new DomainException('denied');
-    $handled=achbotTrialAdminRoute($userInfo,$state,$data!=='',$data,$text,1800000000);
+    if (isset($a['resume_trial'])) {
+        $saved=achbotPromotionDraftRead($connection,$from_id,$admin,$a['resume_trial']);
+        achbotTrialAdminResumeDraft($userInfo,$saved);$handled=true;
+    } else $handled=achbotTrialAdminRoute($userInfo,$state,$data!=='',$data,$text,1800000000);
     if (!$handled) $handled=achbotGroupRoute($userInfo,$state,$data!=='',$data,$text,1800000000);
     $current=achbotProviderRow($connection,'SELECT step,temp FROM users WHERE userid=?','i',[$from_id]);
     echo json_encode(['handled'=>$handled,'events'=>$events,'state'=>json_decode($current['temp']??'null',true)],JSON_THROW_ON_ERROR);
@@ -158,6 +161,10 @@ def check():
                 returned = group_action(nested, "back")
                 assert returned["state"]["terms"]["name"]=="0"
                 restored = action(returned["state"], "refresh")
+                action(restored["state"], "draft")
+                key = sql("SELECT draft_key FROM promotion_admin_drafts WHERE mode='trial' AND state='open'")
+                restored = route(resume_trial=key)
+                assert restored["state"]["terms"]["name"]=="0" and restored["state"]["field"]=="group"
                 action(restored["state"], "newgroup")
                 created = group_action(group_action(route(text="Inline group"), "preview"), "confirm")
                 assert created["state"]["field"]=="server" and created["state"]["terms"]["name"]=="0"

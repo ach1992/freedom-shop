@@ -90,6 +90,12 @@ case 'commercial_quote_probe':
         assert list(actions(r))==['section_benefits','group_conditions','group_timing','group_advanced','section_stages','preview','save','exit'],r
         assert business()==before
         assert state()['draft']['config']=={'routes':['standard','custom','renew'],'stack':False}
+        r=tap(r,'section_benefits','trial_pick','trial_public','home')
+        assert state()['draft']['config']['trial']=={'offer_id':0,'round':0}
+        r=tap(r,'preview')
+        assert 'confirm' in actions(r) and message('broadcast.cta.trial_public') in rich(r),r
+        r=tap(r,'preview_back','section_benefits','trial_pick','trial_clear','home')
+        assert 'trial' not in state()['draft']['config'] and business()==before
         # The four native settings views must be complete even when no
         # benefits are configured. Literal customer copy is not HTML.
         r=tap(r,'section_scope')

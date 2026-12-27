@@ -75,6 +75,9 @@ function achbotCampaignStageListView(mysqli $db,array $e,int $now): array {
             $blocks[]=Rich\paragraph($label."\n".achbotCampaignStageTimingLabel($s['timing']).' — '.
                 ($state===null?achbotMessage('payment.promotions.guide_draft_status'):achbotAutomationStatusLabel($state)));
             $add($label,($n['screen']==='campaign_stage_reminder'?'stage_reminder_':'stage_open_').$i);
+            if ($n['screen']==='campaign_stage_reminder') foreach (achbotCampaignTrialDestinations($s) as $j=>$button)
+                $add(achbotMessage('payment.campaigns.trial_reminder',['id'=>$button['offer_id'],'round'=>$button['offer_round']]),
+                    'stage_trial_'.$i.'_'.$j);
         }
         if (!$stages) $blocks[]=Rich\paragraph(achbotMessage('broadcast.auto.empty'));
         if ($page>0) $add('‹ '.($page),'stage_page_'.($page-1));
@@ -151,11 +154,21 @@ function achbotCampaignStageListRoute(mysqli $db,array $cached,array $e,string $
         $labels=achbotCampaignStageDependentLabels($stages[$i]['key'],$stages);
         $e['guide']['dep_page']=min((int)$m[1],max(0,intdiv(count($labels)-1,10)));
     } elseif ($screen==='campaign_stage_list' && $action==='stage_add') {
-        achbotCampaignStageOpen($cached,$e,achbotCampaignStageNew(),null,$now);return true;
+        $stage=achbotCampaignStageNew();
+        if (isset($e['draft']['config']['trial'])) {
+            $trial=$e['draft']['config']['trial'];
+            $button=['kind'=>'trial','text'=>achbotMessage('broadcast.cta.trial')];
+            if ($trial['offer_id']>0) $button+=['offer_id'=>$trial['offer_id'],'offer_round'=>$trial['round']];
+            $stage['message']['buttons']=[[$button]];
+        }
+        achbotCampaignStageOpen($cached,$e,$stage,null,$now);return true;
     } elseif ($screen==='campaign_stage_list' && $action==='stage_reminder' && $stages) {
         $e['guide']=['screen'=>'campaign_stage_reminder','page'=>0];
     } elseif ($screen==='campaign_stage_list' && preg_match('/^stage_open_([0-9]+)$/D',$action,$m) && isset($stages[(int)$m[1]])) {
         $e['guide']=['screen'=>'campaign_stage_detail','index'=>(int)$m[1]];
+    } elseif ($screen==='campaign_stage_reminder' && preg_match('/^stage_trial_([0-9]+)_([0-9]+)$/D',$action,$m) && isset($stages[(int)$m[1]])) {
+        $e['guide']=['screen'=>'campaign_stage_list','page'=>0];
+        achbotCampaignStageOpen($cached,$e,achbotCampaignTrialReminder($stages[(int)$m[1]],(int)$m[2]),null,$now);return true;
     } elseif ($screen==='campaign_stage_reminder' && preg_match('/^stage_reminder_([0-9]+)$/D',$action,$m) && isset($stages[(int)$m[1]])) {
         $e['guide']=['screen'=>'campaign_stage_list','page'=>0];
         achbotCampaignStageOpen($cached,$e,achbotCampaignStageNew(true,$stages[(int)$m[1]]['key']),null,$now);return true;

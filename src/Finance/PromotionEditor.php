@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/TrialOfferLabels.php';
 require_once __DIR__.'/../Presentation/Text.php';
 require_once __DIR__.'/../Presentation/ConditionTree.php';
 require_once __DIR__.'/../Presentation/AdminRich.php';
@@ -102,6 +103,8 @@ function achbotPromotionInputAudience(string $v,int $now): array {
             $compare=['>='=>'at_least','<='=>'at_most','='=>'exactly'];
             if (in_array($key,['everyone','agents','non_agents'],true) && !$p)
                 $node=$key==='everyone'?['kind'=>'everyone']:achbotAudienceCategory($key);
+            elseif ($key==='trial_claimed' && count($p)===2)
+                $node=['kind'=>'trial_claimed','offer_id'=>achbotPromotionInputInt($p[0],1),'round'=>achbotPromotionInputInt($p[1],1)];
             elseif ($key==='trial' && !$p) $node=['kind'=>'trial_received'];
             elseif ($key==='users' && count($p)===1) $node=['kind'=>'users','ids'=>achbotPromotionInputIds($p[0])];
             elseif ($key==='referred' && count($p)<=1) {
@@ -155,6 +158,7 @@ function achbotPromotionAudienceInputText(array $d): string {
         'history'=>$d['metric'].' '.$op.' '.$d['count'].(isset($d['days'])?' '.$d['days']:''),
         'wallet'=>'wallet '.$op.' '.$d['amount'],
         'net_spend'=>'net '.$op.' '.$d['amount'].(isset($d['days'])?' '.$d['days']:''),
+        'trial_claimed'=>'trial_claimed '.$d['offer_id'].' '.$d['round'],
         'trial_received'=>'trial','abandoned_buy'=>'abandoned'.(isset($d['days'])?' '.$d['days']:''),
         'referred'=>'referred'.(isset($d['referrer'])?' '.$d['referrer']:''),
         'subscription'=>'subscription '.$d['status'].(isset($d['days'])?' '.$d['days']:'').
@@ -922,6 +926,8 @@ function achbotPromotionPreviewSections(mysqli $db,array $draft,?array $row,arra
                 else $lines[]=$label.': '.$v;
             }
         }
+        if ($key==='benefits' && isset($d['config']['trial']))
+            $lines[]=achbotMessage('trial_admin.menu').' — '.achbotCampaignTrialLabel($d['config']['trial']);
         if ($key==='scope' && array_intersect($fs,['servers','plans','categories']))
             $lines[]=achbotMessage('phone_admin.scope_and');
         if ($scalarFacts) $sections[]=achbotPromotionSavedFactSection($heading,$scalarFacts,$lines);

@@ -548,6 +548,7 @@ try {
     if ($promoCallback && preg_match('/^promoResume_([a-f0-9]{32})$/D',$data,$m)) {
         $row=achbotPromotionDraftRead($connection,$promoActor,$promoPrimary,$m[1]);
         if (!$row || $row['state']!=='open') throw new DomainException('promotion_editor_stale');
+        if ($row['mode']==='trial') {achbotTrialAdminResumeDraft($userInfo,$row);return;}
         if ($row['mode']==='broadcast') {
             $browser=achbotGroupDraftBrowse($row,'broadcast');$browser['broadcast_origin']=['kind'=>'marketing'];
             $browser['general_page']=$promoEditor['general_draft_page']??['after'=>null,'history'=>[]];

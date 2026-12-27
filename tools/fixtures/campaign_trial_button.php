@@ -28,6 +28,11 @@ $stage=achbotCampaignStageNew();
 $stage['message']['title']='Fixture stage';
 $stage['message']['content']=array_replace($stage['message']['content'],['type'=>'text','text'=>'x','text_html'=>'x']);
 $stage['message']['buttons']=$e['draft']['buttons'];
+$reminder=achbotCampaignTrialReminder($stage,0);
+check($reminder['message']['buttons']===$stage['message']['buttons'],'reminder destination');
+check($reminder['conditions']['conditions']===[
+    ['kind'=>'stage_ack','stage'=>$stage['key']],
+    ['kind'=>'trial_claimed','offer_id'=>23,'round'=>1,'negated'=>true]],'scoped reminder');
 $config=['mode'=>'schedule','start_at'=>1700000000,'period_seconds'=>0,'grace_seconds'=>300,'cooldown_seconds'=>0];
 $scheduled=achbotCampaignStageJob($stage,['kind'=>'campaign_stage'], $config,str_repeat('a',32),1700000000);
 check(achbotBroadcastButtonDefinition($scheduled['button_definition'])===$e['draft']['buttons'],'campaign stage scheduled definition');

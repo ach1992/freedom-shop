@@ -60,8 +60,8 @@ function achbotTrialOfferOverlapPreview(mysqli $db,int $userId,array $offers,int
  * Audience plans operate on aligned pages; history is fetched once per page,
  * not once per customer. Unknown audience facts are reported separately.
  */
-function achbotTrialOfferAudiencePreview(mysqli $db,int $offerId,int $now,?string $revision=null): array {
-    return achbotAudienceConsistent($db,false,static function() use($db,$offerId,$now,$revision): array {
+function achbotTrialOfferAudiencePreview(mysqli $db,int $offerId,int $now,?string $revision=null,?array $within=null): array {
+    return achbotAudienceConsistent($db,false,static function() use($db,$offerId,$now,$revision,$within): array {
         $offers=achbotTrialOfferList($db);$selected=null;$active=[];
         foreach ($offers as $offer) {
             if ((int)$offer['id']===$offerId) $selected=$offer;
@@ -101,6 +101,7 @@ function achbotTrialOfferAudiencePreview(mysqli $db,int $offerId,int $now,?strin
         }
         $available=$availability[$offerId];
         $out=['unavailable'=>[],'plan_available'=>$available,'eligible'=>0,'overlap'=>0,'winner'=>0,'unknown'=>0];
+        $scope=$within===null?null:achbotAudienceExecutionPlan($within,$now);
         $cursor=null;$query=['where'=>'u.userid>0','fields'=>'u.step,u.freetrial'];
         do {
             $pages=[];$groupPages=[];$first=null;
@@ -114,6 +115,8 @@ function achbotTrialOfferAudiencePreview(mysqli $db,int $offerId,int $now,?strin
                 $pages[$id]=$page;
             }
             if (!$first) break;
+            $scopeRows=$scope===null?null:achbotAudiencePlanPage($db,$scope,$cursor,$query);
+            if ($scopeRows!==null && array_keys($first)!==array_keys($scopeRows)) throw new RuntimeException('audience_snapshot_changed');
             $uids=array_column($first,'userid');[$where,$params]=achbotAudienceIn('actor_userid',$uids);
             $received=[];$pending=[];$claims=[];
             $q=achbotProviderStatement($db,"SELECT DISTINCT actor_userid FROM service_effects WHERE $where
@@ -134,6 +137,10 @@ function achbotTrialOfferAudiencePreview(mysqli $db,int $offerId,int $now,?strin
             foreach ($first as $rowId=>$row) {
                 $uid=$row['userid'];
                 if (in_array($row['step'],['banned','Bot_Blocked'],true)) continue;
+                if ($scopeRows!==null && $scopeRows[$rowId]['matched']!==true) {
+                    if ($scopeRows[$rowId]['matched']===null) ++$out['unknown'];
+                    continue;
+                }
                 $had=$row['freetrial']==='used' || isset($received[$uid]);
                 $wait=$row['freetrial']==='reserved' || isset($pending[$uid]);
                 $candidates=[];$unknown=false;

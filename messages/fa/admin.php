@@ -10,6 +10,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) { http_response_co
 return [
     'trial_admin' => [
         'menu' => '🎁 پیشنهادهای تست',
+        'unlink' => 'حذف تست از مزایای کمپین',
         'list' => 'پیشنهادهای تست',
         'no_group' => 'هنوز گروه مشتریان قابل انتخابی وجود ندارد. برای ادامه، یک گروه ایجاد کنید.',
         'archived_groups' => 'همه گروه‌های مشتریان بایگانی شده‌اند.',
@@ -55,6 +56,7 @@ return [
         'older' => 'نوبت قبل',
         'newer' => 'نوبت بعد',
         'report_title' => ['text'=>'گزارش پیشنهاد #{id} — نوبت {round}','parameters'=>['id','round']],
+        'intersection' => 'مخاطبان مشترک کمپین و پیشنهاد تست',
         'audience_title' => 'پیش‌نمایش مخاطبان پیش از فعال‌سازی',
         'audience_note' => 'پیشنهاد انتخابی در این بررسی فرضاً باز و در بازه زمانی است؛ سایر پیشنهادها فقط در صورت باز و جاری بودن بررسی می‌شوند. اولویت بیشتر و سپس شناسه کمتر مقدم است. نتیجه لحظه‌ای است و دریافت دوباره بررسی می‌شود.',
         'audience_eligible' => ['text'=>'مشتریان واجد شرایط با سهمیه مصرف‌نشده پیش از اعمال اولویت: {value}','parameters'=>['value']],
@@ -63,6 +65,8 @@ return [
         'audience_unknown' => ['text'=>'مشتریان با عضویت نامشخص که از شمارش کنار گذاشته شدند: {value}؛ اعداد در صورت وجود این موارد حداقل هستند.','parameters'=>['value']],
         'audience_plan_unavailable' => 'پلن این پیشنهاد اکنون در دسترس نیست؛ تعداد قابل دریافت صفر است.',
         'audience_unavailable' => ['text'=>'شمارش ممکن نیست؛ گروه پیشنهادهای زیر در دسترس نیست: {ids}','parameters'=>['ids']],
+        'report_entries' => ['text'=>'کلیک‌های واجد شرایط ثبت‌شده: {clicks} | مشتری یکتا: {customers}','parameters'=>['clicks','customers']],
+        'report_sources' => ['text'=>'ورود مستقیم: {direct} | پیام مستقل: {broadcast} | خودکار: {automation} | کمپین: {campaign} | نامشخص: {unknown}','parameters'=>['direct','broadcast','automation','campaign','unknown']],
         'report_total' => 'کل',
         'report_unattributed' => 'بدون انتساب به کمپین',
         'report_campaign' => ['text'=>'کمپین #{id}','parameters'=>['id']],
@@ -1481,6 +1485,8 @@ return [
         'campaigns.stage_before' => ['text'=>'{duration} پیش از {anchor}','parameters'=>['duration','anchor']],
         'campaigns.stage_after' => ['text'=>'{duration} پس از {anchor}','parameters'=>['duration','anchor']],
         'campaigns.stage_no_condition' => 'بدون شرط اضافه',
+        'campaigns.trial_claimed' => ['text'=>'درخواست تست #{id} در نوبت {round} ثبت شده باشد.','parameters'=>['id','round']],
+        'campaigns.trial_reminder' => ['text'=>'یادآوری تست #{id} — نوبت {round}','parameters'=>['id','round']],
         'campaigns.stage_ack' => ['text'=>'ارسال تأییدشده مرحله {stage}','parameters'=>['stage']],
         'campaigns.stage_unused' => 'تا کنون از مزایای این کمپین استفاده نکرده است',
         'campaigns.stage_eligible' => 'در حال حاضر واجد شرایط مشتریان کمپین و دارای سهمیه است',

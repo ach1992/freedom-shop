@@ -713,7 +713,7 @@ def real_lifecycle(prior):
         owned.apply_v0191_to_current_migration(w,env,source)
         assert payment_attempt_facts(source)==original_attempts
         assert surviving_original_facts(source)==old_surviving_facts
-        trial_tables={'trial_offer_guard','trial_offers','trial_offer_rounds','trial_claims'}
+        trial_tables={'trial_offer_guard','trial_offers','trial_offer_rounds','trial_claims','trial_interactions'}
         current_other=protected_checksums(w,env,source,('payment_attempts','users','orders_list','pays','service_operations'))
         assert [row for row in current_other if row[0] not in trial_tables]==surviving_other
         assert {row[0] for row in current_other if row[0] in trial_tables}==trial_tables

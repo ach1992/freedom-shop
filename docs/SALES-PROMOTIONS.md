@@ -120,6 +120,24 @@ or experiment-management contract is established here. Existing instances
 need a separately authorized, backup-backed adjacent schema transition;
 source availability is not installation or permission to send a campaign.
 
+Save an unfinished trial in the shared drafts list. Resuming checks the
+original actor, draft revision and offer revision. The trial benefit in a
+campaign can stand alone or accompany commercial benefits. Only commercial
+benefits participate in checkout selection. Selecting a trial supplies the
+default button for new stages. Inspect existing stage buttons separately.
+A trial reminder requires previous delivery acknowledgement and excludes
+claims for the selected offer and round, regardless of entry source. The
+ordinary campaign reminder and public trial history predicate are unchanged.
+
+The report counts authenticated eligible offer entries, deduplicated by
+Telegram update ID. This is not a message view or proof of service delivery.
+Claim origin is retained at admission. Prior claims without an explicit
+origin remain unknown. The interaction table contains numeric identities
+and stage keys, not message bodies. Before upgrading from v0.20.0, verify a
+restorable backup. The migration adds trial_interactions and expands the
+shared draft identity check. Restore the backup and matching code after a
+partial transition, never replay a failed partial DDL sequence blindly.
+
 ## Configure a campaign
 
 Campaign drafts can contain ordered, optional message stages. The same

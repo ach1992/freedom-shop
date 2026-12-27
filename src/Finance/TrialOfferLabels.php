@@ -11,3 +11,13 @@ function achbotTrialPickerLabel(array $offer,int $now): string {
     };
     return achbotMessage('trial_admin.'.$status).' | #'.$offer['id'].' — '.$offer['name'];
 }
+
+function achbotTrialPickerItems(mysqli $db,int $page): array {
+    if ($page<0 || $page>intdiv(PHP_INT_MAX,20)-1) throw new DomainException('broadcast_draft_stale');
+    $q=achbotProviderStatement($db,'SELECT id,name,status,starts_at,ends_at,current_round FROM trial_offers ORDER BY priority DESC,id ASC LIMIT 21 OFFSET '.($page*20));
+    try {return $q->get_result()->fetch_all(MYSQLI_ASSOC);} finally {$q->close();}
+}
+function achbotCampaignTrialLabel(array $trial): string {
+    return $trial['offer_id']===0?achbotMessage('broadcast.cta.trial_public'):
+        '#'.$trial['offer_id'].' | '.achbotMessage('trial_admin.round',['value'=>$trial['round']]);
+}

@@ -69,11 +69,6 @@ function achbotBroadcastWorkingPlanLabels(mysqli $db): array {
         $names[$id.':'.$p['catid']]='#'.$id.' — '.$p['title'].' / '.$p['server_title'].' / '.$p['category_title'];
     return $names;
 }
-function achbotBroadcastWorkingTrialItems(mysqli $db,int $page): array {
-    if ($page<0 || $page>intdiv(PHP_INT_MAX,20)-1) throw new DomainException('broadcast_draft_stale');
-    $q=achbotProviderStatement($db,'SELECT id,name,status,starts_at,ends_at,current_round FROM trial_offers ORDER BY priority DESC,id ASC LIMIT 21 OFFSET '.($page*20));
-    try {return $q->get_result()->fetch_all(MYSQLI_ASSOC);} finally {$q->close();}
-}
 function achbotBroadcastWorkingSummary(mysqli $db,array $d,int $now,?array $facts=null,?string $modeLabel=null): array {
     $job=achbotBroadcastWorkingJob($d);$rows=[
         [Rich\label('title'),achbotBroadcastWorkingTitle($d)],
@@ -294,7 +289,7 @@ function achbotBroadcastWorkingView(mysqli $db,array $e,int $now): array {
         $title=achbotMessage('broadcast.cta.trial_offer_prompt');
         $page=$e['trial_page']??0;
         if (!is_int($page) || $page<0 || $page>intdiv(PHP_INT_MAX,20)-1) throw new DomainException('broadcast_draft_stale');
-        $offers=achbotBroadcastWorkingTrialItems($db,$page);
+        $offers=achbotTrialPickerItems($db,$page);
         $add(achbotMessage('broadcast.cta.trial_public'),'trial_public');
         foreach (array_slice($offers,0,20) as $offer)
             $add(achbotTrialPickerLabel($offer,$now),'trial_'.$offer['id']);
@@ -580,7 +575,7 @@ function achbotBroadcastWorkingAction(mysqli $db,array &$e,string $action,int $n
     if ($screen==='button_trial') {
         $page=$e['trial_page']??0;
         if (!is_int($page) || $page<0 || $page>intdiv(PHP_INT_MAX,20)-1) throw new DomainException('broadcast_draft_stale');
-        $offers=achbotBroadcastWorkingTrialItems($db,$page);
+        $offers=achbotTrialPickerItems($db,$page);
         if ($action==='trial_prev' || $action==='trial_next') {
             if (($action==='trial_prev' && $page===0) || ($action==='trial_next' && count($offers)<=20))
                 throw new DomainException('broadcast_draft_stale');

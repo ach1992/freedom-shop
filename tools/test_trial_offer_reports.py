@@ -137,6 +137,7 @@ def check():
                                 paid_purchases=3, paid_customers=2, paid_amount=1100,
                                 paid_unknown=2, attribution_unknown=1,
                                 conversion=dict(numerator=2, denominator=5, complete=False))
+                assert report["claim_sources"]["unknown"] == 5
                 assert report["total"] == expected, report
                 assert call(offer=1, round=1, nonthrowing=True) == report
                 a, b = report["campaigns"]

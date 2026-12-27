@@ -267,6 +267,7 @@ function achbotPromoGuideNodeLabel(array $n,bool $exact=false): string {
         $positive=$n;unset($positive['negated']);
         return achbotConditionTreeNegationSummary(achbotPromoGuideNodeLabel($positive,$exact),$n);
     }
+    if ($n['kind']==='trial_claimed') return achbotMessage('payment.campaigns.trial_claimed',['id'=>$n['offer_id'],'round'=>$n['round']]);
     $m=achbotPromoGuideMetrics();$o=achbotPromoGuideOps();
     $kind=$n['kind'];
     if (in_array($kind,['subject_activity','subject_topup_activity'],true)) return achbotRichSubjectActivityLabel($n);
@@ -660,6 +661,10 @@ function achbotPromoGuideCommercialSettings(mysqli $db,array $e,array $fields,ar
     }
     if ($kind==='benefits') {
         $facts=[];
+        if ($d['mode']==='campaign') {
+            $rows[]=achbotPromoGuideRow($e,achbotMessage('trial_admin.menu'),'trial_pick');
+            if (isset($d['config']['trial'])) $facts[]=[achbotMessage('trial_admin.menu'),achbotCampaignTrialLabel($d['config']['trial'])];
+        }
         foreach ($fs as $f) {
             $rows[]=achbotPromoGuideRow($e,achbotPromoGuideCommercialFieldAction($d,$f),'field_'.$f);
             $v=achbotPromoGuideValue($db,$d,$f);
@@ -712,6 +717,17 @@ function achbotPromoGuideView(mysqli $db,array $e): array {
         [$title,$lines,$actions]=achbotRichConditionView($db,$n['rich'],time());
         return [htmlspecialchars(achbotPromotionLiteralExcerpt($title."\n\n".implode("\n",$lines),4096),ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'),achbotPromotionKeyboard(array_map(static fn($a)=>achbotPromoGuideRow($e,achbotPromotionEditorLabel($a[0],64),$a[1]),$actions))];
     }
+    if ($campaign && $screen==='trial_pick') {
+        $page=$n['page'];$offers=achbotTrialPickerItems($db,$page);
+        $rows[]=achbotPromoGuideRow($e,achbotMessage('broadcast.cta.trial_public'),'trial_public');
+        foreach (array_slice($offers,0,20) as $offer)
+            $rows[]=achbotPromoGuideRow($e,achbotPromotionEditorLabel(achbotTrialPickerLabel($offer,time()),64),'trial_select_'.$offer['id'].'_'.$offer['current_round']);
+        if ($page>0) $rows[]=achbotPromoGuideRow($e,achbotMessage('trial_admin.previous'),'trial_prev');
+        if (count($offers)>20) $rows[]=achbotPromoGuideRow($e,achbotMessage('trial_admin.next'),'trial_next');
+        if (isset($d['config']['trial'])) $rows[]=achbotPromoGuideRow($e,achbotMessage('trial_admin.unlink'),'trial_clear');
+        $rows[]=achbotPromoGuideRow($e,achbotMessage('trial_admin.back'),'trial_back');
+        return [achbotMessage('broadcast.cta.trial_offer_prompt').(!$offers?"\n".achbotMessage('trial_admin.empty'):''),achbotPromotionKeyboard($rows)];
+    }
     if ($screen==='audience_check') return achbotPromoGuideCheckView($db,$e);
     if ($screen==='home') {
         $heading=match($d['mode']){'segment'=>achbotMessage('payment.promotions.groups'),'coupon'=>achbotMessage('payment.promotions.coupons'),'gift'=>achbotMessage('payment.promotions.wallet_gifts'),'topup'=>achbotMessage('payment.promotions.wallet_topups'),'reward'=>achbotMessage('payment.promotions.service_rewards'),default=>achbotMessage('payment.promotions.campaigns')};
@@ -736,6 +752,7 @@ function achbotPromoGuideView(mysqli $db,array $e): array {
             // Compact summary: omit absent optional terms and default caps.
             // The exact complete policy remains available before approval.
             $facts=[];$configured=achbotPromotionHasConfiguredBenefit($d['amount'],$d['config']);
+            if (isset($d['config']['trial'])) $facts[]=[achbotMessage('trial_admin.menu'),achbotCampaignTrialLabel($d['config']['trial'])];
             $benefitFields=$sections['benefits'][1];
             foreach ($benefitFields as $f) {
                 if ($f==='pattern'&&!isset($d['config']['benefit_pattern'])) continue;
@@ -1154,6 +1171,26 @@ function achbotPromoGuideAction(mysqli $db,array &$e,string $action,int $now): b
     $groups=achbotPromotionGuideGroups($sections);
     if ($commercial&&$screen==='home'&&str_starts_with($action,'group_')&&isset($groups[substr($action,6)])) {
         $e['guide']=['screen'=>'section_group','group'=>substr($action,6)];$e['field']=null;return false;
+    }
+    if ($d['mode']==='campaign' && empty($d['stage_only'])) {
+        if ($screen==='section' && $n['section']==='benefits' && $action==='trial_pick') {
+            $e['guide']=['screen'=>'trial_pick','page'=>0];return false;
+        }
+        if ($screen==='trial_pick') {
+            $offers=achbotTrialPickerItems($db,$n['page']);
+            if ($action==='trial_prev' && $n['page']>0) {--$e['guide']['page'];return false;}
+            if ($action==='trial_next' && count($offers)>20) {++$e['guide']['page'];return false;}
+            if ($action==='trial_clear') unset($d['config']['trial']);
+            elseif ($action==='trial_public') $d['config']['trial']=['offer_id'=>0,'round'=>0];
+            elseif ($action!=='trial_back') {
+                $chosen=null;
+                foreach (array_slice($offers,0,20) as $offer)
+                    if ($action==='trial_select_'.$offer['id'].'_'.$offer['current_round'])
+                        $chosen=['offer_id'=>(int)$offer['id'],'round'=>(int)$offer['current_round']];
+                $d['config']['trial']=$chosen??throw new DomainException('trial_offer_stale');
+            }
+            $e['guide']=['screen'=>'section','section'=>'benefits'];return $action!=='trial_back';
+        }
     }
     $sectionEntry=$screen==='home'||($screen==='section_group'&&str_starts_with($action,'section_')&&in_array(substr($action,8),$groups[$n['group']][1],true));
     if ($commercial && preg_match('/^contentpage_([0-9]+)$/D',$action,$m)) {

@@ -20,6 +20,23 @@ function achbotCampaignStageNew(bool $reminder=false,?string $previous=null): ar
         'conditions'=>$reminder?['kind'=>'all','conditions'=>[
             ['kind'=>'stage_ack','stage'=>$previous],['kind'=>'campaign_unused']]]:null];
 }
+function achbotCampaignTrialDestinations(array $stage): array {
+    $items=[];
+    foreach ($stage['message']['buttons']??[] as $row) foreach ($row as $button) {
+        if ($button['kind']!=='trial' || !isset($button['offer_id'],$button['offer_round'])) continue;
+        $items[$button['offer_id'].'_'.$button['offer_round']]=$button;
+    }
+    return array_values($items);
+}
+function achbotCampaignTrialReminder(array $prior,int $index): array {
+    $button=achbotCampaignTrialDestinations($prior)[$index]??throw new DomainException('campaign_stage_stale');
+    $stage=achbotCampaignStageNew(true,$prior['key']);
+    $stage['conditions']['conditions'][1]=['kind'=>'trial_claimed','offer_id'=>$button['offer_id'],
+        'round'=>$button['offer_round'],'negated'=>true];
+    $stage['message']['buttons']=[[$button]];
+    $stage['message']['purpose']='marketing';
+    return $stage;
+}
 function achbotCampaignStageTiming(array $timing,array $campaign): array {
     achbotAudienceFields($timing,['anchor','value','grace_seconds']);
     $anchor=$timing['anchor'];$value=$timing['value'];

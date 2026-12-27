@@ -91,7 +91,7 @@ function achbotTrialOfferEntryExistingLocked(mysqli $db,array $user,int $offerId
             (array_key_exists('campaign_id',$quote) && $originalCampaign===0) ||
             ($originalCampaign>0 && $broadcastId===0 && $campaignId===null))
             continue;
-        unset($quote['campaign_id']);
+        unset($quote['campaign_id'],$quote['entry_origin']);
         if (hash_equals(achbotTrialOfferEntryToken($quote,(int)$user['userid'],$broadcastId,$messageId,$campaignId??$originalCampaign),$token))
             return ['created'=>false,'claim'=>$claim];
     }
@@ -123,8 +123,20 @@ function achbotTrialOfferEntryClaim(mysqli $db,int $userId,int $offerId,int $bro
         if (achbotProviderRow($db,'SELECT id FROM trial_claims WHERE offer_id=? AND round_no=? AND userid=? FOR UPDATE',
             'iii',[$offerId,$quote['round'],$userId]))
             throw new DomainException('trial_claim_terms_changed');
+        $origin=['kind'=>'direct'];
+        if ($broadcastId>0) {
+            // The locked guard above already bound this dispatch to the recipient and message.
+            $source=achbotProviderRow($db,'SELECT s.automation_id,a.campaign_stage_key
+                FROM send_list s LEFT JOIN broadcast_automations a ON a.id=s.automation_id WHERE s.id=?',
+                'i',[$broadcastId]);
+            if (!$source) throw new DomainException('trial_campaign_unavailable');
+            $origin=['kind'=>$campaignId>0?'campaign':($source['automation_id']===null?'broadcast':'automation'),
+                'broadcast_id'=>$broadcastId,'message_id'=>$messageId,
+                'automation_id'=>$source['automation_id']===null?null:(int)$source['automation_id'],
+                'stage_key'=>$source['campaign_stage_key']];
+        }
         return achbotTrialOfferClaimLocked($db,$userId,$offerId,$quote['round'],$quote['offer_revision'],
-            $quote['group']['revision'],$quote['duration_seconds'],$now,$campaignId);
+            $quote['group']['revision'],$quote['duration_seconds'],$now,$campaignId,$origin);
     });
 }
 
@@ -146,6 +158,22 @@ function achbotTrialOfferEntryView(array $quote,int $userId,int $broadcastId=0,i
         [['text'=>achbotMessage('trial_offer.confirm'),'callback_data'=>$action]],
         [['text'=>achbotMessage('legacy_buttons.back_to_main'),'callback_data'=>'navHome']]
     ]],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)];
+}
+
+// Only authenticated, eligible entries reach this observer. Never retry a service for analytics.
+function achbotTrialObserveEntry(mysqli $db,int $userId,mixed $updateId,array $quote,?int $broadcast=null,int $campaign=0): void {
+    if (!is_int($updateId) || $updateId<=0) return;
+    try {
+        $q=achbotProviderStatement($db,"INSERT INTO trial_interactions
+            (update_id,user_row_id,offer_id,round_no,broadcast_id,campaign_id,stage_key)
+            SELECT ?,u.id,?,?,?,?,a.campaign_stage_key FROM users u
+            LEFT JOIN send_list s ON s.id=? LEFT JOIN broadcast_automations a ON a.id=s.automation_id
+            WHERE u.userid=? ON DUPLICATE KEY UPDATE update_id=VALUES(update_id)",
+            'iiiiiii',[$updateId,$quote['offer_id'],$quote['round'],$broadcast,$campaign?:null,$broadcast,$userId]);
+        $q->close();
+    } catch (Throwable $error) {
+        error_log('trial_interaction_unrecorded update='.$updateId.' class='.get_class($error));
+    }
 }
 
 /** Customer callbacks, always authenticated against the actual bot message. */
@@ -177,6 +205,7 @@ function achbotTrialOfferHandle(mysqli $db,int $userId,$update,int $messageId): 
             if ($data!=='trialOffer') throw new DomainException('trial_campaign_unavailable');
             $quote=achbotTrialOfferEntryTransaction($db,static fn()=>achbotTrialOfferSelectLocked($db,$userId,time()));
             if (!$quote) throw new DomainException('trial_claim_unavailable');
+            achbotTrialObserveEntry($db,$userId,$update->update_id??null,$quote);
             [$body,$keyboard]=achbotTrialOfferEntryView($quote,$userId);
             alert(achbotMessage('legacy_messages.receving_information'));
             editText($messageId,$body,$keyboard,'HTML');

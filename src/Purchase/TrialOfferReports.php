@@ -50,6 +50,7 @@ function achbotTrialOfferReport(mysqli $db,int $offerId,int $round): array {
         if (!achbotProviderRow($db,'SELECT offer_id FROM trial_offer_rounds WHERE offer_id=? AND round_no=?','ii',[$offerId,$round]))
             throw new DomainException('trial_offer_round_missing');
         $total=achbotTrialOfferReportBucket();$unattributed=achbotTrialOfferReportBucket();$campaigns=[];
+        $sources=['direct'=>0,'broadcast'=>0,'automation'=>0,'campaign'=>0,'unknown'=>0];
         $cursor=0;
         do {
             $q=achbotProviderStatement($db,"SELECT c.*,CAST(UNIX_TIMESTAMP(c.created_at)*1000000 AS UNSIGNED) AS claim_us,
@@ -65,6 +66,12 @@ function achbotTrialOfferReport(mysqli $db,int $offerId,int $round): array {
                     if (is_int($snapshot['campaign_id']) && $snapshot['campaign_id']>0) $campaign=$snapshot['campaign_id'];
                     else $badCampaign=true;
                 }
+                $origin=$snapshot['entry_origin']??null;
+                $kind=$origin['kind']??null;
+                $known=$valid && !$badCampaign && is_string($kind) && isset($sources[$kind])
+                    && (($kind==='campaign')===($campaign!==null))
+                    && ($kind==='direct' || (is_int($origin['broadcast_id']??null) && $origin['broadcast_id']>0));
+                ++$sources[$known?$kind:'unknown'];
                 if ($campaign===null) $bucket=&$unattributed;
                 else {
                     if (!isset($campaigns[$campaign])) $campaigns[$campaign]=achbotTrialOfferReportBucket();
@@ -128,8 +135,10 @@ function achbotTrialOfferReport(mysqli $db,int $offerId,int $round): array {
         } while (count($claims)===500);
         ksort($campaigns,SORT_NUMERIC);$byCampaign=[];
         foreach ($campaigns as $id=>$bucket) $byCampaign[]=['campaign_id'=>$id]+achbotTrialOfferReportFinish($bucket);
-        $result=['offer_id'=>$offerId,'round'=>$round,'total'=>achbotTrialOfferReportFinish($total),
-            'unattributed'=>achbotTrialOfferReportFinish($unattributed),'campaigns'=>$byCampaign];
+        $entry=achbotProviderRow($db,'SELECT COUNT(*) AS clicks,COUNT(DISTINCT user_row_id) AS customers
+            FROM trial_interactions WHERE offer_id=? AND round_no=?','ii',[$offerId,$round]);
+        $result=['entries'=>array_map('intval',$entry),'offer_id'=>$offerId,'round'=>$round,'total'=>achbotTrialOfferReportFinish($total),
+            'unattributed'=>achbotTrialOfferReportFinish($unattributed),'campaigns'=>$byCampaign,'claim_sources'=>$sources];
         if (!$db->commit()) throw new RuntimeException('trial_offer_report_commit');
         return $result;
     } catch (Throwable $e) {

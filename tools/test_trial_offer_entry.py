@@ -289,6 +289,8 @@ def check():
                 assert 'campaign_unavailable' in call('claim', user=9003, offer=3, broadcast=43, message=779, token=standalone_token)['error']
                 sql("UPDATE bc_messages SET deleted=0 WHERE broadcast_id=43")
                 admitted = call('claim', user=9003, offer=3, broadcast=43, message=779, token=standalone_token)
+                origin=json.loads(admitted['claim']['snapshot'])['entry_origin']
+                assert origin['kind']=='broadcast' and origin['broadcast_id']==43 and origin['message_id']==779
                 assert admitted['created'] is True and 'campaign_id' not in json.loads(admitted['claim']['snapshot'])
                 sql("UPDATE trial_offers SET status='paused' WHERE id=3")
                 assert call('claim', user=9003, offer=3, broadcast=43, message=779, token=standalone_token)['created'] is False

@@ -189,7 +189,7 @@ function achbotTrialOfferQuoteLocked(mysqli $db,int $userid,int $offerId,int $ro
 /** Admit exactly the displayed group revision and duration, not a changed plan.
  * Caller must validate any campaign context inside the same transaction. */
 function achbotTrialOfferClaimLocked(mysqli $db,int $userid,int $offerId,int $round,string $revision,
-    string $groupRevision,int $duration,int $now,int $campaignId=0): array {
+    string $groupRevision,int $duration,int $now,int $campaignId=0,?array $origin=null): array {
     if ($offerId<=0 || $round<=0) throw new InvalidArgumentException('trial_claim_input');
     if ($campaignId<0) throw new InvalidArgumentException('trial_claim_input');
     $user=achbotTrialOfferOwnerLocked($db,$userid);
@@ -203,6 +203,7 @@ function achbotTrialOfferClaimLocked(mysqli $db,int $userid,int $offerId,int $ro
     $quote=achbotTrialOfferQuoteLocked($db,$userid,$offerId,$round,$revision,$now);
     if (!hash_equals($quote['group']['revision'],$groupRevision) || $quote['duration_seconds']!==$duration)
         throw new DomainException('trial_claim_terms_changed');
+    if ($origin!==null) $quote['entry_origin']=$origin;
     if ($campaignId>0) $quote['campaign_id']=$campaignId;
     $snapshot=json_encode($quote,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
     $q=achbotProviderStatement($db,'INSERT INTO trial_claims(offer_id,round_no,user_row_id,userid,snapshot) VALUES (?,?,?,?,?)',
