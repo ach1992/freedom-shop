@@ -15,11 +15,12 @@ function achbotTrialOfferGuardLocked(mysqli $db): void {
     if (!achbotProviderRow($db,'SELECT id FROM trial_offer_guard WHERE id=1 FOR UPDATE'))
         throw new RuntimeException('trial_offer_guard_unavailable');
 }
-function achbotTrialOfferWriteLocked(mysqli $db,int $actor,int $primary,?int $id,?string $expected,array $terms,int $now): array {
-    achbotTrialOfferTransaction($db);
-    if (!achbotAdminCanLocked($db,$actor,$primary,'operations')) throw new DomainException('trial_offer_unauthorized');
-    achbotTrialOfferGuardLocked($db);
-    $keys=['name','group_id','plan_id','server_id','volume_bytes','duration_seconds','eligibility','priority','status','starts_at','ends_at'];
+function achbotTrialOfferTermKeys(): array {
+    return ['name','group_id','plan_id','server_id','volume_bytes','duration_seconds','eligibility','priority','status','starts_at','ends_at'];
+}
+/** Read-only validation for a working offer. Writes repeat under locks. */
+function achbotTrialOfferValidateTerms(mysqli $db,array $terms,int $now,bool $locked=false): array {
+    $keys=achbotTrialOfferTermKeys();
     if (array_diff($keys,array_keys($terms)) || array_diff(array_keys($terms),$keys))
         throw new InvalidArgumentException('trial_offer_terms');
     if (!is_string($terms['name']) || trim($terms['name'])==='' ||
@@ -35,10 +36,18 @@ function achbotTrialOfferWriteLocked(mysqli $db,int $actor,int $primary,?int $id
         if ($terms[$key]!==null && (!is_int($terms[$key]) || $terms[$key]<=0)) throw new InvalidArgumentException('trial_offer_terms');
     if ($terms['starts_at']!==null && $terms['ends_at']!==null && $terms['ends_at']<=$terms['starts_at'])
         throw new InvalidArgumentException('trial_offer_terms');
-    $group=achbotSegmentRead($db,$terms['group_id'],$now,true);
+    $group=achbotSegmentRead($db,$terms['group_id'],$now,$locked);
     if (!$group) throw new DomainException('trial_offer_group_unavailable');
     foreach ($group['dependencies']??[] as $dep)
         if ($dep['revision']===null) throw new DomainException('trial_offer_group_unavailable');
+    return $group;
+}
+function achbotTrialOfferWriteLocked(mysqli $db,int $actor,int $primary,?int $id,?string $expected,array $terms,int $now): array {
+    achbotTrialOfferTransaction($db);
+    if (!achbotAdminCanLocked($db,$actor,$primary,'operations')) throw new DomainException('trial_offer_unauthorized');
+    achbotTrialOfferGuardLocked($db);
+    achbotTrialOfferValidateTerms($db,$terms,$now,true);
+    $keys=achbotTrialOfferTermKeys();
     $revision=bin2hex(random_bytes(16));
     // Preserve the declared column order regardless of caller array order.
     $values=array_map(static fn($key)=>$terms[$key],$keys);
@@ -74,6 +83,51 @@ function achbotTrialOfferRegrantLocked(mysqli $db,int $actor,int $primary,int $i
     $q=achbotProviderStatement($db,"UPDATE trial_offers SET current_round=?,revision=? WHERE id=?",'isi',[$round,$revision,$id]);$q->close();
     $q=achbotProviderStatement($db,'INSERT INTO trial_offer_rounds(offer_id,round_no,created_by) VALUES (?,?,?)','iii',[$id,$round,$actor]);$q->close();
     if ($db->warning_count) throw new RuntimeException('trial_offer_round_unconfirmed');
+    return achbotProviderRow($db,'SELECT * FROM trial_offers WHERE id=? FOR UPDATE','i',[$id]);
+}
+
+function achbotTrialAdminTerms(array $offer): array {
+    $keys=achbotTrialOfferTermKeys();
+    $terms=[];
+    foreach ($keys as $key) {
+        $value=$offer[$key];
+        $terms[$key]=in_array($key,['group_id','plan_id','server_id','volume_bytes','duration_seconds','priority','starts_at','ends_at'],true)
+            ?($value===null?null:(int)$value):$value;
+    }
+    return $terms;
+}
+/**
+ * Caller owns the transaction, operation receipt and explicit approval.
+ * Regrant never reopens the offer. A lost response must not trigger replay.
+ */
+function achbotTrialOfferTransitionLocked(mysqli $db,int $actor,int $primary,int $id,string $expected,string $action,int $now): array {
+    achbotTrialOfferTransaction($db);
+    if (!achbotAdminCanLocked($db,$actor,$primary,'operations')) throw new DomainException('trial_offer_unauthorized');
+    achbotTrialOfferGuardLocked($db);
+    $offer=achbotProviderRow($db,'SELECT * FROM trial_offers WHERE id=? FOR UPDATE','i',[$id]);
+    if (!$offer || !hash_equals($offer['revision'],$expected)) throw new DomainException('trial_offer_stale');
+    if ($action==='resume') {
+        if ($offer['status']!=='paused') throw new DomainException('trial_offer_stale');
+        if (!achbotTrialOfferPlanLocked($db,$offer,$now)) throw new DomainException('trial_claim_plan_unavailable');
+        $terms=achbotTrialAdminTerms($offer);
+        $terms['status']='open';
+        return achbotTrialOfferWriteLocked($db,$actor,$primary,$id,$expected,$terms,$now);
+    }
+    if ($action==='regrant') {
+        if ($offer['status']==='open') {
+            $terms=achbotTrialAdminTerms($offer);
+            $terms['status']='paused';
+            $offer=achbotTrialOfferWriteLocked($db,$actor,$primary,$id,$expected,$terms,$now);
+        }
+        return achbotTrialOfferRegrantLocked($db,$actor,$primary,$id,$offer['revision']);
+    }
+    if ($action!=='pause' || $offer['status']!=='open') throw new DomainException('trial_offer_stale');
+    // Pausing is status-only and remains possible if the group was archived.
+    $revision=bin2hex(random_bytes(16));
+    $q=achbotProviderStatement($db,"UPDATE trial_offers SET status='paused',revision=? WHERE id=?",
+        'si',[$revision,$id]);
+    $changed=$q->affected_rows;$q->close();
+    if ($changed!==1 || $db->warning_count) throw new RuntimeException('trial_offer_write_unconfirmed');
     return achbotProviderRow($db,'SELECT * FROM trial_offers WHERE id=? FOR UPDATE','i',[$id]);
 }
 

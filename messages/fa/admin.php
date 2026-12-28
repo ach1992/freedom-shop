@@ -9,7 +9,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) { http_response_co
 
 return [
     'trial_admin' => [
-        'menu' => '🎁 پیشنهادهای تست',
+        'menu' => '🎁 پیشنهادات سرویس تست',
         'change_name' => '✏️ نام پیشنهاد',
         'change_group' => '👥 مخاطبان',
         'change_server' => 'سرور و پلن',
@@ -18,7 +18,7 @@ return [
         'change_priority' => 'اولویت',
         'change_start' => 'زمان‌بندی',
         'unlink' => 'حذف تست از مزایای کمپین',
-        'list' => 'پیشنهادهای تست',
+        'list' => 'پیشنهادات سرویس تست',
         'no_group' => 'هنوز گروه مشتریان قابل انتخابی وجود ندارد. برای ادامه، یک گروه ایجاد کنید.',
         'archived_groups' => 'همه گروه‌های مشتریان بایگانی شده‌اند.',
         'no_server' => 'هیچ سرور فعالی در دسترس نیست.',
@@ -1074,7 +1074,7 @@ return [
         'promotions.reward_delivery_full' => 'موفقیت کامل عملیات',
         'promotions.reward_delivery_item' => 'هر اشتراک موفق و حفظ‌شده',
         'promotions.reward_delivery_help' => 'در خرید گروهی مبلغ ثابت برای هر اشتراک موفق و درصد بر اساس مبلغ خالص بخش موفق محاسبه می‌شود. سقف و سهمیه برای کل عملیات است. بخش لغوشده یا نامطمئن پاداش ندارد. پلکان و شرایط همان پیشنهاد اولیه حفظ می‌شوند.',
-        'promotions.service_rewards' => 'پاداش موفقیت سرویس',
+        'promotions.service_rewards' => '🏆 پاداش موفقیت سرویس',
         'promotions.reward_amount' => 'مبلغ پاداش کیف پول',
         'promotions.reward_benefits' => '🎁 مزایا و الگوی اعطا',
         'promotions.reward_limits' => '⚙️ سهمیه و شرایط اعطا',

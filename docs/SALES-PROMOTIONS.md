@@ -30,7 +30,7 @@ pausing is never a modification of an issued invoice or funded service.
 
 ## Group trial offers
 
-An operations-authorized administrator opens «📈 فروش و بازاریابی» → «🎁 پیشنهادهای تست». Create a dynamic customer group in the picker or select an existing one, for example one
+An operations-authorized administrator opens «📈 فروش و بازاریابی» → «🎁 پیشنهادات سرویس تست». Create a dynamic customer group in the picker or select an existing one, for example one
 whose conditions exclude customers with a valid subscription. In «ساخت
 پیشنهاد», enter a name, select a named existing group, active server and
 active zero-price plan on that server using the paginated buttons, then enter
@@ -119,6 +119,15 @@ are not a public HTTP or CRM administration API: no separate CRM transport
 or experiment-management contract is established here. Existing instances
 need a separately authorized, backup-backed adjacent schema transition;
 source availability is not installation or permission to send a campaign.
+
+Trusted local callers can use achbotTrialOfferTransitionLocked for pause,
+resume and regrant in a caller-owned transaction with actor, primary, offer
+ID and expected revision. Never retry an uncertain transition blindly.
+The trial_offer_received audience predicate checks an acknowledged group
+delivery linked to the original account, claim, effect and order. Optionally
+supply offer_id and, with it, round. Use an any group with trial_received
+for either source. The separate trial_claimed predicate includes pending
+claims and remains the exclusion for reminders.
 
 Save an unfinished trial in the shared drafts list. Resuming checks the
 original actor, draft revision and offer revision. The trial benefit in a

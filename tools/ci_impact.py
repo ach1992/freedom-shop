@@ -396,7 +396,7 @@ TIMING_DATA = "tools/ci_timings.json"
 # released original schema and its matching seed.
 HISTORY_SUITES = {"wallet_first_fresh_schema", "message_storage_migration", "order_receipt_storage",
                   "payment_storage_migration", "broadcast_composer", "broadcast_automation", "renewal_consent",
-                  "trial_offer_migration"}
+                  "trial_offer_migration", "trial_offers_data"}
 
 # Existing opt-in tools are not production or registered regression inputs.
 # A real transitive suite dependency always takes precedence over this fallback.
