@@ -49,11 +49,12 @@ def check():
         tempfile.tempdir = temp
         try:
             with fixture.owned_database() as (work, env):
+                fixture.trial_migration_fixture(work)
                 def sql(q, db=FRESH):
                     return fixture.sql_command(work, env, q, db).strip()
 
                 def run(code, arg, db=FRESH):
-                    p = subprocess.run(["php", "-r", code, str(ROOT), str(work / "mysql.sock"),
+                    p = subprocess.run(["php", "-r", code, str(work if code == MIGRATE else ROOT), str(work / "mysql.sock"),
                                         db, arg], cwd=ROOT, env=env, capture_output=True,
                                        text=True, check=True, timeout=30)
                     assert not p.stderr, p.stderr

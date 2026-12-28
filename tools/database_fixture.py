@@ -272,6 +272,13 @@ echo 'PASS';
     assert sql_command(work,env,'SELECT COUNT(*) FROM discount_redemptions WHERE award_key IS NOT NULL OR award_state IS NOT NULL OR award_active_key IS NOT NULL OR service_reward_toman IS NOT NULL',dbname).strip()=='0'
 
 
+def trial_migration_fixture(work:Path):
+    path=work/'update/migration.php'
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(subprocess.check_output(['git','show','v0.21.0:update/migration.php'],cwd=ROOT))
+    return path
+
+
 def apply_v0191_to_current_migration(work:Path,env:dict,dbname:str):
     """Continue the historical fixture through the actual current adjacent transition."""
     import hashlib
@@ -282,7 +289,12 @@ def apply_v0191_to_current_migration(work:Path,env:dict,dbname:str):
     v0190=git_file('v0.19.0','database/current-schema.sql')
     v0191=git_file('v0.19.1','database/current-schema.sql')
     previous=json.loads(git_file('v0.19.1','update/transition.json'))
-    current=json.loads((ROOT/'update/transition.json').read_text())
+    adjacent=json.loads((ROOT/'update/transition.json').read_text())
+    schema=git_file('v0.21.0','database/current-schema.sql')
+    assert schema==(ROOT/'database/current-schema.sql').read_bytes()
+    assert adjacent==dict(predecessor='v0.21.0',predecessor_schema_sha256=hashlib.sha256(schema).hexdigest(),
+                          migration=None,rollback_compatible=True)
+    current=json.loads(git_file('v0.21.0','update/transition.json'))
     assert v0190==v0191
     assert previous['predecessor']=='v0.19.0' and previous['migration'] is None
     assert previous['predecessor_schema_sha256']==hashlib.sha256(v0190).hexdigest()
@@ -302,7 +314,7 @@ echo 'PASS';
 """
     historical=work/'v0200-migration.php'
     historical.write_bytes(git_file('v0.20.0','update/migration.php'))
-    for migration in (historical,ROOT/'update/migration.php'):
+    for migration in (historical,trial_migration_fixture(work)):
         result=subprocess.run(['php','-r',code,str(work/'mysql.sock'),dbname,str(migration)],
             env=env,capture_output=True,text=True,timeout=60)
         assert result.returncode==0 and result.stdout=='PASS' and not result.stderr,(result.stdout,result.stderr)
