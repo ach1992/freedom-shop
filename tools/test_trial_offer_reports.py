@@ -13,6 +13,7 @@ DB = fixture.NAMES[1]
 PHP = r"""
 mysqli_report(MYSQLI_REPORT_ERROR|MYSQLI_REPORT_STRICT);
 require $argv[1].'/src/Purchase/TrialOfferReports.php';
+require_once $argv[1].'/src/Customers/Audience.php';
 $db=new mysqli('localhost','root','',$argv[3],0,$argv[2]);
 $db->query("SET time_zone='+00:00'");
 $a=json_decode($argv[4],true,512,JSON_THROW_ON_ERROR);
