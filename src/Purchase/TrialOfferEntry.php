@@ -46,25 +46,43 @@ function achbotTrialOfferSelectLocked(mysqli $db,int $userId,int $now): ?array {
 
 /** Execute a read or admission atomically without committing a caller's transaction. */
 function achbotTrialOfferEntryTransaction(mysqli $db,callable $operation): mixed {
-    $active=(int)achbotProviderRow($db,'SELECT @@in_transaction AS active')['active']===1;
-    if (!$active && !$db->begin_transaction()) throw new RuntimeException('trial_entry_begin');
-    try {
-        $result=$operation();
-        if (!$active && !$db->commit()) throw new RuntimeException('trial_entry_commit_unknown');
+    // Cron freezes recipients after locking the campaign. Commercial edits
+    // lock scoped plans before the campaign. Admission must never wait on
+    // either while holding the customer. Use MariaDB's no-wait policy only
+    // for this short DB-only operation, restoring it before any commit.
+    $session=achbotProviderRow($db,'SELECT @@in_transaction AS active,@@session.innodb_lock_wait_timeout AS timeout_s');
+    $owned=!(int)$session['active'];
+    $timeout=(int)$session['timeout_s'];
+    for ($attempt=0;;++$attempt) {
+        if ($owned && !$db->begin_transaction()) throw new RuntimeException('trial_entry_begin');
+        try {
+            if (!$db->query('SET SESSION innodb_lock_wait_timeout=0')) throw new RuntimeException('trial_entry_nowait');
+            try {$result=$operation();}
+            finally {
+                if (!$db->query('SET SESSION innodb_lock_wait_timeout='.$timeout)) throw new RuntimeException('trial_entry_restore');
+            }
+        } catch (Throwable $e) {
+            if (!$owned || !$db->rollback()) throw $e;
+            $errno=$e instanceof AchbotProviderStorageException?$e->sqlErrno:
+                ($e instanceof mysqli_sql_exception?$e->getCode():0);
+            if (!in_array($errno,[1205,1213],true) || $attempt>=7) throw $e;
+            usleep(random_int(10000,20000)<<min($attempt,5));
+            continue;
+        }
+        // Never replay a commit, an outer transaction or a Native call.
+        if ($owned && !$db->commit()) throw new RuntimeException('trial_entry_commit_unknown');
         return $result;
-    } catch (Throwable $e) {
-        if (!$active) try {$db->rollback();} catch (Throwable $ignored) {}
-        throw $e;
     }
 }
 
 /** Broadcast entry requires original delivery evidence; it never grants membership. */
-function achbotTrialOfferCampaignEntry(mysqli $db,int $userId,int $offerId,int $broadcastId,int $messageId): array {
-    return achbotTrialOfferEntryTransaction($db,static function() use ($db,$userId,$offerId,$broadcastId,$messageId): array {
+function achbotTrialOfferCampaignEntry(mysqli $db,int $userId,int $offerId,int $broadcastId,int $messageId,mixed $updateId=null): array {
+    return achbotTrialOfferEntryTransaction($db,static function() use ($db,$userId,$offerId,$broadcastId,$messageId,$updateId): array {
         $now=time();
         $campaign=achbotTrialOfferCampaignLocked($db,$userId,$offerId,$broadcastId,$messageId,$now);
         $quote=achbotTrialOfferSelectLocked($db,$userId,$now);
         if (!$quote || $quote['offer_id']!==$offerId) throw new DomainException('trial_claim_unavailable');
+        achbotTrialObserveEntry($db,$userId,$updateId,$quote,$broadcastId,$campaign);
         return ['quote'=>$quote,'campaign_id'=>$campaign];
     });
 }
@@ -91,7 +109,7 @@ function achbotTrialOfferEntryExistingLocked(mysqli $db,array $user,int $offerId
             (array_key_exists('campaign_id',$quote) && $originalCampaign===0) ||
             ($originalCampaign>0 && $broadcastId===0 && $campaignId===null))
             continue;
-        unset($quote['campaign_id']);
+        unset($quote['campaign_id'],$quote['entry_origin']);
         if (hash_equals(achbotTrialOfferEntryToken($quote,(int)$user['userid'],$broadcastId,$messageId,$campaignId??$originalCampaign),$token))
             return ['created'=>false,'claim'=>$claim];
     }
@@ -123,8 +141,20 @@ function achbotTrialOfferEntryClaim(mysqli $db,int $userId,int $offerId,int $bro
         if (achbotProviderRow($db,'SELECT id FROM trial_claims WHERE offer_id=? AND round_no=? AND userid=? FOR UPDATE',
             'iii',[$offerId,$quote['round'],$userId]))
             throw new DomainException('trial_claim_terms_changed');
+        $origin=['kind'=>'direct'];
+        if ($broadcastId>0) {
+            // The locked guard above already bound this dispatch to the recipient and message.
+            $source=achbotProviderRow($db,'SELECT s.automation_id,a.campaign_stage_key
+                FROM send_list s LEFT JOIN broadcast_automations a ON a.id=s.automation_id WHERE s.id=?',
+                'i',[$broadcastId]);
+            if (!$source) throw new DomainException('trial_campaign_unavailable');
+            $origin=['kind'=>$campaignId>0?'campaign':($source['automation_id']===null?'broadcast':'automation'),
+                'broadcast_id'=>$broadcastId,'message_id'=>$messageId,
+                'automation_id'=>$source['automation_id']===null?null:(int)$source['automation_id'],
+                'stage_key'=>$source['campaign_stage_key']];
+        }
         return achbotTrialOfferClaimLocked($db,$userId,$offerId,$quote['round'],$quote['offer_revision'],
-            $quote['group']['revision'],$quote['duration_seconds'],$now,$campaignId);
+            $quote['group']['revision'],$quote['duration_seconds'],$now,$campaignId,$origin);
     });
 }
 
@@ -146,6 +176,22 @@ function achbotTrialOfferEntryView(array $quote,int $userId,int $broadcastId=0,i
         [['text'=>achbotMessage('trial_offer.confirm'),'callback_data'=>$action]],
         [['text'=>achbotMessage('legacy_buttons.back_to_main'),'callback_data'=>'navHome']]
     ]],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)];
+}
+
+// Only authenticated, eligible entries reach this observer. Never retry a service for analytics.
+function achbotTrialObserveEntry(mysqli $db,int $userId,mixed $updateId,array $quote,?int $broadcast=null,int $campaign=0): void {
+    if (!is_int($updateId) || $updateId<=0) return;
+    try {
+        $q=achbotProviderStatement($db,"INSERT INTO trial_interactions
+            (update_id,user_row_id,offer_id,round_no,broadcast_id,campaign_id,stage_key)
+            SELECT ?,u.id,?,?,?,?,a.campaign_stage_key FROM users u
+            LEFT JOIN send_list s ON s.id=? LEFT JOIN broadcast_automations a ON a.id=s.automation_id
+            WHERE u.userid=? ON DUPLICATE KEY UPDATE update_id=VALUES(update_id)",
+            'iiiiiii',[$updateId,$quote['offer_id'],$quote['round'],$broadcast,$campaign?:null,$broadcast,$userId]);
+        $q->close();
+    } catch (Throwable $error) {
+        error_log('trial_interaction_unrecorded update='.$updateId.' class='.get_class($error));
+    }
 }
 
 /** Customer callbacks, always authenticated against the actual bot message. */
@@ -175,8 +221,12 @@ function achbotTrialOfferHandle(mysqli $db,int $userId,$update,int $messageId): 
             },true);
         } else {
             if ($data!=='trialOffer') throw new DomainException('trial_campaign_unavailable');
-            $quote=achbotTrialOfferEntryTransaction($db,static fn()=>achbotTrialOfferSelectLocked($db,$userId,time()));
-            if (!$quote) throw new DomainException('trial_claim_unavailable');
+            $quote=achbotTrialOfferEntryTransaction($db,static function() use($db,$userId,$update): array {
+                $quote=achbotTrialOfferSelectLocked($db,$userId,time());
+                if (!$quote) throw new DomainException('trial_claim_unavailable');
+                achbotTrialObserveEntry($db,$userId,$update->update_id??null,$quote);
+                return $quote;
+            });
             [$body,$keyboard]=achbotTrialOfferEntryView($quote,$userId);
             alert(achbotMessage('legacy_messages.receving_information'));
             editText($messageId,$body,$keyboard,'HTML');

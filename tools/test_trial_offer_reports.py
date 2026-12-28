@@ -137,7 +137,9 @@ def check():
                                 paid_purchases=3, paid_customers=2, paid_amount=1100,
                                 paid_unknown=2, attribution_unknown=1,
                                 conversion=dict(numerator=2, denominator=5, complete=False))
+                assert report["claim_sources"]["unknown"] == 5
                 assert report["total"] == expected, report
+                assert report['after_provision']['missing_clock']==1
                 assert call(offer=1, round=1, nonthrowing=True) == report
                 a, b = report["campaigns"]
                 assert (a["campaign_id"], a["claims"], a["paid_purchases"],
@@ -167,6 +169,46 @@ def check():
                 # Reporting is read-only, including experiment assignments.
                 assert sql("SELECT COUNT(*) FROM trial_claims") == "6"
                 assert sql("SELECT COUNT(*) FROM service_operations") == "10"
+                sql("UPDATE trial_claims SET dispatch_failed=0 WHERE id=1")
+                sql("UPDATE service_effects SET verified_at='2024-01-01' WHERE id=1")
+                before=call(offer=1,round=1)['after_provision']['windows']['1']['unknown']
+                operation(11,1001,350,anchor+86400000001)
+                after=call(offer=1,round=1)['after_provision']
+                assert after['windows']['1']['unknown']==before+1,after
+                assert after['denominator']==1 and after['missing_clock']==0,after
+                assert after['windows']['1']['amount']==0 and after['windows']['3']['amount']==350,after
+                assert after['windows']['3']['attributed']==350,after
+                operation(12,1001,100,anchor+86400000000)
+                operation(13,1001,200,anchor+86401000000)
+                edge=call(offer=1,round=1)['after_provision']['windows']['1']
+                assert edge['amount']==100 and edge['unknown']==before+1,edge
+                # A later linked order with conflicting evidence is not a known winner.
+                sql("""UPDATE trial_claims SET snapshot=JSON_SET((SELECT snapshot FROM
+                    (SELECT snapshot FROM trial_claims WHERE id=1) first_claim),'$.round',2) WHERE id=6;
+                    INSERT INTO service_effects(id,source_kind,source_ref,actor_userid,ordinal,operation_id,
+                        reserved_count,effect_kind,target_server_id,target_key,endpoint_sha256,plan_id,
+                        remote_username,requested_expire,requested_bytes,request_sha256,state,provider_state,verified_at)
+                        VALUES(6,'free_trial_offer','trial_offer:1001:6',1001,1,LPAD('6',32,'0'),
+                        1,'create',2,'fixture',REPEAT('b',64),7,'fixture6',1900000000,100,
+                        REPEAT('c',64),'local_recorded','linked','2024-01-01 00:01:00');
+                    INSERT INTO orders_list(id,userid,token,fileid,server_id,remark,expire_date,link,amount,status,date,provider_effect_id)
+                        VALUES(6,1001,'',7,2,'fixture6',1900000000,'',0,1,'0',6);
+                    UPDATE service_effects SET order_id=6 WHERE id=6""")
+                def ambiguous():
+                    return call(offer=1,round=1)['after_provision']['windows']['3']['attribution_unknown']
+                assert ambiguous()==3
+                assert call("seal",id=6) is True and ambiguous()==0
+                sql("UPDATE service_effects SET verified_at='1960-01-01' WHERE id=6")
+                assert ambiguous()==3
+                sql("UPDATE service_effects SET verified_at='2024-01-01 00:01:00' WHERE id=6; UPDATE orders_list SET provider_effect_id=NULL WHERE id=6")
+                assert ambiguous()==3
+                sql("UPDATE orders_list SET provider_effect_id=6 WHERE id=6; UPDATE service_effects SET actor_userid=1002 WHERE id=6")
+                assert ambiguous()==3
+                sql("UPDATE service_effects SET actor_userid=1001 WHERE id=6; UPDATE trial_claims SET dispatch_failed=1 WHERE id=6")
+                assert ambiguous()==3
+                sql("UPDATE trial_claims SET dispatch_failed=0,created_at='2024-01-01 00:02:00' WHERE id=6")
+                assert ambiguous()==3
+                assert after['windows']['7']['customers']==1 and after['windows']['7']['unknown']>=2,after
         finally:
             tempfile.tempdir = previous
     print("PASS trial_offer_reports")

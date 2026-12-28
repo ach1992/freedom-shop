@@ -27,6 +27,12 @@ function achbotPromotionGeneralDraftsShow(array $cached,array $page,bool $callba
 function achbotGroupRouteExit(array $cached,array $e,bool $save,int $now): void {
     global $connection,$from_id,$admin;
     $actor=(int)$from_id;$primary=(int)$admin;
+    if (isset($e['trial_parent'])) {
+        $parent=$e['trial_parent'];$parent['token']=bin2hex(random_bytes(8));
+        $view=achbotTrialAdminWizardView($connection,$parent);
+        achbotGroupRouteTransition($cached,$parent,$save?static fn(mysqli $db)=>achbotGroupSaveLocked($db,$actor,$primary,$e):null);
+        achbotPromotionEmit($view,true);return;
+    }
     if (isset($e['commercial_parent'])) {
         $parent=$e['commercial_parent'];$parent['token']=bin2hex(random_bytes(8));
         $view=achbotPromoGuideView($connection,$parent);
@@ -64,6 +70,17 @@ function achbotGroupRouteExit(array $cached,array $e,bool $save,int $now): void 
 function achbotGroupRouteConfirm(array $cached,array $e,int $now): void {
     global $connection,$from_id,$admin;
     $actor=(int)$from_id;$primary=(int)$admin;$id=0;
+    if (isset($e['trial_parent'])) {
+        $parent=$e['trial_parent'];
+        $next=static function() use(&$parent,&$id,$connection,$now):array {
+            return $parent=achbotTrialAdminWizardInput($connection,$parent,(string)$id,$now);
+        };
+        if (!achbotPromotionEditorTransition($cached,$next,static function(mysqli $db) use($e,$actor,$primary,$now,&$id):void {
+            $id=achbotGroupConfirmLocked($db,$actor,$primary,$e,$now);
+        })) throw new DomainException('promotion_editor_stale');
+        $offer=$parent['id']===null?null:achbotTrialAdminRecord($connection,$parent['id']);
+        achbotPromotionEmit(achbotTrialAdminWizardNextView($connection,$parent,$parent,$offer),true);return;
+    }
     if (isset($e['commercial_parent'])) {
         $parent=$e['commercial_parent'];
         $next=static function() use(&$parent,&$id):array {
@@ -127,6 +144,7 @@ function achbotGroupRouteDraft(array $cached,array $e,string $action,?string $in
         } else throw new DomainException('promotion_editor_stale');
     } elseif ($screen==='draft_detail' && $action==='resume') {
         $row=achbotGroupDraftSelected($connection,$actor,$primary,$e);
+        if ($row['mode']==='trial') {achbotTrialAdminResumeDraft($cached,$row);return;}
         if ($row['mode']==='broadcast') {
             require_once __DIR__.'/../../Broadcast/ComposerRoutes.php';
             $working=achbotBroadcastWorkingSession($row['draft'],$row,$e['broadcast_origin']??null);

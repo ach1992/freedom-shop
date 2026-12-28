@@ -90,6 +90,23 @@ case 'commercial_quote_probe':
         assert list(actions(r))==['section_benefits','group_conditions','group_timing','group_advanced','section_stages','preview','save','exit'],r
         assert business()==before
         assert state()['draft']['config']=={'routes':['standard','custom','renew'],'stack':False}
+        r=tap(r,'section_benefits','trial_pick','trial_public','home')
+        assert state()['draft']['config']['trial']=={'offer_id':0,'round':0}
+        r=tap(r,'preview')
+        assert 'confirm' in actions(r) and message('broadcast.cta.trial_public') in rich(r),r
+        r=tap(r,'preview_back','section_benefits','trial_pick','trial_clear','home')
+        assert 'trial' not in state()['draft']['config'] and business()==before
+        sql("INSERT INTO trial_offers(id,name,group_id,plan_id,server_id,volume_bytes,duration_seconds,eligibility,revision) VALUES(23,'Scoped trial',1,1,1,100,86400,'both',REPEAT('d',32)); INSERT INTO trial_offer_rounds(offer_id,round_no,created_by) VALUES(23,1,9001)")
+        r=tap(r,'section_benefits','trial_pick','trial_create')
+        back=next(b['callback_data'] for b in controls(r) if b['callback_data'].endswith('_back'))
+        r=run(callback=back)
+        r=tap(r,'trial_select_23_1','home','preview')
+        assert 'confirm' in actions(r) and state()['preview']['trial_audience']['plan_available'] is False,r
+        sql("UPDATE trial_offers SET revision=REPEAT('e',32) WHERE id=23")
+        assert not controls(run(callback=actions(r)['confirm']['callback_data']))
+        assert sql("SELECT COUNT(*) FROM discounts")=='0'
+        r=tap(r,'preview_back','section_benefits','trial_pick','trial_clear','home')
+        sql("DELETE FROM trial_offer_rounds WHERE offer_id=23; DELETE FROM trial_offers WHERE id=23")
         # The four native settings views must be complete even when no
         # benefits are configured. Literal customer copy is not HTML.
         r=tap(r,'section_scope')

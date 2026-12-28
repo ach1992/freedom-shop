@@ -146,6 +146,19 @@ CREATE TABLE `trial_offer_rounds` (
   CONSTRAINT `fk_trial_round_offer` FOREIGN KEY (`offer_id`) REFERENCES `trial_offers` (`id`),
   CONSTRAINT `ck_trial_round_identity` CHECK (`round_no`>0 AND `created_by`>0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+CREATE TABLE `trial_interactions` (
+  `update_id` bigint(20) unsigned NOT NULL,
+  `user_row_id` int(11) NOT NULL,
+  `offer_id` int(11) NOT NULL,
+  `round_no` int(10) unsigned NOT NULL,
+  `broadcast_id` bigint(20) unsigned DEFAULT NULL,
+  `campaign_id` int(11) DEFAULT NULL,
+  `stage_key` char(32) DEFAULT NULL,
+  `observed_at` datetime(6) NOT NULL DEFAULT current_timestamp(6),
+  PRIMARY KEY (`update_id`),
+  KEY `idx_trial_interactions_offer` (`offer_id`,`round_no`,`user_row_id`),
+  KEY `idx_trial_interactions_send` (`broadcast_id`,`user_row_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE `trial_claims` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
   `offer_id` int(11) NOT NULL,
@@ -179,7 +192,7 @@ CREATE TABLE `promotion_admin_drafts` (
   `updated_at` datetime(6) NOT NULL DEFAULT current_timestamp(6),
   PRIMARY KEY (`draft_key`),
   KEY `idx_promotion_drafts_actor` (`actor_row_id`,`state`,`updated_at`,`draft_key`),
-  CONSTRAINT `ck_promotion_drafts_identity` CHECK (`actor`>0 AND `actor_row_id`>0 AND `mode` IN ('campaign','coupon','segment','gift','topup','reward','broadcast') AND (`subject_id` IS NULL OR `subject_id`>0)),
+  CONSTRAINT `ck_promotion_drafts_identity` CHECK (`actor`>0 AND `actor_row_id`>0 AND `mode` IN ('campaign','coupon','segment','gift','topup','reward','broadcast','trial') AND (`subject_id` IS NULL OR `subject_id`>0)),
   CONSTRAINT `ck_promotion_drafts_state` CHECK ((`state`='open' AND `payload` IS NOT NULL AND json_valid(`payload`) AND `result_id` IS NULL AND `completion_token` IS NULL AND `completion_action` IS NULL) OR (`state`='discarded' AND `payload` IS NULL AND `result_id` IS NULL AND `completion_token` IS NULL AND `completion_action` IS NULL) OR (`state`='applied' AND `payload` IS NULL AND `result_id` IS NOT NULL AND `result_id`>0 AND `completion_token` IS NOT NULL AND `completion_action` IS NOT NULL AND `completion_action` IN ('apply','activate')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 CREATE TABLE `discounts` (

@@ -2,7 +2,7 @@
 declare(strict_types=1);
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
 
-// Adjacent additive transition. The definitions are also checked against the
+// Validate the existing trial tables before expanding the shared draft domain. The definitions are also checked against the
 // consolidated schema by the disposable upgrade test.
 $ddl=[
 'trial_offer_guard'=><<<'SQL'
@@ -63,7 +63,26 @@ CREATE TABLE `trial_claims` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 SQL,
 ];
-$inspect=static function(mysqli $db) use($ddl): string {
+$interaction=<<<'SQL'
+CREATE TABLE `trial_interactions` (
+  `update_id` bigint(20) unsigned NOT NULL,
+  `user_row_id` int(11) NOT NULL,
+  `offer_id` int(11) NOT NULL,
+  `round_no` int(10) unsigned NOT NULL,
+  `broadcast_id` bigint(20) unsigned DEFAULT NULL,
+  `campaign_id` int(11) DEFAULT NULL,
+  `stage_key` char(32) DEFAULT NULL,
+  `observed_at` datetime(6) NOT NULL DEFAULT current_timestamp(6),
+  PRIMARY KEY (`update_id`),
+  KEY `idx_trial_interactions_offer` (`offer_id`,`round_no`,`user_row_id`),
+  KEY `idx_trial_interactions_send` (`broadcast_id`,`user_row_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+SQL;
+$identity=<<<'SQL'
+`actor` > 0 and `actor_row_id` > 0 and `mode` in ('campaign','coupon','segment','gift','topup','reward','broadcast') and (`subject_id` is null or `subject_id` > 0)
+SQL;
+$expanded=str_replace("'broadcast')","'broadcast','trial')",$identity);
+$inspect=static function(mysqli $db) use($ddl,$interaction,$identity,$expanded): string {
     $base=$db->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()
         AND TABLE_NAME IN ('users','customer_segments','server_plans','server_info','server_config','service_effects') AND ENGINE='InnoDB'")->fetch_row();
     if ((int)$base[0]!==6) return 'incompatible';
@@ -76,20 +95,31 @@ $inspect=static function(mysqli $db) use($ddl): string {
         $actual=preg_replace('/ AUTO_INCREMENT=[0-9]+/','',$actual);
         if ($actual!==$expected) return 'incompatible';
     }
-    if ($present===0) return 'before';
+    if ($present===0) return 'incompatible';
     if ($present!==count($ddl)) return 'partial';
     if ((int)$db->query('SELECT COUNT(*) FROM trial_offer_guard WHERE id=1')->fetch_row()[0]!==1) return 'incompatible';
     $bad=$db->query('SELECT o.id FROM trial_offers o LEFT JOIN trial_offer_rounds r ON r.offer_id=o.id AND r.round_no=o.current_round WHERE r.offer_id IS NULL LIMIT 1')->fetch_row();
-    return $bad?'incompatible':'after';
+    if ($bad) return 'incompatible';
+    $draft=$db->query('SHOW CREATE TABLE promotion_admin_drafts');
+    if (!$draft) return 'incompatible';
+    $sql=$draft->fetch_row()[1];
+    $has=static fn(string $predicate):bool=>str_contains($sql,'CONSTRAINT `ck_promotion_drafts_identity` CHECK ('.$predicate.')');
+    if (!$has($identity) && !$has($expanded)) return 'incompatible';
+    $exists=$db->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='trial_interactions'")->fetch_row();
+    if (!(int)$exists[0]) return $has($identity)?'before':'partial';
+    if ($db->query('SHOW CREATE TABLE trial_interactions')->fetch_row()[1]!==$interaction) return 'incompatible';
+    return $has($expanded)?'after':'partial';
 };
 return [
     'inspect'=>$inspect,
-    'apply'=>static function(mysqli $db) use($ddl,$inspect): void {
+    'apply'=>static function(mysqli $db) use($interaction,$expanded,$inspect): void {
         $state=$inspect($db);
         if ($state==='after') return;
         if ($state!=='before') throw new RuntimeException('trial_schema_before_unproven');
-        foreach ($ddl as $statement) if (!$db->query($statement)) throw new RuntimeException('trial_schema_write_failed');
-        if (!$db->query('INSERT INTO trial_offer_guard(id) VALUES (1)')) throw new RuntimeException('trial_schema_write_failed');
+        if (!$db->query($interaction) || !$db->query('ALTER TABLE promotion_admin_drafts
+            DROP CONSTRAINT ck_promotion_drafts_identity,
+            ADD CONSTRAINT ck_promotion_drafts_identity CHECK ('.$expanded.')'))
+            throw new RuntimeException('trial_schema_write_failed');
         if ($inspect($db)!=='after') throw new RuntimeException('trial_schema_after_unproven');
     },
     'rollbackCompatible'=>static fn(mysqli $db): bool=>false,

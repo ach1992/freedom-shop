@@ -243,7 +243,7 @@ def main():
             migrated_payment=owned.payment_transition_values(w,env,db)
             assert stable_facts(db)==stable and other_checks(db)==checksums
             owned.apply_v0191_to_current_migration(w,env,db)
-            trial_tables={'trial_offer_guard','trial_offers','trial_offer_rounds','trial_claims'}
+            trial_tables={'trial_offer_guard','trial_offers','trial_offer_rounds','trial_claims','trial_interactions'}
             current_checksums=other_checks(db)
             assert [row for row in current_checksums if row[0] not in trial_tables]==checksums
             assert {row[0] for row in current_checksums if row[0] in trial_tables}==trial_tables

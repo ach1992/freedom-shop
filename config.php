@@ -1154,8 +1154,6 @@ function getBotSettingKeys(){
             ($on?\achbotMessage('legacy_buttons.on'):\achbotMessage('legacy_buttons.off'));
         $toggles[]=[['text'=>$label,'callback_data'=>'changeBot'.$field],
             ['text'=>\achbotMessage($definition['label']),'callback_data'=>'wizwizch']];
-        if ($field==='testAccount')
-            $toggles[]=[['text'=>achbotMessage('trial_admin.menu'),'callback_data'=>'promoTrialList_0']];
         if ($field==='renewAutoState')
             $toggles[]=[['text'=>achbotMessage('admin_settings.auto_renew.menu'),'callback_data'=>'ar|m']];
     }

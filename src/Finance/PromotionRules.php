@@ -35,7 +35,16 @@ function achbotPromotionRuleConfig(array $rule,int $now): array {
         throw new InvalidArgumentException($mode==='coupon'?'promotion_coupon_audience_migration':'promotion_campaign_audience_migration');
     if ($mode==='coupon' && achbotCouponTargetMigrationRequired($rule))
         throw new InvalidArgumentException('promotion_coupon_target_migration');
-    if ($mode==='campaign') $optional[]='authoring';
+    if ($mode==='campaign') {
+        $optional[]='authoring';$optional[]='trial';
+        if (array_key_exists('trial',$c)) {
+            $trial=$c['trial'];
+            if (!is_array($trial)) throw new InvalidArgumentException('trial_offer_terms');
+            achbotAudienceFields($trial,['offer_id','round']);
+            $id=achbotAudienceInt($trial['offer_id']);$round=achbotAudienceInt($trial['round']);
+            if (($id===0)!==($round===0)) throw new InvalidArgumentException('trial_offer_terms');
+        }
+    }
     else $optional[]='campaign_id';
     if ($mode==='reward') {
         $optional[]='reward_delivery';
@@ -220,6 +229,7 @@ function achbotPromotionQuoteTerms(array $rule,array $q,array $plan,int $now,boo
     $terms=achbotPromotionTerms($rule,$now);
     if ($terms===null || !achbotPromotionRuleActive($rule,$terms,$now)) return null;
     $config=$terms['config'];
+    if (!achbotPromotionHasCheckoutBenefit($terms['amount'],$config)) return null;
     if (in_array($terms['mode']??'coupon',['gift','topup'],true)) return null;
     $route=achbotPromotionRoute($q,$automatic);
     if (!in_array($route,$config['routes'],true) || !achbotPromotionTargetAllowed($rule,$q,$plan,$config)) {
@@ -526,7 +536,7 @@ function achbotPromotionCandidateRulesLocked(mysqli $db,array $q,array $plan,int
     // audience, exact units and capacity; no customer predicate is cached.
     foreach ($candidates as $candidate) {
         $terms=achbotPromotionTerms($candidate,$now);
-        if ($terms===null || $q['price']<$terms['min'] ||
+        if ($terms===null || !achbotPromotionHasCheckoutBenefit($terms['amount'],$terms['config']) || $q['price']<$terms['min'] ||
             !in_array($route,$terms['config']['routes'],true) ||
             !achbotPromotionTargetAllowed($candidate,$q,$plan,$terms['config'])) continue;
         $r=achbotProviderRow($db,"SELECT * FROM discounts WHERE id=? AND rule_mode=? FOR UPDATE",'is',[(int)$candidate['id'],$mode]);
@@ -566,7 +576,7 @@ function achbotPromotionCatalogue(mysqli $db,int $uid,int $primary,array $user,a
     foreach ($rules as $rule) {
         if (!$pending) break;
         $terms=achbotPromotionTerms($rule,$now);
-        if ($terms===null || !achbotPromotionRuleActive($rule,$terms,$now) ||
+        if ($terms===null || !achbotPromotionHasCheckoutBenefit($terms['amount'],$terms['config']) || !achbotPromotionRuleActive($rule,$terms,$now) ||
             !in_array($variant,$terms['config']['routes'],true)) continue;
         $config=$terms['config'];$matching=[];
         foreach ($pending as $id=>$p) if (achbotPromotionTargetAllowed($rule,$p['quote'],$p['plan'],$config) &&

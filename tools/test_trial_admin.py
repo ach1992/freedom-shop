@@ -14,6 +14,7 @@ PHP = r"""
 mysqli_report(MYSQLI_REPORT_ERROR|MYSQLI_REPORT_STRICT);
 require $argv[1].'/src/Telegram/Conversation.php';
 require $argv[1].'/src/Finance/CustomerGroupEditor.php';
+require $argv[1].'/src/Finance/Routes/CustomerGroups.php';
 require $argv[1].'/src/Finance/Routes/TrialOfferAdministration.php';
 $connection=new mysqli('localhost','root','',$argv[3],0,$argv[2]);
 $connection->set_charset('utf8mb4');
@@ -57,6 +58,7 @@ if (isset($a['write'])) {
     finally {$connection->rollback();}
     return;
 }
+function alert($message,$popup=false) {$GLOBALS['events'][]=['alert',$message,null];}
 function editText($id,$body,$keys,$mode,$actor) {
     $GLOBALS['events'][]=['edit',$body,json_decode($keys,true)];
     return ['ok'=>true,'result'=>['message_id'=>$id,'chat'=>['id'=>$actor]]];
@@ -81,7 +83,11 @@ try {
     if (!\AchBot\Telegram\Conversation\source($update,$from_id,$data!=='') ||
         ($data!=='' && !\AchBot\Telegram\Conversation\verifiedCallback($update,$from_id,55)) ||
         !achbotAdminCanFor($connection,$from_id,$admin,'operations')) throw new DomainException('denied');
-    $handled=achbotTrialAdminRoute($userInfo,$state,$data!=='',$data,$text,1800000000);
+    if (isset($a['resume_trial'])) {
+        $saved=achbotPromotionDraftRead($connection,$from_id,$admin,$a['resume_trial']);
+        achbotTrialAdminResumeDraft($userInfo,$saved);$handled=true;
+    } else $handled=achbotTrialAdminRoute($userInfo,$state,$data!=='',$data,$text,1800000000);
+    if (!$handled) $handled=achbotGroupRoute($userInfo,$state,$data!=='',$data,$text,1800000000);
     $current=achbotProviderRow($connection,'SELECT step,temp FROM users WHERE userid=?','i',[$from_id]);
     echo json_encode(['handled'=>$handled,'events'=>$events,'state'=>json_decode($current['temp']??'null',true)],JSON_THROW_ON_ERROR);
 } catch (Throwable $e) {echo json_encode(['error'=>get_class($e).':'.$e->getMessage()]);}
@@ -145,6 +151,27 @@ def check():
                         state = view["state"]
                     assert state["screen"] == "save"
                     return action(state, "save") if save else view
+                route(data="promoTrialCreate")
+                sql("UPDATE customer_segments SET archived_at=NOW()")
+                empty = route(text="0")
+                assert "بایگانی" in str(empty["events"])
+                sql("UPDATE customer_segments SET archived_at=NULL")
+                def group_action(view, name):
+                    return route(data=f"promoSG_{view['state']['token']}_{name}")
+                nested = action(empty["state"], "newgroup")
+                returned = group_action(nested, "back")
+                assert returned["state"]["terms"]["name"]=="0"
+                restored = action(returned["state"], "refresh")
+                action(restored["state"], "draft")
+                key = sql("SELECT draft_key FROM promotion_admin_drafts WHERE mode='trial' AND state='open'")
+                restored = route(resume_trial=key)
+                assert restored["state"]["terms"]["name"]=="0" and restored["state"]["field"]=="group"
+                action(restored["state"], "newgroup")
+                created = group_action(group_action(route(text="Inline group"), "preview"), "confirm")
+                assert created["state"]["field"]=="server" and created["state"]["terms"]["name"]=="0"
+                assert str(created["state"]["terms"]["group_id"]) == sql("SELECT id FROM customer_segments WHERE title='Inline group'")
+                sql("UPDATE customer_segments SET archived_at=NOW() WHERE title='Inline group'")
+                assert "Group one" in str(restored["events"]) and restored["state"]["terms"]["name"]=="0"
                 listing = route(data="promoTrialList_0")
                 assert "promoTrialCreate" in str(listing["events"])
                 sql("""INSERT INTO customer_segments(id,title,definition,revision)
@@ -201,6 +228,11 @@ def check():
                 start = route(text="1")
                 end = route(text="2028-01-01 12:00")
                 review = route(text="2028-01-02 12:00")
+                group = action(review["state"], "change_group")
+                action(group["state"], "newgroup")
+                review = group_action(group_action(route(text="Initial review group"), "preview"), "confirm")
+                assert review["state"]["screen"] == "save" and "نوبت: 1" in str(review["events"]), review
+                sql("UPDATE customer_segments SET archived_at=NOW() WHERE title='Initial review group'")
                 assert review["state"]["terms"]["eligibility"] == "first"
                 assert review["state"]["terms"]["ends_at"] - review["state"]["terms"]["starts_at"] == 86400
                 route(data="promoTrialList_0")
@@ -257,7 +289,10 @@ def check():
                     picker = route(text="Back test")
                     rejected_back(old_back)
                     destination = route(data=back_button(picker))
-                    check_destination(destination, edit)
+                    assert destination['state']['field']=='name' and destination['state']['terms']['name']=='Back test'
+                    warning = route(data=back_button(destination))
+                    assert warning['state']['exit_confirm'] and warning['events'][0][0]=='alert'
+                    check_destination(route(data=back_button(destination)), edit)
                     if edit:
                         rejected_back(old_back)
 
@@ -265,8 +300,13 @@ def check():
                     old_back = back_button(start)
                     review = wizard(start, "Back test", 10, "1 GB", 10, save=False)
                     rejected_back(old_back)
+                    action(review['state'],'change_priority')
+                    review = route(text='15')
+                    assert review['state']['screen']=='save' and review['state']['terms']['priority']==15
                     review_back = back_button(review)
-                    check_destination(route(data=review_back), edit)
+                    previous_field = route(data=review_back)
+                    assert previous_field['state']['field']=='end'
+                    assert previous_field['state']['terms']['name']=='Back test'
                     current = start_wizard(edit)
                     rejected_back(review_back)
                     check_destination(route(data=back_button(current)), edit)
@@ -327,6 +367,20 @@ def check():
                 assert "stale" in call(n + 1, data=f"promoTrial_{regrant['state']['token']}_confirm")["error"]
                 n += 1
                 detail = route(data=f"promoTrialOpen_{first_id}")
+                review = wizard(action(detail["state"], "edit"), "Revision", 10, "1 GB", 30, save=False)
+                group = action(review["state"], "change_group")
+                action(group["state"], "newgroup")
+                summary = group_action(group_action(route(text="Review group"), "preview"), "confirm")
+                assert summary["state"]["screen"] == "save" and "نوبت: 2" in str(summary["events"]), summary
+                assert str(summary["state"]["terms"]["group_id"]) == sql("SELECT id FROM customer_segments WHERE title='Review group'")
+                sql("UPDATE customer_segments SET archived_at=NOW() WHERE title='Review group'")
+                detail = route(data=f"promoTrialOpen_{first_id}")
+                current_report = action(detail["state"], "report")
+                past = action(current_report["state"], "older")
+                assert past["state"]["report_round"] == 1 and "نوبت 1" in str(past["events"])
+                latest = action(past["state"], "newer")
+                assert latest["state"]["report_round"] == 2
+                detail = action(latest["state"], "back")
                 resume = action(detail["state"], "resume")
                 action(resume["state"], "confirm")
                 detail = route(data=f"promoTrialOpen_{first_id}")

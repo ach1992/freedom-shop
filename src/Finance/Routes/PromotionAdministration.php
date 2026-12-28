@@ -19,6 +19,7 @@ function achbotPromotionHomeView(): array {
     return [achbotMessage('legacy_buttons.discount_settings')."\n\n".achbotMessage('payment.promotions.hub_help'),achbotPromotionKeyboard([
         [achbotPromotionButton(achbotMessage('payment.promotions.coupons'),'discount_codes')],
         [achbotPromotionButton(achbotMessage('payment.promotions.campaigns'),'promoList_campaign_0')],
+        [achbotPromotionButton(achbotMessage('trial_admin.menu'),'promoTrialList_0')],
         [achbotPromotionButton(achbotMessage('payment.promotions.wallet_gifts'),'promoList_gift_0')],
         [achbotPromotionButton(achbotMessage('payment.promotions.wallet_topups'),'promoList_topup_0')],
         [achbotPromotionButton(achbotMessage('payment.promotions.service_rewards'),'promoList_reward_0')],
@@ -547,8 +548,9 @@ try {
     if ($promoCallback && preg_match('/^promoResume_([a-f0-9]{32})$/D',$data,$m)) {
         $row=achbotPromotionDraftRead($connection,$promoActor,$promoPrimary,$m[1]);
         if (!$row || $row['state']!=='open') throw new DomainException('promotion_editor_stale');
-        if ($row['mode']==='broadcast') {
-            $browser=achbotGroupDraftBrowse($row,'broadcast');$browser['broadcast_origin']=['kind'=>'marketing'];
+        if (in_array($row['mode'],['broadcast','trial'],true)) {
+            $browser=achbotGroupDraftBrowse($row,$row['mode']);
+            if ($row['mode']==='broadcast') $browser['broadcast_origin']=['kind'=>'marketing'];
             $browser['general_page']=$promoEditor['general_draft_page']??['after'=>null,'history'=>[]];
             achbotGroupRouteShow($userInfo,$browser,true,$promoNow);return;
         }

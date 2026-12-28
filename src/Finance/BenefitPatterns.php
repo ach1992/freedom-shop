@@ -7,6 +7,9 @@ require_once __DIR__.'/CommercialConditions.php';
 
 /** Authoring presence only; validated terms still check all effect domains. */
 function achbotPromotionHasConfiguredBenefit(int $amount,array $config): bool {
+    return isset($config['trial']) || achbotPromotionHasCheckoutBenefit($amount,$config);
+}
+function achbotPromotionHasCheckoutBenefit(int $amount,array $config): bool {
     return $amount>0 || isset($config['volume']) || isset($config['days']) || isset($config['benefit_pattern']);
 }
 /** One threshold selection for the existing price/unit and Wallet reward

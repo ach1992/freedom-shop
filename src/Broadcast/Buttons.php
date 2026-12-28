@@ -13,7 +13,7 @@ function achbotBroadcastButtonRegistry(): array {
         'subs'=>['label'=>'legacy_buttons.my_subscriptions','fields'=>[]],
         'wallet'=>['label'=>'legacy_buttons.sharj','fields'=>[]],
         'referral'=>['label'=>'legacy_buttons.invite_friends','fields'=>[]],
-        'trial'=>['label'=>'broadcast.cta.trial','fields'=>['offer_id']],
+        'trial'=>['label'=>'broadcast.cta.trial','fields'=>['offer_id','offer_round']],
         'url'=>['label'=>'broadcast.cta.url','fields'=>['url']],
         'plan'=>['label'=>'broadcast.cta.plan','fields'=>['plan','category'],'purchase'=>true]
     ];
@@ -42,6 +42,9 @@ function achbotBroadcastButtonDefinition(?string $json): ?array {
             if ($button['kind']==='plan' && (!is_int($button['plan']??null) || !is_int($button['category']??null) ||
                 achbotPlanDestinationId($button['plan'])===null || achbotPlanDestinationId($button['category'])===null))
                 throw new DomainException('broadcast_button_plan');
+            if ($button['kind']==='trial' && array_key_exists('offer_round',$button) &&
+                (!isset($button['offer_id']) || !is_int($button['offer_round']) || $button['offer_round']<=0))
+                throw new DomainException('broadcast_buttons_invalid');
             if ($button['kind']==='trial' && array_key_exists('offer_id',$button) &&
                 (!is_int($button['offer_id']) || $button['offer_id']<=0))
                 throw new DomainException('broadcast_buttons_invalid');
@@ -49,6 +52,22 @@ function achbotBroadcastButtonDefinition(?string $json): ?array {
         }
     }
     return $rows;
+}
+function achbotBroadcastTrialRoundsCurrent(mysqli $db,array $job,bool $locked): bool {
+    if (!isset($job['button_definition'])) return true;
+    $pins=[];
+    foreach (achbotBroadcastButtonRows($job) as $row) foreach ($row as $button) {
+        if ($button['kind']!=='trial' || !isset($button['offer_round'])) continue;
+        $id=$button['offer_id'];
+        if (isset($pins[$id]) && $pins[$id]!==$button['offer_round']) return false;
+        $pins[$id]=$button['offer_round'];
+    }
+    ksort($pins,SORT_NUMERIC);
+    foreach ($pins as $id=>$round) {
+        $offer=achbotProviderRow($db,'SELECT current_round FROM trial_offers WHERE id=?'.($locked?' FOR UPDATE':''),'i',[$id]);
+        if (!$offer || (int)$offer['current_round']!==$round) return false;
+    }
+    return true;
 }
 function achbotBroadcastButtonUrl($url): bool {
     if (!is_string($url) || preg_match('/[\\x00-\\x20\\x7f]/',$url)) return false;

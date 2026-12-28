@@ -62,15 +62,17 @@ def check():
                 def call(action, **kwargs):
                     return run(PHP, json.dumps(dict(action=action, **kwargs)))
 
-                # Both databases began with the exact consolidated schema. Remove
-                # only these new tables to reproduce the populated predecessor.
+                # Recreate the two v0.20.0 differences in this disposable database.
                 sql("UPDATE users SET freetrial='used' WHERE userid=1001", OLD)
                 original = sql("SELECT id,userid,freetrial,wallet FROM users ORDER BY id", OLD)
-                sql("DROP TABLE trial_claims,trial_offer_rounds,trial_offers,trial_offer_guard", OLD)
+                previous = subprocess.check_output(["git","show","v0.20.0:database/current-schema.sql"],cwd=ROOT,text=True)
+                identity = next(line.strip().rstrip(",") for line in previous.splitlines()
+                                if "CONSTRAINT `ck_promotion_drafts_identity`" in line)
+                sql("DROP TABLE trial_interactions; ALTER TABLE promotion_admin_drafts DROP CONSTRAINT ck_promotion_drafts_identity, ADD "+identity, OLD)
                 assert run(MIGRATE, "inspect", OLD) == ["before", "before", False]
                 assert run(MIGRATE, "apply", OLD) == ["before", "after", False]
                 assert original == sql("SELECT id,userid,freetrial,wallet FROM users ORDER BY id", OLD)
-                for table in ("trial_offer_guard", "trial_offers", "trial_offer_rounds", "trial_claims"):
+                for table in ("trial_offer_guard", "trial_offers", "trial_offer_rounds", "trial_claims", "promotion_admin_drafts", "trial_interactions"):
                     assert fixture.normalized_create_table(sql("SHOW CREATE TABLE " + table, OLD)) == \
                         fixture.normalized_create_table(sql("SHOW CREATE TABLE " + table, FRESH))
                 assert run(MIGRATE, "inspect") == ["after", "after", False]

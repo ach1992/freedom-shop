@@ -286,8 +286,10 @@ def apply_v0191_to_current_migration(work:Path,env:dict,dbname:str):
     assert v0190==v0191
     assert previous['predecessor']=='v0.19.0' and previous['migration'] is None
     assert previous['predecessor_schema_sha256']==hashlib.sha256(v0190).hexdigest()
-    assert current['predecessor']=='v0.19.1' and current['migration']=='update/migration.php'
-    assert current['predecessor_schema_sha256']==hashlib.sha256(v0191).hexdigest()
+    released=json.loads(git_file('v0.20.0','update/transition.json'))
+    assert released['predecessor']=='v0.19.1' and released['predecessor_schema_sha256']==hashlib.sha256(v0191).hexdigest()
+    assert current['predecessor']=='v0.20.0' and current['migration']=='update/migration.php'
+    assert current['predecessor_schema_sha256']==hashlib.sha256(git_file('v0.20.0','database/current-schema.sql')).hexdigest()
     code=r"""
 mysqli_report(MYSQLI_REPORT_ERROR|MYSQLI_REPORT_STRICT);
 $db=new mysqli('localhost','root','',$argv[2],0,$argv[1]);
@@ -298,9 +300,12 @@ if (($m['inspect'])($db)!=='before') throw new RuntimeException('fixture_predece
 if (($m['inspect'])($db)!=='after') throw new RuntimeException('fixture_target_schema');
 echo 'PASS';
 """
-    result=subprocess.run(['php','-r',code,str(work/'mysql.sock'),dbname,str(ROOT/'update/migration.php')],
-        env=env,capture_output=True,text=True,timeout=60)
-    assert result.returncode==0 and result.stdout=='PASS' and not result.stderr,(result.stdout,result.stderr)
+    historical=work/'v0200-migration.php'
+    historical.write_bytes(git_file('v0.20.0','update/migration.php'))
+    for migration in (historical,ROOT/'update/migration.php'):
+        result=subprocess.run(['php','-r',code,str(work/'mysql.sock'),dbname,str(migration)],
+            env=env,capture_output=True,text=True,timeout=60)
+        assert result.returncode==0 and result.stdout=='PASS' and not result.stderr,(result.stdout,result.stderr)
 
 
 def sql_command(work:Path,env:dict,sql:str,dbname=None):

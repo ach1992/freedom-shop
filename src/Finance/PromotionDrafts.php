@@ -21,9 +21,9 @@ function achbotPromotionDraftActor(mysqli $db,int $actor,int $primary,bool $lock
 }
 function achbotPromotionDraftIdentity(array $draft): array {
     $mode=$draft['mode']??null;$id=$draft['id']??null;$revision=$draft['revision']??null;
-    if (!in_array($mode,['campaign','coupon','segment','gift','topup','reward','broadcast'],true) ||
+    if (!in_array($mode,['campaign','coupon','segment','gift','topup','reward','broadcast','trial'],true) ||
         ($id===null ? $revision!==null :
-            !is_int($id) || $id<=0 || !is_string($revision) || !preg_match('/^[a-f0-9]{64}$/D',$revision)))
+            !is_int($id) || $id<=0 || !is_string($revision) || !preg_match($mode==='trial'?'/^[a-f0-9]{32}$/D':'/^[a-f0-9]{64}$/D',$revision)))
         throw new InvalidArgumentException('promotion_draft_identity');
     return [$mode,$id,$revision];
 }
@@ -200,6 +200,7 @@ function achbotPromotionDraftFacts(mysqli $db,array $row,int $actor,string $acti
     if ($inspect && $locked) throw new LogicException('promotion_inspection_readonly');
     if ($row['state']!=='open') throw new DomainException('promotion_draft_stale');
     $draft=$row['draft'];[$mode,$id,$revision]=achbotPromotionDraftIdentity($draft);
+    if ($mode==='trial') throw new LogicException('trial_draft_owner');
     if ($mode==='broadcast') throw new LogicException('broadcast_draft_owner');
     $groups=[];$count=null;$candidate=null;$config=null;$required=null;$remaining=null;
     $references=[];$targets=['references'=>[],'complete'=>true];$complete=true;$dependencies=null;$referenceRevisions=[];$stagePlan=null;
@@ -246,6 +247,8 @@ function achbotPromotionDraftFacts(mysqli $db,array $row,int $actor,string $acti
                 throw new DomainException('promotion_draft_target_changed');
             $candidate=achbotPromotionAdminValidationRow($draft,$current,$now);
         }
+        // Match stage admission: lock the campaign before its trial and group.
+        $trialProof=achbotPromotionTrialProof($db,$config,$now,$locked);
         if ($current && ($current['archived_at']!==null || $current['ended_at']!==null ||
             ($mode!=='coupon' && achbotPromotionAdminStatus($current,$now)==='ended')))
             throw new DomainException('promotion_editor_closed');
@@ -266,6 +269,7 @@ function achbotPromotionDraftFacts(mysqli $db,array $row,int $actor,string $acti
         }
     }
     $identity=[$row['draft_key'],$row['revision'],$actor,$action,$draft,$groups];
+    if (isset($trialProof)) $identity[]=$trialProof;
     if ($referenceRevisions) $identity[]=$referenceRevisions;
     if ($stagePlan!==null) $identity[]=$stagePlan['proof'];
     $token=substr(hash('sha256',achbotServiceJson($identity)),0,24);

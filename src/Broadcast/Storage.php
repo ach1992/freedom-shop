@@ -161,6 +161,8 @@ function achbotBroadcastConfirmDraftLocked(mysqli $db,int $actor,int $primary,in
         ($job['type']!=='forwardall' && $job['text_html']===null)) {
         return 'state';
     }
+    require_once __DIR__.'/Buttons.php';
+    if (!achbotBroadcastTrialRoundsCurrent($db,$job,true)) return 'stale';
     if ($job['automation_draft_config']!==null || $job['edit_automation_id']!==null) {return 'stale';}
     $snapshot=achbotBroadcastDraftSnapshot($job);
     $group=$snapshot===null?($job['target_group']??'all'):achbotBroadcastSnapshotGroup($snapshot);

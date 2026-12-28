@@ -20,6 +20,34 @@ function achbotCampaignStageNew(bool $reminder=false,?string $previous=null): ar
         'conditions'=>$reminder?['kind'=>'all','conditions'=>[
             ['kind'=>'stage_ack','stage'=>$previous],['kind'=>'campaign_unused']]]:null];
 }
+function achbotCampaignTrialDestinations(array $stage): array {
+    $items=[];
+    foreach ($stage['message']['buttons']??[] as $row) foreach ($row as $button) {
+        if ($button['kind']!=='trial' || !isset($button['offer_id'],$button['offer_round'])) continue;
+        $items[$button['offer_id'].'_'.$button['offer_round']]=$button;
+    }
+    return array_values($items);
+}
+function achbotCampaignTrialReminder(array $prior,int $index): array {
+    $button=achbotCampaignTrialDestinations($prior)[$index]??throw new DomainException('campaign_stage_stale');
+    $stage=achbotCampaignStageNew(true,$prior['key']);
+    $stage['conditions']['conditions'][1]=['kind'=>'trial_claimed','offer_id'=>$button['offer_id'],
+        'round'=>$button['offer_round'],'negated'=>true,'follow_button'=>true];
+    $stage['message']['buttons']=[[$button]];
+    $stage['message']['purpose']='marketing';
+    return $stage;
+}
+// Only the generated reminder follows a reselected destination. Explicit
+// historical claim filters in the same condition tree remain independent.
+function achbotCampaignTrialRetarget(array &$node,?array $old,array $button): void {
+    if (($node['kind']??null)==='trial_claimed' && ($node['follow_button']??false)===true &&
+        ($old===null || (($old['offer_id']??null)===$node['offer_id'] && ($old['offer_round']??null)===$node['round']))) {
+        $node['offer_id']=$button['offer_id'];
+        $node['round']=$button['offer_round'];
+    }
+    foreach (array_keys($node['conditions']??[]) as $index)
+        achbotCampaignTrialRetarget($node['conditions'][$index],$old,$button);
+}
 function achbotCampaignStageTiming(array $timing,array $campaign): array {
     achbotAudienceFields($timing,['anchor','value','grace_seconds']);
     $anchor=$timing['anchor'];$value=$timing['value'];
@@ -63,6 +91,7 @@ function achbotCampaignStageCondition(mysqli $db,array $node,int $now,bool $lock
     } elseif (in_array($kind,['campaign_unused','campaign_eligible'],true)) {
         achbotAudienceFields($node,['kind']);$result=$node;
     } else {
+        if ($kind==='trial_claimed' && ($node['follow_button']??false)===true) unset($node['follow_button']);
         achbotAudienceValidate($node,$now);
         $r=achbotAudienceResolveReferences($db,$node,$now,$locked);
         foreach ($r['dependencies'] as $d) $dependencies[$d['id']]=$d['revision'];
@@ -201,6 +230,7 @@ function achbotCampaignStagePlan(mysqli $db,array $draft,array $candidate,int $n
                 throw new DomainException('campaign_stage_dependency_unresolved');
             $config=achbotCampaignStageTiming($stage['timing'],$candidate);
             $job=achbotCampaignStageJob($stage,$snapshot,$config,$stage['revision']??str_repeat('0',32),$now);
+            if (!achbotBroadcastTrialRoundsCurrent($db,$job,$locked)) throw new DomainException('trial_offer_stale');
             $count=null;
             if (!$locked && $measure && !$snapshot['stage_references']) {
                 if (!achbotCampaignStageHasKind($snapshot['condition'],'campaign_eligible') &&

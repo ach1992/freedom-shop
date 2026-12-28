@@ -106,4 +106,11 @@ try {achbotTrialOfferEntryClaim($db,1001,$offer,0,0,$parts[4]);throw new Runtime
 catch (DomainException $expected) {check($expected->getMessage()==='trial_claim_terms_changed','no direct bypass');}
 $claim=achbotTrialOfferEntryClaim($db,1001,$offer,$broadcast,$original,$parts[4]);
 check($claim['created'] && json_decode($claim['claim']['snapshot'],true)['campaign_id']===31,'trusted claim attribution');
+$origin=json_decode($claim['claim']['snapshot'],true)['entry_origin'];
+check($origin['kind']==='campaign' && $origin['broadcast_id']===42 && $origin['message_id']===777,'campaign source');
+$condition=['kind'=>'trial_claimed','offer_id'=>23,'round'=>1,'negated'=>true];
+check(!achbotAudienceMatches($db,1001,$condition,time()),'exclude claimant');
+$condition['round']=2;
+check(achbotAudienceMatches($db,1001,$condition,time()),'separate round');
+check((int)$db->query('SELECT COUNT(*) FROM trial_interactions WHERE offer_id=23 AND round_no=1 AND broadcast_id=42 AND campaign_id=31')->fetch_row()[0]===1,'authenticated update deduplication');
 echo "PASS\n";
