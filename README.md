@@ -53,7 +53,7 @@ For verification use [installed identity diagnostics](docs/INSTALL-DIAGNOSTICS.m
 and [read-only readiness](docs/PAYMENT-READINESS-PREFLIGHT.md).
 These do not by themselves prove actual provider or customer acceptance.
 
-Manage **🎁 پیشنهادهای تست** in Sales & Marketing. Select a trial as a
+Manage **🎁 پیشنهادات سرویس تست** in Sales & Marketing. Select a trial as a
 campaign benefit or use it independently. New stages inherit the trial
 button. Review existing stage buttons when granting a new round. The
 [trial reporting guide](docs/SALES-PROMOTIONS.md#group-trial-offers)

@@ -18,7 +18,9 @@ $db->query("SET time_zone='+00:00'");
 $a=json_decode($argv[4],true,512,JSON_THROW_ON_ERROR);
 if ($a['nonthrowing']??false) mysqli_report(MYSQLI_REPORT_OFF);
 try {
-    if ($a['action']==='seal') {
+    if ($a['action']==='audience') {
+        $result=achbotAudienceMatches($db,1001,$a['node'],time());
+    } elseif ($a['action']==='seal') {
         $claim=achbotProviderRow($db,'SELECT * FROM trial_claims WHERE id=?','i',[$a['id']]);
         $e=achbotProviderRow($db,'SELECT * FROM service_effects WHERE id=?','i',[$a['id']]);
         $s=achbotProviderStatement($db,'UPDATE service_effects SET request_sha256=? WHERE id=?','si',
@@ -92,6 +94,14 @@ def check():
                           (5,1005,'',7,2,'fixture5',1900000000,'',0,1,'0',5);
                     UPDATE service_effects SET order_id=id WHERE id IN (1,5);
                     UPDATE service_effects SET request_sha256=REPEAT('f',64) WHERE id=5""")
+
+                node=dict(kind="trial_offer_received",offer_id=1,round=1)
+                assert call("audience",node=node) is False
+                sql("""INSERT INTO payment_delivery_intents(ordinal,effect_id,order_id,user_id,source_digest,sealed_payload,payload_sha256,state,part_count)
+                    VALUES(1,1,1,1001,REPEAT('e',64),'fixture',REPEAT('c',64),'acknowledged',1)""")
+                assert call("audience",node=node) is True
+                assert call("audience",node=dict(node,round=2)) is False
+                assert call("audience",node=dict(kind="trial_received")) is False
 
                 def operation(oid, uid, amount, instant, *, corrupt=False, stage="completed"):
                     owner = int(sql(f"SELECT id FROM users WHERE userid={uid}"))

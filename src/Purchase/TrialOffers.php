@@ -77,6 +77,51 @@ function achbotTrialOfferRegrantLocked(mysqli $db,int $actor,int $primary,int $i
     return achbotProviderRow($db,'SELECT * FROM trial_offers WHERE id=? FOR UPDATE','i',[$id]);
 }
 
+function achbotTrialAdminTerms(array $offer): array {
+    $keys=['name','group_id','plan_id','server_id','volume_bytes','duration_seconds','eligibility','priority','status','starts_at','ends_at'];
+    $terms=[];
+    foreach ($keys as $key) {
+        $value=$offer[$key];
+        $terms[$key]=in_array($key,['group_id','plan_id','server_id','volume_bytes','duration_seconds','priority','starts_at','ends_at'],true)
+            ?($value===null?null:(int)$value):$value;
+    }
+    return $terms;
+}
+/**
+ * Caller owns the transaction, operation receipt and explicit approval.
+ * Regrant never reopens the offer. A lost response must not trigger replay.
+ */
+function achbotTrialOfferTransitionLocked(mysqli $db,int $actor,int $primary,int $id,string $expected,string $action,int $now): array {
+    achbotTrialOfferTransaction($db);
+    if (!achbotAdminCanLocked($db,$actor,$primary,'operations')) throw new DomainException('trial_offer_unauthorized');
+    achbotTrialOfferGuardLocked($db);
+    $offer=achbotProviderRow($db,'SELECT * FROM trial_offers WHERE id=? FOR UPDATE','i',[$id]);
+    if (!$offer || !hash_equals($offer['revision'],$expected)) throw new DomainException('trial_offer_stale');
+    if ($action==='resume') {
+        if ($offer['status']!=='paused') throw new DomainException('trial_offer_stale');
+        if (!achbotTrialOfferPlanLocked($db,$offer,$now)) throw new DomainException('trial_claim_plan_unavailable');
+        $terms=achbotTrialAdminTerms($offer);
+        $terms['status']='open';
+        return achbotTrialOfferWriteLocked($db,$actor,$primary,$id,$expected,$terms,$now);
+    }
+    if ($action==='regrant') {
+        if ($offer['status']==='open') {
+            $terms=achbotTrialAdminTerms($offer);
+            $terms['status']='paused';
+            $offer=achbotTrialOfferWriteLocked($db,$actor,$primary,$id,$expected,$terms,$now);
+        }
+        return achbotTrialOfferRegrantLocked($db,$actor,$primary,$id,$offer['revision']);
+    }
+    if ($action!=='pause' || $offer['status']!=='open') throw new DomainException('trial_offer_stale');
+    // Pausing is status-only and remains possible if the group was archived.
+    $revision=bin2hex(random_bytes(16));
+    $q=achbotProviderStatement($db,"UPDATE trial_offers SET status='paused',revision=? WHERE id=?",
+        'si',[$revision,$id]);
+    $changed=$q->affected_rows;$q->close();
+    if ($changed!==1 || $db->warning_count) throw new RuntimeException('trial_offer_write_unconfirmed');
+    return achbotProviderRow($db,'SELECT * FROM trial_offers WHERE id=? FOR UPDATE','i',[$id]);
+}
+
 /** Check the actual current catalogue and registered provider, under locks.
  * Offer units override only the immutable claim, never the plan. */
 function achbotTrialOfferPlanLocked(mysqli $db,array $offer,int $now): ?array {

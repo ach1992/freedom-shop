@@ -197,6 +197,27 @@ function achbotAudienceCompile(array $node,int $now,bool $final=false): array {
             return ["EXISTS (SELECT 1 FROM trial_claims tc WHERE tc.userid=u.userid AND tc.user_row_id=u.id
                 AND tc.offer_id=? AND tc.round_no=?".($final?' LIMIT 1 FOR UPDATE':'').')',
                 [achbotAudienceInt($node['offer_id'],1),achbotAudienceInt($node['round'],1)]];
+        case 'trial_offer_received':
+            achbotAudienceFields($node,['kind'],['offer_id','round']);
+            $params=[];$scope='';
+            if (array_key_exists('offer_id',$node)) {
+                $scope.=' AND tc.offer_id=?';
+                $params[]=achbotAudienceInt($node['offer_id'],1);
+            }
+            if (array_key_exists('round',$node)) {
+                if (!$params) throw new InvalidArgumentException('audience_fields');
+                $scope.=' AND tc.round_no=?';
+                $params[]=achbotAudienceInt($node['round'],1);
+            }
+            return ["EXISTS (SELECT 1 FROM trial_claims tc
+                JOIN service_effects e ON e.source_kind='free_trial_offer' AND e.ordinal=1
+                  AND e.source_ref=CONCAT('trial_offer:',tc.userid,':',tc.id) AND e.actor_userid=tc.userid
+                JOIN orders_list o ON o.id=e.order_id AND o.provider_effect_id=e.id AND o.userid=tc.userid
+                JOIN payment_delivery_intents d ON d.effect_id=e.id AND d.order_id=o.id AND d.user_id=o.userid
+                WHERE tc.userid=u.userid AND tc.user_row_id=u.id AND tc.dispatch_failed=0
+                AND e.effect_kind='create' AND e.state='local_recorded' AND e.provider_state='linked'
+                AND d.service_operation_id IS NULL AND d.state='acknowledged'".$scope.
+                ($final?' LIMIT 1 FOR UPDATE':'').')',$params];
         case 'trial_received':
             achbotAudienceFields($node,['kind']);
             // A reserved/used flag or a plan which is free today is not

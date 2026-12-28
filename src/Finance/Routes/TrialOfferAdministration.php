@@ -35,16 +35,6 @@ function achbotTrialAdminList(mysqli $db,int $page): array {
     $rows[]=[achbotPromotionButton(achbotMessage('trial_admin.back'),'promoHome')];
     return achbotGroupViewText(achbotMessage('trial_admin.list'),$offers?[]:[achbotMessage('trial_admin.empty')],$rows);
 }
-function achbotTrialAdminTerms(array $offer): array {
-    $keys=['name','group_id','plan_id','server_id','volume_bytes','duration_seconds','eligibility','priority','status','starts_at','ends_at'];
-    $terms=[];
-    foreach ($keys as $key) {
-        $value=$offer[$key];
-        $terms[$key]=in_array($key,['group_id','plan_id','server_id','volume_bytes','duration_seconds','priority','starts_at','ends_at'],true)
-            ?($value===null?null:(int)$value):$value;
-    }
-    return $terms;
-}
 function achbotTrialAdminLines(array $offer): array {
     return [
         achbotMessage('trial_admin.name',['value'=>$offer['name']]),
@@ -302,21 +292,6 @@ function achbotTrialAdminReportView(array $report,array $state,int $page,?array 
     return achbotGroupViewText($title,$lines,$rows);
 }
 /** Pause only the exact revision displayed in the actor-owned confirmation. */
-function achbotTrialAdminPauseLocked(mysqli $db,int $actor,int $primary,array $state,int $now): array {
-    achbotTrialOfferTransaction($db);
-    if (!achbotAdminCanLocked($db,$actor,$primary,'operations')) throw new DomainException('trial_offer_unauthorized');
-    achbotTrialOfferGuardLocked($db);
-    $offer=achbotProviderRow($db,'SELECT * FROM trial_offers WHERE id=? FOR UPDATE','i',[$state['id']]);
-    if (!$offer || $offer['status']!=='open' || !hash_equals($offer['revision'],$state['revision']))
-        throw new DomainException('trial_offer_stale');
-    // Pausing is status-only and remains possible if the group was archived.
-    $revision=bin2hex(random_bytes(16));
-    $q=achbotProviderStatement($db,"UPDATE trial_offers SET status='paused',revision=? WHERE id=?",
-        'si',[$revision,$state['id']]);
-    $changed=$q->affected_rows;$q->close();
-    if ($changed!==1 || $db->warning_count) throw new RuntimeException('trial_offer_write_unconfirmed');
-    return achbotProviderRow($db,'SELECT * FROM trial_offers WHERE id=? FOR UPDATE','i',[$state['id']]);
-}
 function achbotTrialAdminOverlap(mysqli $db,int $userid,int $now): array {
     return achbotAudienceConsistent($db,false,static function() use($db,$userid,$now): array {
         $offers=[];
@@ -565,30 +540,7 @@ function achbotTrialAdminRoute(array $cached,?array $state,bool $callback,string
         $updated=null;$resultState=null;$actor=(int)$from_id;$primary=(int)$admin;
         $next=static function() use(&$updated,&$resultState): array {return $resultState=achbotTrialAdminState($updated,'result');};
         if (!achbotPromotionEditorTransition($cached,$next,static function(mysqli $db) use($actor,$primary,$state,$now,&$updated): void {
-            if ($state['screen']==='pause') {
-                $updated=achbotTrialAdminPauseLocked($db,$actor,$primary,$state,$now);
-            } elseif ($state['screen']==='resume') {
-                achbotTrialOfferTransaction($db);
-                if (!achbotAdminCanLocked($db,$actor,$primary,'operations')) throw new DomainException('trial_offer_unauthorized');
-                achbotTrialOfferGuardLocked($db);
-                $offer=achbotProviderRow($db,'SELECT * FROM trial_offers WHERE id=? FOR UPDATE','i',[$state['id']]);
-                if (!$offer || $offer['status']!=='paused' || !hash_equals($offer['revision'],$state['revision']))
-                    throw new DomainException('trial_offer_stale');
-                if (!achbotTrialOfferPlanLocked($db,$offer,$now)) throw new DomainException('trial_claim_plan_unavailable');
-                $terms=achbotTrialAdminTerms($offer);$terms['status']='open';
-                $updated=achbotTrialOfferWriteLocked($db,$actor,$primary,$state['id'],$state['revision'],$terms,$now);
-            } else {
-                achbotTrialOfferTransaction($db);
-                if (!achbotAdminCanLocked($db,$actor,$primary,'operations')) throw new DomainException('trial_offer_unauthorized');
-                achbotTrialOfferGuardLocked($db);
-                $offer=achbotProviderRow($db,'SELECT * FROM trial_offers WHERE id=? FOR UPDATE','i',[$state['id']]);
-                if (!$offer || !hash_equals($offer['revision'],$state['revision'])) throw new DomainException('trial_offer_stale');
-                if ($offer['status']==='open') {
-                    $terms=achbotTrialAdminTerms($offer);$terms['status']='paused';
-                    $offer=achbotTrialOfferWriteLocked($db,$actor,$primary,$state['id'],$state['revision'],$terms,$now);
-                }
-                $updated=achbotTrialOfferRegrantLocked($db,$actor,$primary,$state['id'],$offer['revision']);
-            }
+            $updated=achbotTrialOfferTransitionLocked($db,$actor,$primary,$state['id'],$state['revision'],$state['screen'],$now);
         })) throw new DomainException('trial_offer_stale');
         $notice=match($state['screen']) {
             'pause'=>achbotMessage('trial_admin.paused_notice'),
