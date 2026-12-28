@@ -17,8 +17,8 @@ $db=new mysqli('localhost','root','',$argv[2],0,$argv[1]);
 $db->set_charset('utf8mb4');
 if ($argv[5]==='updater_apply') {
     $root=dirname(dirname($argv[3]));
-    require $root.'/src/Updater/Package.php';
-    require $root.'/src/Updater/Migration.php';
+    require $argv[6].'/src/Updater/Package.php';
+    require $argv[6].'/src/Updater/Migration.php';
     $m=new AchBot\Updater\Migration($root,[
         'files'=>['update/migration.php'=>['sha256'=>hash_file('sha256',$argv[3])]]]);
     try { $m->apply($db); echo 'applied'; }
@@ -35,6 +35,7 @@ catch (Throwable $e) { echo 'rejected:'.$e->getMessage(); }
 def run_mode(baseline, mode):
     with owned.owned_database(baseline, databases=owned.NAMES,
                               seed_sql=owned.seed_at_revision(TAG)) as (work, env):
+        historical = owned.trial_migration_fixture(work)
         old, fresh = owned.NAMES
         owned.restore_empty_fixture(work, env, fresh)
 
@@ -44,7 +45,7 @@ def run_mode(baseline, mode):
         def migration(action, db=old):
             result = subprocess.run(
                 ['php', '-r', PHP, str(work/'mysql.sock'), db,
-                 str(ROOT/'update/migration.php'), mode, action],
+                 str(historical), mode, action, str(ROOT)],
                 env=env, capture_output=True, text=True, timeout=30, check=True)
             assert not result.stderr, result.stderr
             return result.stdout
@@ -140,7 +141,7 @@ def run_mode(baseline, mode):
 
 
 def run():
-    transition = json.loads((ROOT/'update/transition.json').read_text())
+    transition = json.loads(subprocess.check_output(['git','show','v0.21.0:update/transition.json'],cwd=ROOT))
     baseline_bytes = subprocess.check_output(
         ['git', 'show', TAG+':database/current-schema.sql'], cwd=ROOT)
     assert transition == {
