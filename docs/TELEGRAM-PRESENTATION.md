@@ -159,9 +159,10 @@ No schema change is required. Repeat start, Home navigation and cancellation
 use the existing menu for the current actor. The single first-start welcome
 packet, notices carrying a keyboard and durable evidence keep their original
 contracts. The standalone start screen shows the introduction. A blank
-line separates its visible first paragraph from the initially closed
-details. A single paragraph stays visible. Home navigation omits the
-introduction. Both variants keep the current actor's decimal Telegram ID
+line separates its visible first paragraph (the slogan) from the initially
+closed details. Home navigation reuses that same slogan as a paragraph
+without the details. A single paragraph stays visible in both views.
+Both variants keep the current actor's decimal Telegram ID
 as code in a separate one-row table above the buttons. An actual editor
 cancellation gets independent feedback. The legacy identity footer is
 removed only when it matches the current actor and the catalogue label.

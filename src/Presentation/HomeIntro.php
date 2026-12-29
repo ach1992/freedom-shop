@@ -161,7 +161,9 @@ function paragraphs(string $source,int $actor): ?array {
  * even if Telegram rejects the rich surface or a template needs HTML. */
 function ordinary(string $source,int $actor,bool $compact): string {
     $title=\achbotMessage('instance_content.default_return');
-    $blocks=$compact || $source===$title?[]:paragraphs($source,$actor);
+    $blocks=$source===$title?[]:paragraphs($source,$actor);
+    // A failed parse cannot safely split a formatted slogan from its details.
+    if ($compact) $blocks=array_slice($blocks??[],0,1);
     $body=$blocks===null?$source:fallback($blocks);
     $body=preg_replace('~</?tg-emoji(?: emoji-id="[0-9]+")?>~u','',$body);
     return $title."\n\n".($body!==''?$body."\n\n":'').
@@ -173,7 +175,7 @@ function introduction(string $source,int $actor,bool $compact,bool $cancelled,ar
     $intro=[Rich\heading(new P\RichLabel($title,true))];
     if ($cancelled) $intro[]=Rich\paragraph(new P\RichLabel(\achbotMessage('legacy_messages.operation_canceled'),true));
     $identity=\achbotMessage('instance_content.home_identity');
-    if (!$compact && $source!==$title) {
+    if ($source!==$title) {
         $blocks=paragraphs($source,$actor);
         if ($blocks===null) return null;
         $parts=[];
@@ -183,7 +185,7 @@ function introduction(string $source,int $actor,bool $compact,bool $cancelled,ar
         if (count($parts)>1) {
             $summary=array_shift($parts)['text'];
             if (is_string($blocks[0]['text'])) $summary=['type'=>'bold','text'=>$summary];
-            $intro[]=['type'=>'details','summary'=>$summary,'blocks'=>$parts];
+            $intro[]=$compact?Rich\paragraph($summary):['type'=>'details','summary'=>$summary,'blocks'=>$parts];
         } elseif ($parts) $intro[]=$parts[0];
     }
     preg_match('/\A\X/u',$identity,$prefix);

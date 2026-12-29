@@ -129,9 +129,10 @@ foreach ([2002,909090] as $viewer) {
     $notice=\AchBot\Presentation\Home\document($custom,$keys,$viewer,compact:true,cancelled:true);
     if ($full['blocks'][1]['type']!=='details' || !empty($full['blocks'][1]['is_open']) ||
         $full['blocks'][2]['type']!=='table' || $full['blocks'][2]['cells'][0][0]['text']!==['type'=>'code','text'=>(string)$viewer] ||
-        $full['blocks'][2]!=$compact['blocks'][1] || $compact['blocks'][2]['type']!=='buttons' ||
+        $compact['blocks'][1]['type']!=='paragraph' || $compact['blocks'][1]['text']!==$full['blocks'][1]['summary'] ||
+        $full['blocks'][2]!=$compact['blocks'][2] || $compact['blocks'][3]['type']!=='buttons' ||
         $notice['blocks'][1]['text']->text!==achbotMessage('legacy_messages.operation_canceled') ||
-        $notice['blocks'][2]!=$compact['blocks'][1]) throw new LogicException('home_identity_return');
+        array_slice($notice['blocks'],2)!=array_slice($compact['blocks'],1)) throw new LogicException('home_identity_return');
     foreach ([$full,$compact,$notice] as $view) {
         $sentSource=(object)['rich_message'=>json_decode(json_encode($view,JSON_THROW_ON_ERROR))];
         if (!isset(\AchBot\Presentation\Home\bodyActions($sentSource)['myInfo'])) throw new LogicException('home_action_rows');
@@ -143,7 +144,9 @@ foreach ([2002,909090] as $viewer) {
         !str_contains($wire,'"custom_emoji_id":"18"') || !str_contains($wire,'"custom_emoji_id":"19"') ||
         !str_contains($wire,'"type":"url"')) throw new LogicException('home_template_emoji');
     if (substr_count(\AchBot\Presentation\HomeIntro\ordinary($custom,$viewer,false),(string)$viewer)!==1 ||
-        str_contains(\AchBot\Presentation\HomeIntro\ordinary($custom,$viewer,true),'Guide'))
+        !str_contains(\AchBot\Presentation\HomeIntro\ordinary($custom,$viewer,true),'<b>Offer &amp; details</b>') ||
+        str_contains(\AchBot\Presentation\HomeIntro\ordinary($custom,$viewer,true),'Guide') ||
+        str_contains(\AchBot\Presentation\HomeIntro\ordinary('<pre>hidden</pre>',$viewer,true),'hidden'))
         throw new LogicException('home_fallback_identity');
 }
 $wire=['chat_id'=>$from_id,'rich_message'=>$rich];

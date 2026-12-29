@@ -260,7 +260,8 @@ if (($isStart??false) || (!isset($update->callback_query) && $text==='/start') |
     $abandoned=\AchBot\Telegram\Conversation\abandonedEditorPresentation($menuRow,$menuActor);
     $home=achbotCurrentMessage('start_message');
     if ($customerShortcut===null && ($typedHome || (isset($data) &&
-        (in_array($data,['navHome','mainMenu','evidenceHome'],true) || $paymentHome))))
+        (in_array($data,['navHome','mainMenu','evidenceHome'],true) || $paymentHome))) &&
+        (\AchBot\Telegram\Presentation\policy()['rich_home_enabled']??false)!==true)
         $home=achbotCurrentMessage('reached_main_menu');
     if ($abandoned==='reply')
         \AchBot\Telegram\Conversation\removeReplyKeyboard(achbotMessage('legacy_messages.operation_canceled'));
