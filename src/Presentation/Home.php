@@ -61,7 +61,8 @@ function document(string $html,string $keys,int $actor,bool $compact=false,bool 
             $action=$button['callback_data']??'';
             if (str_starts_with($action,'showMainButtonAns'))
                 $button['text']=$button['text']->text;
-            else $button['text']=new Presentation\RichLabel($button['text']->text,true);
+            else $button['text']=new Presentation\RichLabel($button['text']->text,true,
+                $action==='requestAgency'?'requestAgency':null);
         }
         unset($button);
     }

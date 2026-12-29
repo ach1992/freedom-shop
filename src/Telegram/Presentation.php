@@ -241,7 +241,8 @@ final readonly class RichLabel implements \JsonSerializable {
         $parts=[];$start=0;
         foreach ($matches[0] as [$glyph,$offset]) {
             if ($this->home) {
-                $icon=$this->customId!==null?['id'=>$this->customId,'emoji'=>$glyph]:($ids[$this->iconName??$glyph]??null);
+                $key=$offset===0 && $this->iconName!==null?$this->iconName:$glyph;
+                $icon=$this->customId!==null?['id'=>$this->customId,'emoji'=>$glyph]:($ids[$key]??null);
                 if (!is_array($icon) || !is_string($icon['id']??null) ||
                     !preg_match('/\A[1-9][0-9]{0,19}\z/D',$icon['id']) ||
                     !is_string($icon['emoji']??null) || !preg_match('/\A\X\z/u',$icon['emoji']) ||

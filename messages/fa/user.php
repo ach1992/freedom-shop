@@ -198,7 +198,7 @@ return [
         'delete_config' => '🗑 حذف اشتراک',
         'change_plan' => '🔄 تغییر پلن',
         'pay_with_wallet' => '💰 پرداخت با موجودی',
-        'request_agency' => '✚ درخواست همکاری',
+        'request_agency' => '🤝 درخواست همکاری',
         'agency_setting' => '🤝 پنل همکاری',
         'agent_one_buy' => '🛍 خرید تکی',
         'agent_much_buy' => '🛍 خرید انبوه',

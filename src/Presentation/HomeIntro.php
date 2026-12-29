@@ -97,7 +97,9 @@ function compile(string $source): ?array {
             $text=content($doc->documentElement);
         }
         if (html($text)!==$source) return null;
-        return array_map(static fn($part)=>Rich\paragraph($part),splitText($text,"\n\n"));
+        // Keep a single source tree at rest. Splitting a long link or a
+        // nested span across paragraphs must not multiply its stored size.
+        return [Rich\paragraph($text)];
     } catch (\UnexpectedValueException) {return null;}
 }
 
@@ -136,6 +138,7 @@ function labels(string|array $text,array $icons): string|array|P\RichLabel {
 function paragraphs(string $source,int $actor): ?array {
     $blocks=compile(trim($source));
     if (!$blocks) return $blocks;
+    $blocks=array_map(static fn($part)=>Rich\paragraph($part),splitText($blocks[0]['text'],"\n\n"));
     $index=array_key_last($blocks);
     $lines=splitText($blocks[$index]['text'],"\n");
     $label=trim(html_entity_decode(strip_tags(html(end($lines))),ENT_QUOTES|ENT_HTML5,'UTF-8'));
