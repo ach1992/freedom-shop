@@ -3,25 +3,30 @@ declare(strict_types=1);
 
 namespace AchBot\Presentation\AdminRich;
 
+use AchBot\Telegram\Presentation\RichLabel;
+
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
 require_once __DIR__.'/../../messages/loader.php';
 require_once __DIR__.'/Text.php';
 
 /** Shared literal, native staff presentation primitives. No business, query
  * or navigation ownership; structured RichText is never interpreted as HTML. */
-function heading(string|array $text,int $size=3): array {
+function heading(string|array|RichLabel $text,int $size=3): array {
     return ['type'=>'heading','size'=>$size,'text'=>$text];
 }
-function paragraph(string|array $text): array {return ['type'=>'paragraph','text'=>$text];}
-function cell(string|array $text,bool $header=false,string $align='center'): array {
+function paragraph(string|array|RichLabel $text): array {return ['type'=>'paragraph','text'=>$text];}
+function cell(string|array|RichLabel $text,bool $header=false,string $align='center'): array {
     return ['text'=>$text,'align'=>$align,'valign'=>'middle']+($header?['is_header'=>true]:[]);
 }
+function cellValue(mixed $value): string|array|RichLabel {
+    return is_array($value) || $value instanceof RichLabel ? $value : (string)$value;
+}
 function table(array $headers,array $rows,array $align=[]): array {
-    $cells=[array_map(static fn($h)=>cell((string)$h,true),$headers)];
+    $cells=[array_map(static fn($h)=>cell(cellValue($h),true),$headers)];
     foreach ($rows as $row) {
         $line=[];
         foreach (array_values($row) as $i=>$value)
-            $line[]=cell(is_array($value)?$value:(string)$value,false,$align[$i]??'center');
+            $line[]=cell(cellValue($value),false,$align[$i]??'center');
         if (count($line)!==count($headers)) throw new \LogicException('admin_rich_table_columns');
         $cells[]=$line;
     }
@@ -193,7 +198,7 @@ function label(string $key): string {
 }
 function facts(array $rows,string $labelAlign='center'): array {
     $result=table([label('value'),label('metric')],
-        array_map(static fn($r)=>[(string)$r[1],(string)$r[0]],$rows),['center',$labelAlign]);
+        array_map(static fn($r)=>[$r[1],$r[0]],$rows),['center',$labelAlign]);
     foreach (array_values($rows) as $i=>$r)
         if (isset($r[2])) $result['cells'][$i+1][0]['align']=$r[2];
     return $result;
@@ -221,10 +226,15 @@ function length(string $value): int {
 function fits(int $chars,int $blocks): bool {
     return $chars<=32768 && $blocks<=500;
 }
-function textLength(string|array $text): int {
+function textLength(string|array|RichLabel $text): int {
+    if ($text instanceof RichLabel) return length($text->text);
     if (is_string($text)) return length($text);
     if (array_is_list($text)) return array_sum(array_map(__NAMESPACE__.'\\textLength',$text));
-    return textLength($text['text']);
+    return match ($text['type']??null) {
+        'custom_emoji'=>length($text['alternative_text']),
+        'button'=>textLength($text['button']['text']),
+        default=>textLength($text['text']),
+    };
 }
 /** Cost of the native block types owned by this presenter. */
 function cost(array $blocks): array {
@@ -232,6 +242,9 @@ function cost(array $blocks): array {
     foreach ($blocks as $block) {
         $units++;
         switch ($block['type']) {
+            case 'buttons':
+                foreach ($block['buttons'] as $button) $chars+=textLength($button['text']);
+                break;
             case 'table':
                 foreach ($block['cells'] as $row) {
                     $units++;
@@ -335,12 +348,12 @@ function textPages(array $sections,array $frame=[]): array {
 }
 /** Retain all facts, in source order, with repeated headers. Never
  * pre-chunk rows at legacy text-era thresholds. */
-function tablePages(string $title,array $headers,array $rows,array $align=[]): array {
+function tablePages(string|RichLabel $title,array $headers,array $rows,array $align=[]): array {
     $pages=[];$batch=[];
     [$base,$baseUnits]=cost([heading($title,1),table($headers,[],$align)]);
     $used=$base;
     foreach ($rows as $row) {
-        $n=array_sum(array_map(static fn($v)=>textLength(is_array($v)?$v:(string)$v),$row));
+        $n=array_sum(array_map(static fn($v)=>textLength(cellValue($v)),$row));
         if ($batch && !fits($used+$n,$baseUnits+count($batch)+1)) {
             $pages[]=document([heading($title,1),table($headers,$batch,$align)]);
             $batch=[];$used=$base;

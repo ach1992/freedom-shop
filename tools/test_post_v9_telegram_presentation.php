@@ -9,6 +9,11 @@ use function AchBot\Telegram\Presentation\prepare;
 use function AchBot\Telegram\Presentation\dispatch;
 use function AchBot\Telegram\Presentation\decoratedMarkup;
 
+use AchBot\Telegram\Presentation\RichLabel;
+use function AchBot\Telegram\Presentation\richButtonRows;
+use AchBot\Presentation\AdminRich;
+use function AchBot\Telegram\Transport\richWirePayload;
+
 $cases = 0;
 function requireSame($expected, $actual, string $why): void {
     global $cases;
@@ -476,6 +481,95 @@ requireSame($ok,dispatch('sendRichMessage',$payload,static function($value)use(&
     return count($calls)===1?(object)['ok'=>false,'error_code'=>400,'description'=>'button style invalid']:$ok;
 }),'known optional decoration rejection');
 requireSame([$richDecorated,$payload],$calls,'only original rich payload can be retried');
+
+require_once __DIR__.'/../src/Presentation/AdminRich.php';
+$action=['text'=>'✅ تأیید','callback_data'=>'confirm'];
+$link=['text'=>'🧑‍💻 ارتباط','url'=>'https://example.invalid/✅'];
+$rows=[[$action,$link],[['text'=>'❌ حذف','callback_data'=>'delete','style'=>'primary']]];
+$nativeRows=richButtonRows($rows);
+$literal=static fn($data)=>json_decode(json_encode($data,JSON_THROW_ON_ERROR),true);
+requireSame($rows,$literal(array_column($nativeRows,'buttons')),'all source labels and actions retained');
+foreach ([[],array_fill(0,9,$action),[$action+['pay'=>true]],[$action+['url'=>$link['url']]],
+          [['text'=>'X','callback_data'=>str_repeat('آ',33)]],[$action+['icon_custom_emoji_id'=>'9']],
+          [['text'=>'Y','web_app'=>['url'=>$link['url']]]]] as $badRow)
+    requireSame(null,richButtonRows([[$link],$badRow]),'unsupported menu stays wholly inline');
+requireSame(8,count(richButtonRows([array_fill(0,8,$action)])[0]['buttons']),'eight actions fit');
+requireSame(str_repeat('آ',32),richButtonRows([[['text'=>'X','callback_data'=>str_repeat('آ',32)]]])[0]['buttons'][0]['callback_data'],'callback byte boundary');
+
+$label=new RichLabel('✅ 🧑‍💻 & <test> vless://host#✅');
+$existing=['type'=>'custom_emoji','alternative_text'=>'✅','custom_emoji_id'=>'99'];
+$doc=AdminRich\document([
+    AdminRich\heading($label),
+    AdminRich\paragraph(['✅ untouched',['type'=>'code','text'=>'✅'],$existing]),
+    ['type'=>'details','summary'=>new RichLabel('✅'),'blocks'=>[
+        AdminRich\table(['A','B'],[['✅ stored name',new RichLabel('🧑‍💻')]])]],
+    AdminRich\paragraph(['type'=>'button','button'=>$nativeRows[0]['buttons'][0]]),
+    ...$nativeRows,
+]);
+$paged=AdminRich\tablePages($label,[$label],[[$label]]);
+requireSame([3*AdminRich\length($label->text),4],AdminRich\cost($paged[0]['blocks']),'paged labels preserve budgets');
+requireSame($label,AdminRich\facts([[$label,'123']])['cells'][1][1]['text'],'fact label opt-in');
+$plain=$literal($doc);
+$icon=['type'=>'custom_emoji','custom_emoji_id'=>'1234567890123456789','alternative_text'=>'✅'];
+$joined=['type'=>'custom_emoji','custom_emoji_id'=>'9876543210123456789','alternative_text'=>'🧑‍💻'];
+$input=['chat_id'=>1002,'rich_message'=>$doc,'reply_markup'=>$richKeys];
+foreach (['sendRichMessage'=>[],'editMessageText'=>['message_id'=>77],'sendRichMessageDraft'=>['draft_id'=>9]] as $method=>$identity) {
+    $packet=$identity+$input;
+    $decorated=prepare($method,$packet);
+    $actual=json_decode(richWirePayload($decorated)['rich_message'],true);
+    $out=$actual['blocks'];
+    requireSame([$icon,' ',$joined,' & <test> vless://host#✅'],$out[0]['text'],'native label preserves literal URI and ZWJ');
+    requireSame($plain['blocks'][1],$out[1],'unmarked data, code and native entities untouched');
+    requireSame([$icon],$out[2]['summary'],'details summary');
+    requireSame('✅ stored name',$out[2]['blocks'][0]['cells'][1][0]['text'],'literal table data');
+    requireSame([$joined],$out[2]['blocks'][0]['cells'][1][1]['text'],'nested label');
+    requireSame(['text'=>[$icon,' تأیید'],'callback_data'=>'confirm','style'=>'success'],$out[4]['buttons'][0],'body button');
+    requireSame($out[4]['buttons'][0],$out[3]['text']['button'],'text button matches row button');
+    requireSame(['text'=>[$joined,' ارتباط'],'url'=>$link['url']],$out[4]['buttons'][1],'URL action preserved');
+    requireSame('primary',$out[5]['buttons'][0]['style'],'caller style wins');
+    requireSame([AdminRich\length($label->text),1],AdminRich\cost([$out[0]]),'alternative text code point budget');
+    requireSame(AdminRich\cost($doc['blocks']),AdminRich\cost($out),'equal budget before and after');
+    requireSame($plain,$literal($doc),'source document immutable');
+    requireSame($actual,$literal(prepare($method,$decorated)['rich_message']),'projection idempotent');
+    $calls=[];
+    dispatch($method,$packet,static function($value)use(&$calls){
+        $calls[]=richWirePayload($value);
+        return ['ok'=>false,'error_code'=>400,'description'=>'CUSTOM_EMOJI_INVALID'];
+    });
+    requireSame([richWirePayload($decorated),richWirePayload($packet)],$calls,'one exact original after definite rejection');
+    foreach ([false,null,['ok'=>false,'error_code'=>400],['ok'=>false,'error_code'=>400,'description'=>'message not found'],
+              ['ok'=>false,'error_code'=>429,'description'=>'custom emoji'],['ok'=>false,'error_code'=>500,'description'=>'custom emoji'],$ok] as $answer) {
+        $count=0;
+        dispatch($method,$packet,static function($value)use(&$count,$answer){$count++;return $answer;});
+        requireSame(1,$count,'no replay on other replies');
+    }
+}
+$proof=$baseUpdate;
+$proof['callback_query']['data']='confirm';
+$proof['callback_query']['message']['rich_message']=$actual;
+$token=$GLOBALS['botToken']??null;$GLOBALS['botToken']='7000000001:synthetic-only';
+$callbackProof=static fn($frame,$allow)=>\AchBot\Telegram\Conversation\verifiedCallback(
+    json_decode(json_encode($frame)),1001,77,$allow);
+requireSame(false,$callbackProof($proof,false),'body buttons need a qualified route');
+requireSame(true,$callbackProof($proof,true),'projected callback proves action');
+$proof['callback_query']['message']['rich_message']['blocks']=array_slice($out,0,3);
+requireSame(false,$callbackProof($proof,true),'body replacement removes old action proof');
+if ($token===null) unset($GLOBALS['botToken']); else $GLOBALS['botToken']=$token;
+$GLOBALS['achbotTelegramDiagnosticContext']=['exact_markup'=>true];
+requireSame($input,prepare('sendRichMessage',$input),'exact presentation protected');
+unset($GLOBALS['achbotTelegramDiagnosticContext']);
+foreach ([[false,false],[false,true],[true,false]] as [$icons,$colors]) {
+    $GLOBALS['achbotTelegramPresentation']=presentationPolicy($icons,$colors);
+    $first=$literal(prepare('sendRichMessage',$input)['rich_message'])['blocks'][4]['buttons'][0];
+    requireSame($icons?[$icon,' تأیید']:$action['text'],$first['text'],'independent icon switch');
+    requireSame($colors?'success':null,$first['style']??null,'independent color switch');
+}
+$GLOBALS['achbotTelegramPresentation']=presentationPolicy();
+$untagged=['rich_message'=>$plain];
+requireSame($untagged,prepare('sendRichMessage',$untagged),'unmarked structured documents unchanged');
+requireSame($input,prepare('otherMethod',$input),'unknown methods unchanged');
+requireSame([32768,1],AdminRich\cost([AdminRich\paragraph([str_repeat('x',32767),$icon])]),'full native text boundary');
+requireSame(false,AdminRich\fits(...AdminRich\cost([AdminRich\paragraph([str_repeat('x',32768),$icon])])),'alternative counts against native maximum');
 if ($previousPolicy===null) unset($GLOBALS['achbotTelegramPresentation']);
 else $GLOBALS['achbotTelegramPresentation']=$previousPolicy;
 
