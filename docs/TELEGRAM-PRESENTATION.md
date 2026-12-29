@@ -164,7 +164,9 @@ closed details. Home navigation reuses that same slogan as a paragraph
 without the details. A single paragraph stays visible in both views.
 Both variants keep the current actor's decimal Telegram ID
 as code in a separate one-row table above the buttons. An actual editor
-cancellation gets independent feedback. The legacy identity footer is
+cancellation suppresses the entire introduction, including the slogan,
+even when triggered by /start. Show the notice once, either in the
+message or on the separate reply-keyboard removal. The legacy identity footer is
 removed only when it matches the current actor and the catalogue label.
 
 Keep using the existing start-message editor. On opted-in installations,

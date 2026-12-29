@@ -49,7 +49,7 @@ function rows(array $source): array {
 }
 
 /** Unsupported formatting stays intact on the ordinary path. */
-function document(string $html,string $keys,int $actor,bool $compact=false,bool $cancelled=false): ?array {
+function document(string $html,string $keys,int $actor,bool $compact=false,string $abandoned='idle'): ?array {
     $policy=Presentation\policy();
     if (($policy['rich_home_enabled']??false)!==true || $actor<=0) return null;
     $source=json_decode($keys,true)['inline_keyboard']??null;
@@ -67,7 +67,7 @@ function document(string $html,string $keys,int $actor,bool $compact=false,bool 
         unset($button);
     }
     unset($block);
-    $intro=HomeIntro\introduction($html,$actor,$compact,$cancelled,
+    $intro=HomeIntro\introduction($html,$actor,$compact,$abandoned,
         is_array($policy['home_icons']??null)?$policy['home_icons']:[]);
     if ($intro===null) return null;
     $all=array_merge($intro,$blocks);
@@ -83,8 +83,8 @@ function document(string $html,string $keys,int $actor,bool $compact=false,bool 
 
 /** Only disposable Home screens use this path. Preserve the existing
  * exact-target replacement semantics and never replay an uncertain send. */
-function present(string $html,string $keys,int $actor,?int $edit=null,bool $compact=false,bool $cancelled=false): void {
-    $rich=document($html,$keys,$actor,$compact,$cancelled);
+function present(string $html,string $keys,int $actor,?int $edit=null,bool $compact=false,string $abandoned='idle'): void {
+    $rich=document($html,$keys,$actor,$compact,$abandoned);
     if ($rich!==null) {
         if ($edit!==null) {
             $report=Conversation\replaceTransientResult($actor,$edit,$rich,null);
@@ -96,8 +96,8 @@ function present(string $html,string $keys,int $actor,?int $edit=null,bool $comp
         if ($outcome['result']!=='rejected' || !in_array($outcome['code'],[400,404],true)) return;
     }
     if ((Presentation\policy()['rich_home_enabled']??false)===true)
-        $html=HomeIntro\ordinary($html,$actor,$compact);
-    if ($cancelled) $html=\achbotMessage('legacy_messages.operation_canceled')."\n\n".$html;
+        $html=HomeIntro\ordinary($html,$actor,$compact,$abandoned);
+    if ($abandoned==='inline') $html=\achbotMessage('legacy_messages.operation_canceled')."\n\n".$html;
     if ($edit!==null) Conversation\replaceTransient($actor,$edit,$html,$keys);
     else \sendMessage($html,$keys,'HTML',$actor);
 }

@@ -126,14 +126,17 @@ foreach ([2002,909090] as $viewer) {
     $custom=achbotInstanceMessage($instance,'start_message',$viewer);
     $full=\AchBot\Presentation\Home\document($custom,$keys,$viewer);
     $compact=\AchBot\Presentation\Home\document($custom,$keys,$viewer,compact:true);
-    $notice=\AchBot\Presentation\Home\document($custom,$keys,$viewer,compact:true,cancelled:true);
+    $notice=\AchBot\Presentation\Home\document($custom,$keys,$viewer,compact:true,abandoned:'inline');
+    $reply=\AchBot\Presentation\Home\document($custom,$keys,$viewer,abandoned:'reply');
+    $cancelStart=\AchBot\Presentation\Home\document($custom,$keys,$viewer,abandoned:'inline');
     if ($full['blocks'][1]['type']!=='details' || !empty($full['blocks'][1]['is_open']) ||
         $full['blocks'][2]['type']!=='table' || $full['blocks'][2]['cells'][0][0]['text']!==['type'=>'code','text'=>(string)$viewer] ||
         $compact['blocks'][1]['type']!=='paragraph' || $compact['blocks'][1]['text']!==$full['blocks'][1]['summary'] ||
         $full['blocks'][2]!=$compact['blocks'][2] || $compact['blocks'][3]['type']!=='buttons' ||
         $notice['blocks'][1]['text']->text!==achbotMessage('legacy_messages.operation_canceled') ||
-        array_slice($notice['blocks'],2)!=array_slice($compact['blocks'],1)) throw new LogicException('home_identity_return');
-    foreach ([$full,$compact,$notice] as $view) {
+        $cancelStart!=$notice || array_slice($notice['blocks'],2)!=array_slice($compact['blocks'],2) ||
+        array_slice($reply['blocks'],1)!=array_slice($compact['blocks'],2)) throw new LogicException('home_identity_return');
+    foreach ([$full,$compact,$notice,$reply] as $view) {
         $sentSource=(object)['rich_message'=>json_decode(json_encode($view,JSON_THROW_ON_ERROR))];
         if (!isset(\AchBot\Presentation\Home\bodyActions($sentSource)['myInfo'])) throw new LogicException('home_action_rows');
     }
@@ -198,6 +201,7 @@ if (count($retry)!==2 || $retry[1]!==$wire) throw new LogicException('pack_rejec
 $plainRows=array_column(array_slice($rich['blocks'],3),'buttons');
 
 function sendMessage($body,$keys,$mode,$actor) {
+    $GLOBALS['lastBody']=$body;
     $GLOBALS['delivery'][]=[is_array($body),$keys,$actor];
     return $GLOBALS['answer'];
 }
@@ -208,6 +212,15 @@ foreach ([400,404,403,429,500,null] as $code) {
     $expected=[[true,null,$from_id]];
     if (in_array($code,[400,404],true)) $expected[]=[false,$keys,$from_id];
     if ($delivery!==$expected) throw new LogicException('home_delivery');
+}
+foreach (['inline','reply'] as $abandoned) {
+    $delivery=[];
+    $answer=(object)['ok'=>false,'error_code'=>400,'description'=>'fixture'];
+    \AchBot\Presentation\Home\present($custom,$keys,$viewer,abandoned:$abandoned);
+    if (count($delivery)!==2 || str_contains($lastBody,'Offer') || str_contains($lastBody,'Guide') ||
+        substr_count($lastBody,(string)$viewer)!==1 ||
+        substr_count($lastBody,achbotMessage('legacy_messages.operation_canceled'))!==(int)($abandoned==='inline'))
+        throw new LogicException('cancelled_home_fallback');
 }
 function editText($messageId,$body,$keys,$mode) {
     $GLOBALS['education']=['body'=>$body,'rows'=>json_decode($keys,true,512,JSON_THROW_ON_ERROR)['inline_keyboard'],'mode'=>$mode];

@@ -265,19 +265,18 @@ if (($isStart??false) || (!isset($update->callback_query) && $text==='/start') |
         $home=achbotCurrentMessage('reached_main_menu');
     if ($abandoned==='reply')
         \AchBot\Telegram\Conversation\removeReplyKeyboard(achbotMessage('legacy_messages.operation_canceled'));
-    $homeCancelled=$abandoned==='inline';
 
     if ($customerShortcut===null && $data==='navHome') {
         // This button is produced only for disposable catalogue/list screens.
         if ($abandoned!=='inline' && \AchBot\Telegram\Conversation\verifiedCallback($update,$menuActor,(int)$message_id))
-            \AchBot\Presentation\Home\present($home,getMainKeys(),$menuActor,(int)$message_id,compact:true);
-        else \AchBot\Presentation\Home\present($home,getMainKeys(),(int)$from_id,compact:true,cancelled:$homeCancelled);
+            \AchBot\Presentation\Home\present($home,getMainKeys(),$menuActor,(int)$message_id,compact:true,abandoned:$abandoned);
+        else \AchBot\Presentation\Home\present($home,getMainKeys(),(int)$from_id,compact:true,abandoned:$abandoned);
     } elseif ($customerShortcut===null && ($typedHome || (isset($data) &&
         ($data == "mainMenu" || $data == "evidenceHome" || $paymentHome)))) {
         // Legacy Home buttons can be on untracked financial/support evidence.
         // Always send the actor's own menu; never edit/delete the source or
         // read another customer's invoice merely to navigate Home.
-        \AchBot\Presentation\Home\present($home,getMainKeys(),(int)$from_id,compact:true,cancelled:$homeCancelled);
+        \AchBot\Presentation\Home\present($home,getMainKeys(),(int)$from_id,compact:true,abandoned:$abandoned);
 
     } else {
 
@@ -299,7 +298,7 @@ if (($isStart??false) || (!isset($update->callback_query) && $text==='/start') |
         // A failed or concurrent claim does not prevent ordinary navigation.
         // The winning claim owns the single welcome packet with the ordinary menu keyboard.
         if (!$isFirstStart && $customerShortcut===null)
-            \AchBot\Presentation\Home\present($home,getMainKeys(),(int)$from_id,cancelled:$homeCancelled);
+            \AchBot\Presentation\Home\present($home,getMainKeys(),(int)$from_id,abandoned:$abandoned);
     }
 
     if ($customerShortcut===null && !$paymentHome)
@@ -1530,7 +1529,7 @@ if ($text===\achbotMessage('legacy_buttons.cancel') &&
         \AchBot\Telegram\Conversation\removeReplyKeyboard($abandoned==='idle'
             ?$idleText:achbotMessage('legacy_messages.operation_canceled'));
     }
-    \AchBot\Presentation\Home\present($home,getMainKeys(),(int)$from_id,compact:true,cancelled:$abandoned==='inline');
+    \AchBot\Presentation\Home\present($home,getMainKeys(),(int)$from_id,compact:true,abandoned:$abandoned);
     return;
 }
 

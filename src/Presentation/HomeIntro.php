@@ -159,9 +159,9 @@ function paragraphs(string $source,int $actor): ?array {
 
 /** On the opt-in path only, keep the same actor and compact/full choice
  * even if Telegram rejects the rich surface or a template needs HTML. */
-function ordinary(string $source,int $actor,bool $compact): string {
+function ordinary(string $source,int $actor,bool $compact,string $abandoned='idle'): string {
     $title=\achbotMessage('instance_content.default_return');
-    $blocks=$source===$title?[]:paragraphs($source,$actor);
+    $blocks=$abandoned!=='idle' || $source===$title?[]:paragraphs($source,$actor);
     // A failed parse cannot safely split a formatted slogan from its details.
     if ($compact) $blocks=array_slice($blocks??[],0,1);
     $body=$blocks===null?$source:fallback($blocks);
@@ -170,12 +170,13 @@ function ordinary(string $source,int $actor,bool $compact): string {
         \achbotMessage('instance_content.home_identity').' <code>'.$actor.'</code>';
 }
 
-function introduction(string $source,int $actor,bool $compact,bool $cancelled,array $icons): ?array {
+function introduction(string $source,int $actor,bool $compact,string $abandoned,array $icons): ?array {
     $title=\achbotMessage('instance_content.default_return');
     $intro=[Rich\heading(new P\RichLabel($title,true))];
-    if ($cancelled) $intro[]=Rich\paragraph(new P\RichLabel(\achbotMessage('legacy_messages.operation_canceled'),true));
+    // Reply keyboard removal already delivered its own cancellation notice.
+    if ($abandoned==='inline') $intro[]=Rich\paragraph(new P\RichLabel(\achbotMessage('legacy_messages.operation_canceled'),true));
     $identity=\achbotMessage('instance_content.home_identity');
-    if ($source!==$title) {
+    if ($abandoned==='idle' && $source!==$title) {
         $blocks=paragraphs($source,$actor);
         if ($blocks===null) return null;
         $parts=[];
