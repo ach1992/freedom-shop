@@ -121,6 +121,42 @@ before activation; real endpoint and device rendering remain separate
 acceptance evidence. No new database fields or installation flags are required. Visible migrations require
 their own approved design.
 
+### Optional structured labels and navigation rows
+
+Use the existing private per-bot policy. In a PHP structured document,
+wrap **only the intended display label** in
+`new \AchBot\Telegram\Presentation\RichLabel($label)`. Load
+`src/Telegram/Presentation.php` before construction. Leave names, identifiers,
+raw configuration, code, links and incoming content as ordinary values.
+Only explicitly marked labels are eligible for native
+[custom emoji](https://core.telegram.org/bots/api#richtextcustomemoji).
+The original grapheme is the alternative text. Include it when sizing the
+document with the shared block budget. Native HTML, Markdown, serialized
+JSON, ordinary unmarked blocks and existing entities remain unchanged.
+
+`\AchBot\Telegram\Presentation\richButtonRows($rows)` accepts the
+**undecorated** inline row list of an approved navigation screen. It marks
+its labels and preserves grouping, action bytes, URLs and explicit styles.
+The producer remains responsible for trusted destinations and authorizing
+each action. Only pass rows whose labels may be decorated. If any row
+cannot be represented by this callback/URL projection (including more than
+[eight buttons](https://core.telegram.org/bots/api#inputrichblockbuttons)
+or an unsupported action), it returns `null`. Keep the complete original
+keyboard in that case. Check the combined block/text budget before sending.
+Do not present the same action twice. Existing callbacks remain inline-only
+unless their route qualifies body ownership and retires the content itself.
+
+The shared dispatch resolves marks for native send, edit and draft. Keep
+the document in memory until dispatch. Earlier JSON serialization resolves
+marks to literal text, which is also the exact original for a single
+definitive decoration rejection. Unknown outcomes never trigger a second
+send. Exact-markup edits preserve their controls. No screen opts in by
+default. Before enabling a pack, verify the approved ID strings and Unicode
+fallbacks with [getCustomEmojiStickers](https://core.telegram.org/bots/api#getcustomemojistickers).
+Compare returned entities and actual rendering on the authorized QA bot.
+An acknowledged send can still show only Unicode. Check each intended chat
+type separately against [Telegram eligibility](https://core.telegram.org/bots/api#html-style).
+
 ### Staff statistics overviews
 
 The three statistics overviews use a shared native structured-block

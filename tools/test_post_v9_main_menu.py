@@ -71,6 +71,12 @@ require_once $root.'/src/Presentation/MainMenu.php';
 require_once $root.'/tools/source_scan.php';
 eval(achbotExtractFunction($root.'/config.php','getMainKeys'));
 $rows=json_decode(getMainKeys(),true,512,JSON_THROW_ON_ERROR)['inline_keyboard'];
+// No route is migrated. Every existing role/feature combination must
+// have a lossless optional projection, including persisted custom buttons.
+require_once $root.'/src/Telegram/Presentation.php';
+$blocks=\AchBot\Telegram\Presentation\richButtonRows($rows);
+if ($blocks===null || json_encode(array_column($blocks,'buttons'))!==json_encode($rows))
+    throw new RuntimeException('rich_menu_projection_mismatch');
 function editText($messageId,$body,$keys,$mode) {
     $GLOBALS['education']=['body'=>$body,'rows'=>json_decode($keys,true,512,JSON_THROW_ON_ERROR)['inline_keyboard'],'mode'=>$mode];
 }

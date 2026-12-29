@@ -370,6 +370,30 @@ try {
             throw new RuntimeException('rich_actual_wire_return_'.$entry);
         $passed++;
     }
+    // Actual form and multipart encoding of producer-marked native labels.
+    $previousPolicy=$GLOBALS['achbotTelegramPresentation']??null;
+    $GLOBALS['achbotTelegramPresentation']=['premium_emoji_enabled'=>true,'premium_emoji_ids'=>['✅'=>'9876543210123456789']];
+    $buttons=\AchBot\Telegram\Presentation\richButtonRows([[['text'=>'✅ QA','callback_data'=>'test']]]);
+    foreach (['request','sendFile'] as $entry) {
+        $input=['chat_id'=>123,'rich_message'=>['blocks'=>$buttons,'is_rtl'=>true]];
+        if ($entry==='sendFile') {
+            $input['rich_message']['blocks'][]=['type'=>'photo','photo'=>['type'=>'photo','media'=>'attach://qa']];
+            $input['qa']=new CURLFile('/synthetic/rich-photo');
+        }
+        $fn='\\AchBot\\Telegram\\Transport\\'.$entry;
+        $fn('PRIVATE-BOT-TOKEN-SENTINEL',$runtime,'sendRichMessage',$input);
+        $wire=$GLOBALS['owned_curl_options'][CURLOPT_POSTFIELDS];
+        if ($entry==='request') parse_str($wire,$wire);
+        $body=json_decode($wire['rich_message'],true);
+        $expected=[['type'=>'custom_emoji','custom_emoji_id'=>'9876543210123456789','alternative_text'=>'✅'],' QA'];
+        if ($body['blocks'][0]['buttons'][0]!==['text'=>$expected,'callback_data'=>'test'] ||
+            ($entry==='sendFile' && $wire['qa']!==$input['qa']))
+            throw new RuntimeException('rich_label_wire_'.$entry);
+        $passed++;
+    }
+    if ($previousPolicy===null) unset($GLOBALS['achbotTelegramPresentation']);
+    else $GLOBALS['achbotTelegramPresentation']=$previousPolicy;
+
     // Unspecified optionals and false must not become empty multipart
     // fields. Keep the same semantics through both transport styles.
     require_once dirname(__DIR__).'/src/Telegram/Messages.php';

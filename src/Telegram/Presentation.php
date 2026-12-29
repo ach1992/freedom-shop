@@ -98,6 +98,10 @@ function emojiIds(array $policy): array {
     return $result;
 }
 
+// Keep entire URI schemes (including native configuration fragments) and
+// entities intact when splitting bot-owned text into individual graphemes.
+const DISPLAY_TOKEN = '~(?:[A-Za-z][A-Za-z0-9+.-]*://|mailto:|t\.me/|www\.)[^\s<>]+|&(?:#[0-9]+|#x[0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]+);|\X~iu';
+
 /** Custom emoji must not alter HTML attributes, URLs or literal code spans. */
 function htmlEmoji(string $html, array $ids): string {
     if (!$ids || preg_match('//u', $html) !== 1) return $html;
@@ -134,11 +138,8 @@ function htmlEmoji(string $html, array $ids): string {
             continue;
         }
         if ($protected || $token === '') { $out .= $token; continue; }
-        // Leave complete URI schemes (including vless://, ss:// and trojan://),
-        // bare Telegram/web URLs and HTML entities unmodified. Replacing an
-        // emoji inside a configuration URI would corrupt copyable data.
         $replaced = preg_replace_callback(
-            '~(?:[A-Za-z][A-Za-z0-9+.-]*://|mailto:|t\.me/|www\.)[^\s<>]+|&(?:#[0-9]+|#x[0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]+);|\X~iu',
+            DISPLAY_TOKEN,
             static function (array $match) use ($ids): string {
                 $emoji = $match[0];
                 return isset($ids[$emoji])
@@ -223,9 +224,78 @@ function decoratedMarkup($markup, array $policy, array $ids) {
     return json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
 }
 
+/** A producer explicitly marks a bot-owned RichText label. Its ordinary
+ * JSON form is always the original string, including on a rejected send.
+ * Free text, existing native entities and previously stored JSON stay literal.
+ */
+final readonly class RichLabel implements \JsonSerializable {
+    public function __construct(public string $text) {}
+    public function jsonSerialize(): string {return $this->text;}
+
+    public function decorated(array $ids): string|array {
+        if (!$ids || !preg_match_all(DISPLAY_TOKEN,$this->text,$matches,PREG_OFFSET_CAPTURE)) return $this->text;
+        $parts=[];$start=0;
+        foreach ($matches[0] as [$glyph,$offset]) {
+            if (!isset($ids[$glyph])) continue;
+            if ($offset>$start) $parts[]=substr($this->text,$start,$offset-$start);
+            $parts[]=['type'=>'custom_emoji','custom_emoji_id'=>$ids[$glyph],'alternative_text'=>$glyph];
+            $start=$offset+strlen($glyph);
+        }
+        if (!$parts) return $this->text;
+        if ($start<strlen($this->text)) $parts[]=substr($this->text,$start);
+        return $parts;
+    }
+}
+
+/** Project complete navigation rows or let the caller keep the original
+ * inline keyboard. Never discard an unsupported control or split a row. */
+function richButtonRows(array $rows): ?array {
+    if (!array_is_list($rows)) return null;
+    $blocks=[];
+    foreach ($rows as $row) {
+        if (!is_array($row) || !array_is_list($row) || !$row || count($row)>8) return null;
+        $buttons=[];
+        foreach ($row as $button) {
+            if (!is_array($button) || !is_string($button['text']??null) || $button['text']==='' ||
+                array_diff(array_keys($button),['text','callback_data','url','style']) ||
+                (array_key_exists('callback_data',$button)===array_key_exists('url',$button))) return null;
+            $action=$button['callback_data']??$button['url']??null;
+            if (!is_string($action) || $action==='' || (isset($button['callback_data']) && strlen($action)>64)) return null;
+            if (array_key_exists('style',$button) && validButtonStyle($button['style'])===null) return null;
+            $button=array_replace($button,['text'=>new RichLabel($button['text'])]);
+            $buttons[]=$button;
+        }
+        $blocks[]=['type'=>'buttons','buttons'=>$buttons];
+    }
+    return $blocks;
+}
+
+/** Only PHP label objects opt in. Never infer ownership from a string
+ * matching a catalog value or from an arbitrary wire key. */
+function decoratedBlocks(array $node,array $ids,array $styles,int $depth=0): array {
+    // Native JSON has a finite encoding depth. Leave malformed documents
+    // to the existing wire encoder. Never traverse code, links or metadata.
+    if ($depth>=512 || in_array($node['type']??null,['pre','code','url','custom_emoji'],true)) return $node;
+    $changes=[];
+    foreach ($node as $key=>$value) {
+        if (!is_int($key) && !in_array($key,['text','summary','credit','caption','blocks','items','cells','button','buttons'],true)) continue;
+        if ($value instanceof RichLabel) {
+            $text=$value->decorated($ids);
+            if (is_array($text)) $changes[$key]=$text;
+            if ($key==='text' && !isset($node['style']) && is_string($node['callback_data']??null)) {
+                $style=validButtonStyle($styles[$node['callback_data']]??null);
+                if ($style!==null) $changes['style']=$style;
+            }
+        } elseif (is_array($value)) {
+            $child=decoratedBlocks($value,$ids,$styles,$depth+1);
+            if ($child!==$value) $changes[$key]=$child;
+        }
+    }
+    return $changes ? array_replace($node,$changes) : $node;
+}
+
 /** Central capture for both form-encoded and multipart Bot API requests. */
 function prepare(string $method, array $payload): array {
-    $original = $payload;
     $options = policy();
     $ids = emojiIds($options);
     if (!$ids && ($options['button_styles_enabled'] ?? false) !== true) return $payload;
@@ -238,7 +308,17 @@ function prepare(string $method, array $payload): array {
     };
     if ($field !== null) $payload = decoratedText($payload, $field, $ids);
 
-    if (empty($GLOBALS['achbotTelegramDiagnosticContext']['exact_markup']) && isset($payload['reply_markup']) && in_array($method, [
+    if (!empty($GLOBALS['achbotTelegramDiagnosticContext']['exact_markup'])) return $payload;
+    if (in_array($method,['sendRichMessage','editMessageText','sendRichMessageDraft'],true) &&
+        is_array($payload['rich_message']??null) && is_array($payload['rich_message']['blocks']??null)) {
+        $styles=($options['button_styles_enabled']??false)===true
+            ? ($options['button_styles']['callback_data']??[]) : [];
+        $rich=$payload['rich_message'];
+        $blocks=decoratedBlocks($rich['blocks'],$ids,is_array($styles)?$styles:[]);
+        if ($blocks!==$rich['blocks'])
+            $payload=array_replace($payload,['rich_message'=>array_replace($rich,['blocks'=>$blocks])]);
+    }
+    if (isset($payload['reply_markup']) && in_array($method, [
         'sendMessage','sendRichMessage','editMessageText','sendPhoto','sendDocument','sendVideo',
         'sendAudio','sendVoice','sendAnimation','editMessageCaption',
         'editMessageReplyMarkup'
