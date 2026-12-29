@@ -570,6 +570,51 @@ requireSame($untagged,prepare('sendRichMessage',$untagged),'unmarked structured 
 requireSame($input,prepare('otherMethod',$input),'unknown methods unchanged');
 requireSame([32768,1],AdminRich\cost([AdminRich\paragraph([str_repeat('x',32767),$icon])]),'full native text boundary');
 requireSame(false,AdminRich\fits(...AdminRich\cost([AdminRich\paragraph([str_repeat('x',32768),$icon])])),'alternative counts against native maximum');
+
+// Only the explicitly configured owner can qualify optional pack decoration.
+$GLOBALS['achbotTelegramPresentation']=presentationPolicy()+['premium_emoji_owner_id'=>8001];
+foreach (['sendMessage'=>$base,'editMessageText'=>['message_id'=>55]+$base,
+          'sendPhoto'=>['chat_id'=>123,'photo'=>'file','caption'=>'✅ نمونه','reply_markup'=>$base["reply_markup"]],
+          'editMessageReplyMarkup'=>['message_id'=>55,'chat_id'=>123,'reply_markup'=>$base["reply_markup"]],
+          'sendRichMessage'=>$input,'sendRichMessageDraft'=>['draft_id'=>1]+$input] as $method=>$packet) {
+    $ordinary=prepare($method,$packet,false);
+    foreach ([true,false,null,true] as $premium) {
+        $sent=[];$owners=[];
+        $reply=dispatch($method,$packet,static function($v)use(&$sent,$ok){$sent[]=$v;return $ok;},
+            static function($id)use(&$owners,$premium){$owners[]=$id;return $premium;});
+        requireSame([8001],$owners,'look up configured owner, never recipient '.$method);
+        requireSame($ok,$reply,'original response survives eligibility changes');
+        requireSame([$premium?prepare($method,$packet):$ordinary],$sent,'single send across expiry/outage/renewal');
+    }
+}
+$sent=[];
+dispatch('sendMessage',$base,static function($p)use(&$sent,$ok){$sent[]=$p;return $ok;},static fn()=>false);
+$fallbackKeys=json_decode($sent[0]['reply_markup'],true)['inline_keyboard'][0];
+requireSame('✅ تأیید',$fallbackKeys[0]['text'],'expired owner retains original leading glyph');
+requireSame('success',$fallbackKeys[0]['style'],'style is independent of Premium');
+requireSame('confirm',$fallbackKeys[0]['callback_data'],'original action unchanged');
+requireSame($base['text'],$sent[0]['text'],'Unicode and HTML unchanged');
+$normalBlocks=$literal(prepare('sendRichMessage',$input,false)['rich_message'])['blocks'];
+requireSame($label->text,$normalBlocks[0]['text'],'original rich heading without Premium');
+requireSame('✅ تأیید',$normalBlocks[4]['buttons'][0]['text'],'original rich button without Premium');
+requireSame('success',$normalBlocks[4]['buttons'][0]['style'],'original rich button keeps style');
+foreach ([[400,'PREMIUM_ACCOUNT_REQUIRED',2],[403,'PREMIUM_REQUIRED',2],[403,'Forbidden: bot was blocked by the user',1],
+          [429,'PREMIUM_REQUIRED',1],[500,'CUSTOM_EMOJI_INVALID',1]] as [$code,$error,$count]) {
+    $sent=[];
+    dispatch('sendMessage',$base,static function($p)use(&$sent,$code,$error){
+        $sent[]=$p;return ['ok'=>false,'error_code'=>$code,'description'=>$error];
+    },static fn()=>true);
+    requireSame($count,count($sent),'only definitive emoji-specific rejection retries');
+    if ($count===2) requireSame($base,$sent[1],'exact original once');
+}
+$sent=[];
+dispatch('sendMessage',$base,static function($p)use(&$sent){
+    $sent[]=$p;return ['ok'=>false,'error_code'=>403,'description'=>'PREMIUM_REQUIRED'];
+},static fn()=>false);
+requireSame(1,count($sent),'style-only payload does not retry premium failures');
+$checks=0;
+dispatch('sendMessage',['text'=>'hello'],static fn($p)=>true,static function()use(&$checks){$checks++;return false;});
+requireSame(0,$checks,'no lookup without mapped glyphs');
 if ($previousPolicy===null) unset($GLOBALS['achbotTelegramPresentation']);
 else $GLOBALS['achbotTelegramPresentation']=$previousPolicy;
 

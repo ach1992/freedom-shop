@@ -234,7 +234,7 @@ function isUpload(mixed $value): bool {
     return $value instanceof CURLFile || $value instanceof \CURLStringFile;
 }
 
-function requestOnce($botToken,$runtimeDir,$method,$datas=[]) {
+function requestOnce($botToken,$runtimeDir,$method,$datas=[],int $timeout=10) {
     if (is_array($datas)) $datas=richWirePayload($datas);
     $url=endpointUrl($botToken,$method);
     $ch=curl_init();
@@ -245,8 +245,8 @@ function requestOnce($botToken,$runtimeDir,$method,$datas=[]) {
         foreach ($datas as $v) if (isUpload($v)) {$hasFile=true;break;}
     curl_setopt($ch,CURLOPT_POSTFIELDS,$hasFile?$datas:http_build_query($datas,'','&'));
     curl_setopt($ch,CURLOPT_RETURNTRANSFER,true);
-    curl_setopt($ch,CURLOPT_TIMEOUT,10);
-    curl_setopt($ch,CURLOPT_CONNECTTIMEOUT,5);
+    curl_setopt($ch,CURLOPT_TIMEOUT,$timeout);
+    curl_setopt($ch,CURLOPT_CONNECTTIMEOUT,min(5,$timeout));
     configurePostTransport($ch);
 
     [$res,$elapsed,$errno,$http,$timing,$notSent]=executePostTransport($ch);
@@ -314,13 +314,37 @@ function richWirePayload(array $payload): array {
     return $payload;
 }
 
+/** A private owner lookup is a presentation hint, never a business gate.
+ * Reuse the boolean for the current batch and across PHP workers where
+ * APCu exists. Never cache a user profile or depend on an extension. */
+function ownerPremium(string $botToken,string $runtimeDir,int $owner): bool {
+    static $local=[];
+    $endpoint=endpointSettings();
+    $key='achbot.emoji.'.hash_hmac('sha256',json_encode([$runtimeDir,$endpoint['api_base_url'],
+        $endpoint['test_network'],$owner],JSON_THROW_ON_ERROR),$botToken);
+    $now=time();
+    $shared=function_exists('apcu_enabled') && apcu_enabled();
+    $entry=$local[$key]??null;
+    if ((!$entry || $entry[0]<=$now) && $shared) $entry=apcu_fetch($key);
+    if (is_array($entry) && ($entry[0]??0)>$now) return ($entry[1]??null)===true;
+    $result=requestOnce($botToken,$runtimeDir,'getChatMember',['chat_id'=>$owner,'user_id'=>$owner],2);
+    $user=$result->result->user??null;
+    $premium=($result->ok??null)===true && !isset($result->error_code) && ($user->id??null)===$owner &&
+        ($user->is_bot??null)===false && ($user->is_premium??null)===true;
+    $ttl=max(30,\AchBot\Telegram\Response\retryAfter($result)??0);
+    $local[$key]=[$now+$ttl,$premium];
+    if ($shared) apcu_store($key,$local[$key],$ttl);
+    return $premium;
+}
+
 /** A single presentation boundary also covers direct bot() and Cron sends. */
 function request($botToken,$runtimeDir,$method,$datas=[]) {
     if (!is_array($datas)) return requestOnce($botToken,$runtimeDir,$method,$datas);
     require_once __DIR__ . '/Presentation.php';
     return \AchBot\Telegram\Presentation\dispatch(
         $method, $datas,
-        static fn(array $payload) => requestOnce($botToken,$runtimeDir,$method,$payload)
+        static fn(array $payload) => requestOnce($botToken,$runtimeDir,$method,$payload),
+        static fn(int $owner)=>ownerPremium($botToken,$runtimeDir,$owner)
     );
 }
 
@@ -330,6 +354,7 @@ function sendFile($botToken,$runtimeDir,$method,$datas=[],int $timeout=20) {
     require_once __DIR__ . '/Presentation.php';
     return \AchBot\Telegram\Presentation\dispatch(
         $method, $datas,
-        static fn(array $payload) => sendFileOnce($botToken,$runtimeDir,$method,$payload,$timeout)
+        static fn(array $payload) => sendFileOnce($botToken,$runtimeDir,$method,$payload,$timeout),
+        static fn(int $owner)=>ownerPremium($botToken,$runtimeDir,$owner)
     );
 }
