@@ -229,21 +229,36 @@ function decoratedMarkup($markup, array $policy, array $ids) {
  * Free text, existing native entities and previously stored JSON stay literal.
  */
 final readonly class RichLabel implements \JsonSerializable {
-    public function __construct(public string $text) {}
+    public function __construct(public string $text,public bool $home=false,
+        public ?string $iconName=null,public ?string $customId=null) {}
     public function jsonSerialize(): string {return $this->text;}
 
+    /** Decorate every mapped grapheme, including paired button icons.
+     * Telegram validates each pack alternative. Plain serialization always
+     * returns the complete original label. */
     public function decorated(array $ids): string|array {
         if (!$ids || !preg_match_all(DISPLAY_TOKEN,$this->text,$matches,PREG_OFFSET_CAPTURE)) return $this->text;
         $parts=[];$start=0;
         foreach ($matches[0] as [$glyph,$offset]) {
-            if (!isset($ids[$glyph])) continue;
+            if ($this->home) {
+                $key=$offset===0 && $this->iconName!==null?$this->iconName:$glyph;
+                $icon=$this->customId!==null?['id'=>$this->customId,'emoji'=>$glyph]:($ids[$key]??null);
+                if (!is_array($icon) || !is_string($icon['id']??null) ||
+                    !preg_match('/\A[1-9][0-9]{0,19}\z/D',$icon['id']) ||
+                    !is_string($icon['emoji']??null) || !preg_match('/\A\X\z/u',$icon['emoji']) ||
+                    !preg_match('/\A\X\z/u',$glyph)) continue;
+                $id=$icon['id'];$alt=$icon['emoji'];
+            } else {
+                if (!isset($ids[$glyph])) continue;
+                $id=$ids[$glyph];$alt=$glyph;
+            }
             if ($offset>$start) $parts[]=substr($this->text,$start,$offset-$start);
-            $parts[]=['type'=>'custom_emoji','custom_emoji_id'=>$ids[$glyph],'alternative_text'=>$glyph];
+            $parts[]=['type'=>'custom_emoji','custom_emoji_id'=>$id,'alternative_text'=>$alt];
             $start=$offset+strlen($glyph);
         }
         if (!$parts) return $this->text;
         if ($start<strlen($this->text)) $parts[]=substr($this->text,$start);
-        return $parts;
+        return $this->home && count($parts)===1?$parts[0]:$parts;
     }
 }
 
@@ -272,7 +287,7 @@ function richButtonRows(array $rows): ?array {
 
 /** Only PHP label objects opt in. Never infer ownership from a string
  * matching a catalog value or from an arbitrary wire key. */
-function decoratedBlocks(array $node,array $ids,array $styles,int $depth=0): array {
+function decoratedBlocks(array $node,array $ids,array $styles,int $depth=0,array $homeIcons=[]): array {
     // Native JSON has a finite encoding depth. Leave malformed documents
     // to the existing wire encoder. Never traverse code, links or metadata.
     if ($depth>=512 || in_array($node['type']??null,['pre','code','url','custom_emoji'],true)) return $node;
@@ -280,14 +295,14 @@ function decoratedBlocks(array $node,array $ids,array $styles,int $depth=0): arr
     foreach ($node as $key=>$value) {
         if (!is_int($key) && !in_array($key,['text','summary','credit','caption','blocks','items','cells','button','buttons'],true)) continue;
         if ($value instanceof RichLabel) {
-            $text=$value->decorated($ids);
+            $text=$value->decorated($value->home?$homeIcons:$ids);
             if (is_array($text)) $changes[$key]=$text;
-            if ($key==='text' && !isset($node['style']) && is_string($node['callback_data']??null)) {
+            if (!$value->home && $key==='text' && !isset($node['style']) && is_string($node['callback_data']??null)) {
                 $style=validButtonStyle($styles[$node['callback_data']]??null);
                 if ($style!==null) $changes['style']=$style;
             }
         } elseif (is_array($value)) {
-            $child=decoratedBlocks($value,$ids,$styles,$depth+1);
+            $child=decoratedBlocks($value,$ids,$styles,$depth+1,$homeIcons);
             if ($child!==$value) $changes[$key]=$child;
         }
     }
@@ -298,7 +313,12 @@ function decoratedBlocks(array $node,array $ids,array $styles,int $depth=0): arr
 function prepare(string $method, array $payload, bool $useEmoji=true): array {
     $options = policy();
     $ids = $useEmoji ? emojiIds($options) : [];
-    if (!$ids && ($options['button_styles_enabled'] ?? false) !== true) return $payload;
+    $homeIcons=[];
+    if ($useEmoji && isset($payload['rich_message'],$options['premium_emoji_owner_id']) &&
+        ($options['premium_emoji_enabled']??false)===true &&
+        ($options['rich_home_enabled']??false)===true && is_array($options['home_icons']??null))
+        $homeIcons=$options['home_icons'];
+    if (!$ids && !$homeIcons && ($options['button_styles_enabled'] ?? false) !== true) return $payload;
 
     $field = match ($method) {
         'sendMessage','editMessageText' => 'text',
@@ -314,7 +334,7 @@ function prepare(string $method, array $payload, bool $useEmoji=true): array {
         $styles=($options['button_styles_enabled']??false)===true
             ? ($options['button_styles']['callback_data']??[]) : [];
         $rich=$payload['rich_message'];
-        $blocks=decoratedBlocks($rich['blocks'],$ids,is_array($styles)?$styles:[]);
+        $blocks=decoratedBlocks($rich['blocks'],$ids,is_array($styles)?$styles:[],0,$homeIcons);
         if ($blocks!==$rich['blocks'])
             $payload=array_replace($payload,['rich_message'=>array_replace($rich,['blocks'=>$blocks])]);
     }
@@ -334,7 +354,8 @@ function rejectedDecoration($result,bool $emojiApplied=true): bool {
     $code=\AchBot\Telegram\Response\deliveryOutcome($data)['code'];
     if (!in_array($code,[400,403],true)) return false;
     $description = strtolower($data['description']);
-    if ($emojiApplied && (str_contains($description,'custom emoji') || str_contains($description,'custom_emoji') ||
+    if ($emojiApplied && (str_contains($description,'rich_message_emoji_invalid') ||
+        str_contains($description,'custom emoji') || str_contains($description,'custom_emoji') ||
         preg_match('/\bpremium[ _](?:(?:account|subscription)[ _])?required\b/',$description))) return true;
     if ($code!==400) return false;
     return str_contains($description, 'button style') ||

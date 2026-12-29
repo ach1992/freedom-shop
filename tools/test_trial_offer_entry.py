@@ -64,6 +64,14 @@ try {
                 'message'=>['message_id'=>55,'chat'=>['id'=>$a['chat']??$uid,'type'=>'private'],
                 'from'=>['id'=>$a['bot']??123,'is_bot'=>true],
                 'reply_markup'=>['inline_keyboard'=>[[['callback_data'=>$data]]]]]]]));
+            if (!empty($a['body'])) {
+                $GLOBALS['achbotTelegramPresentation']=['rich_home_enabled'=>true];
+                $markup=achbotMainMenuForContext($db,['isAdmin'=>false,'is_agent'=>0,'freetrial'=>'used'],
+                    $uid,9001,['testAccount'=>'off','sellState'=>'on']);
+                unset($u->callback_query->message->reply_markup);
+                $doc=\AchBot\Presentation\Home\document('Home',$markup,$uid);
+                $u->callback_query->message->rich_message=json_decode(json_encode($doc,JSON_THROW_ON_ERROR));
+            }
             return [achbotTrialOfferHandle($db,$uid,$u,55),$GLOBALS['events']];
         })(),
         'broadcast_callback'=>(function() use ($db,$uid,$a,$argv) {
@@ -172,6 +180,9 @@ def check():
                 sql("""UPDATE customer_segments SET definition='{"kind":"users","ids":[1001]}' WHERE id=2""")
                 event = call('callback', data='trialOffer')
                 assert event[0] and event[1][1][0] == 'edit'
+                assert call('callback', data='trialOffer', body=True)==event
+                assert call('callback', data='trialOffer', body=True, bot=456)[1]==[]
+                assert call('callback', data='trialOffer', body=True, unauthenticated=True)[1]==[]
                 assert call('callback', data='trialOffer', chat=9002)[1] == []
                 assert call('callback', data='trialOffer', bot=456)[1] == []
                 assert call('callback', data='trialOffer', unauthenticated=True)[1] == []

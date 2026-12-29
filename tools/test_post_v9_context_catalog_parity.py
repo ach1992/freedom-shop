@@ -59,6 +59,9 @@ check(achbotInstanceMessage([],'start_message',$actor)===
 check(achbotInstanceMessage([],'purchase_note',$actor)==='', 'unset_purchase_note_omitted');
 check(achbotInstanceMessage([],'user_welcome_message',$actor)===achbotMessage('instance_content.default_welcome'),'unset_welcome');
 check(achbotInstanceMessage([],'reached_main_menu',$actor)===achbotMessage('instance_content.default_return'),'unset_return');
+$standalone=['instanceMessages'=>['start_message'=>['format'=>'rich','blocks'=>[
+    ['type'=>'paragraph','text'=>['type'=>'bold','text'=>'Hello userid']]]]]];
+check(achbotInstanceMessage($standalone,'start_message',101)==='<b>Hello 101</b>','independent_start_template');
 try {achbotCurrentMessage('unexpected_context_key');}
 catch(OutOfBoundsException $expected) {
     $checks[]='unknown_key_rejected';

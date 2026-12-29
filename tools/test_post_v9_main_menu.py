@@ -71,12 +71,157 @@ require_once $root.'/src/Presentation/MainMenu.php';
 require_once $root.'/tools/source_scan.php';
 eval(achbotExtractFunction($root.'/config.php','getMainKeys'));
 $rows=json_decode(getMainKeys(),true,512,JSON_THROW_ON_ERROR)['inline_keyboard'];
-// No route is migrated. Every existing role/feature combination must
+// Every existing role/feature combination must
 // have a lossless optional projection, including persisted custom buttons.
 require_once $root.'/src/Telegram/Presentation.php';
 $blocks=\AchBot\Telegram\Presentation\richButtonRows($rows);
 if ($blocks===null || json_encode(array_column($blocks,'buttons'))!==json_encode($rows))
     throw new RuntimeException('rich_menu_projection_mismatch');
+function achbotWebhookIngressAuthenticated(): bool {return $GLOBALS['signed']??true;}
+$botToken='123:fixture';
+$keys=getMainKeys();
+$lead=achbotMessage('instance_content.default_start');
+if (\AchBot\Presentation\Home\document($lead,$keys,$from_id)!==null) throw new LogicException('unexpected_default');
+$achbotTelegramPresentation=['rich_home_enabled'=>true,'premium_emoji_enabled'=>true,
+    'premium_emoji_owner_id'=>9001,'home_icons'=>['🏠'=>['id'=>'13','emoji'=>'🏠'],'🔐'=>['id'=>'14','emoji'=>'👤'],'🎁'=>['id'=>'15','emoji'=>'🎁']]];
+$rich=\AchBot\Presentation\Home\document($lead,$keys,$from_id);
+if (!$rich || !$rich['is_rtl'] || count($rich['blocks'])>500 ||
+    \AchBot\Presentation\Home\document('<pre>formatted</pre>',$keys,$from_id)!==null) throw new LogicException('home_projection');
+require_once $root.'/src/Admin/InstanceContent.php';
+$intro=achbotInstanceMessage(['instanceMessages'=>['start_message'=>'HELPCHANNEL & SUPPORTID'],
+    'helpChannel'=>'https://t.me/example','supportID'=>'@fixture_help'],'start_message');
+$linked=\AchBot\Presentation\Home\document($intro,$keys,$from_id);
+if (($linked['skip_entity_detection']??false) ||
+    ($linked['blocks'][1]['text']??null)!=='https://t.me/example & @fixture_help')
+    throw new LogicException('home_link_detection');
+$identity=achbotMessage('instance_content.home_identity');
+$url='https://example.org/'.str_repeat('a',880);
+$pages=implode("\n\n",array_fill(0,22,'Guide'));
+$link=\AchBot\Telegram\Presentation\inputHtml($pages,[['type'=>'text_link','offset'=>0,'length'=>strlen($pages),'url'=>$url]]);
+$savedLink=\AchBot\Presentation\HomeIntro\compile($link);
+$readLink=achbotInstanceStored(['instanceMessages'=>['start_message'=>['format'=>'rich','blocks'=>$savedLink]]],'start_message');
+if ($readLink!==$link || substr_count($readLink,$url)!==1 ||
+    count(\AchBot\Presentation\HomeIntro\paragraphs($readLink,$from_id))!==22) throw new LogicException('home_link_roundtrip');
+$span=\AchBot\Telegram\Presentation\inputHtml("Title\n\nBody\n".$identity." userid",
+    [['type'=>'bold','offset'=>0,'length'=>strlen(mb_convert_encoding("Title\n\nBody\n".$identity." userid",'UTF-16LE','UTF-8'))/2]]);
+$split=\AchBot\Presentation\HomeIntro\compile($span);
+$formatted=achbotInstanceMessage(['instanceMessages'=>['start_message'=>['format'=>'rich','blocks'=>$split]]],'start_message',$from_id);
+$view=\AchBot\Presentation\Home\document($formatted,$keys,$from_id);
+if ($view['blocks'][1]['type']!=='details' || $view['blocks'][1]['summary']!==['type'=>'bold','text'=>'Title'] ||
+    $view['blocks'][1]['blocks'][0]['text']!==['type'=>'bold','text'=>'Body'] ||
+    $view['blocks'][2]['type']!=='table' || substr_count(json_encode($view),(string)$from_id)!==1 ||
+    !str_contains(\AchBot\Presentation\HomeIntro\ordinary($formatted,$from_id,false),"<b>Title</b>\n\n<b>Body</b>"))
+    throw new LogicException('format_spanning_home_footer');
+$testHtml='<b>Offer &amp; details</b>'."\n\n".'🚀 <a href="https://example.org/info">Guide</a>'."\n".
+    '<tg-emoji emoji-id="17">🔥</tg-emoji> <i>News</i> <code>123</code>'."\n\n".$identity.' <code>userid</code>';
+$stored=\AchBot\Presentation\HomeIntro\compile($testHtml);
+if (count($stored)!==1 || $stored[0]['text'][0]['type']!=='bold' ||
+    \AchBot\Presentation\HomeIntro\fallback($stored)!==$testHtml ||
+    \AchBot\Presentation\HomeIntro\compile('<a href="javascript:alert(1)">x</a>')!==null ||
+    \AchBot\Presentation\HomeIntro\fallback([['type'=>'buttons','buttons'=>[]]])!==null)
+    throw new LogicException('home_template_contract');
+$instance=['instanceMessages'=>['start_message'=>['format'=>'rich','blocks'=>$stored]]];
+$achbotTelegramPresentation['home_icons']+=['requestAgency'=>['id'=>'21','emoji'=>'👤'],'identity'=>['id'=>'18','emoji'=>'🪪'],'🚀'=>['id'=>'19','emoji'=>'🚀']];
+foreach ([2002,909090] as $viewer) {
+    $custom=achbotInstanceMessage($instance,'start_message',$viewer);
+    $full=\AchBot\Presentation\Home\document($custom,$keys,$viewer);
+    $compact=\AchBot\Presentation\Home\document($custom,$keys,$viewer,compact:true);
+    $notice=\AchBot\Presentation\Home\document($custom,$keys,$viewer,compact:true,abandoned:'inline');
+    $reply=\AchBot\Presentation\Home\document($custom,$keys,$viewer,abandoned:'reply');
+    $cancelStart=\AchBot\Presentation\Home\document($custom,$keys,$viewer,abandoned:'inline');
+    if ($full['blocks'][1]['type']!=='details' || !empty($full['blocks'][1]['is_open']) ||
+        $full['blocks'][2]['type']!=='table' || $full['blocks'][2]['cells'][0][0]['text']!==['type'=>'code','text'=>(string)$viewer] ||
+        $compact['blocks'][1]['type']!=='paragraph' || $compact['blocks'][1]['text']!==$full['blocks'][1]['summary'] ||
+        $full['blocks'][2]!=$compact['blocks'][2] || $compact['blocks'][3]['type']!=='buttons' ||
+        $notice['blocks'][1]['text']->text!==achbotMessage('legacy_messages.operation_canceled') ||
+        $cancelStart!=$notice || array_slice($notice['blocks'],2)!=array_slice($compact['blocks'],2) ||
+        array_slice($reply['blocks'],1)!=array_slice($compact['blocks'],2)) throw new LogicException('home_identity_return');
+    foreach ([$full,$compact,$notice,$reply] as $view) {
+        $sentSource=(object)['rich_message'=>json_decode(json_encode($view,JSON_THROW_ON_ERROR))];
+        if (!isset(\AchBot\Presentation\Home\bodyActions($sentSource)['myInfo'])) throw new LogicException('home_action_rows');
+    }
+    $plain=json_encode($full,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+    $wire=json_encode(\AchBot\Telegram\Presentation\prepare('sendRichMessage',['rich_message'=>$full]),JSON_THROW_ON_ERROR);
+    if (substr_count($plain,(string)$viewer)!==1 || str_contains($plain,'custom_emoji') ||
+        !str_contains($plain,'🔥') || !str_contains($wire,'"custom_emoji_id":"17"') ||
+        !str_contains($wire,'"custom_emoji_id":"18"') || !str_contains($wire,'"custom_emoji_id":"19"') ||
+        !str_contains($wire,'"type":"url"')) throw new LogicException('home_template_emoji');
+    if (substr_count(\AchBot\Presentation\HomeIntro\ordinary($custom,$viewer,false),(string)$viewer)!==1 ||
+        !str_contains(\AchBot\Presentation\HomeIntro\ordinary($custom,$viewer,true),'<b>Offer &amp; details</b>') ||
+        str_contains(\AchBot\Presentation\HomeIntro\ordinary($custom,$viewer,true),'Guide') ||
+        str_contains(\AchBot\Presentation\HomeIntro\ordinary('<pre>hidden</pre>',$viewer,true),'hidden'))
+        throw new LogicException('home_fallback_identity');
+}
+$wire=['chat_id'=>$from_id,'rich_message'=>$rich];
+foreach ([true,false,true] as $flag) {
+    $sent=[];
+    \AchBot\Telegram\Presentation\dispatch('sendRichMessage',$wire,
+        static function($payload) use (&$sent) {$sent[]=$payload;return (object)['ok'=>true];},
+        static fn($id)=>$id===9001 && $flag);
+    if (count($sent)!==1) throw new LogicException('home_duplicate');
+    $result=json_decode(json_encode($sent[0]['rich_message'],JSON_THROW_ON_ERROR));
+    $profile=null;
+    foreach (array_slice($result->blocks,3) as $row) foreach ($row->buttons as $item) {
+        if (($item->callback_data??null)==='myInfo') $profile=$item->text;
+        if (($item->callback_data??null)==='requestAgency') {
+            if ($flag && (count($item->text)!==2 || $item->text[0]->custom_emoji_id!=='21' ||
+                $item->text[1]!==' درخواست همکاری')) throw new LogicException('single_agency_icon');
+            if (!$flag && $item->text!=='🤝 درخواست همکاری')
+                throw new LogicException('single_agency_fallback');
+        }
+    }
+    if ($flag && ($profile[0]->alternative_text??null)!=='👤') throw new LogicException('pack_alternative');
+    if (!$flag && json_encode($result)!==json_encode($rich)) throw new LogicException('unicode_not_restored');
+    if ($flag && ($result->blocks[0]->text[0]->custom_emoji_id??'')!=='13') throw new LogicException('owner_decorations');
+}
+$source=(object)['rich_message'=>$result,'message_id'=>63,'from'=>(object)['is_bot'=>true,'id'=>123],
+    'chat'=>(object)['type'=>'private','id'=>$from_id]];
+$frame=(object)['message'=>$source,'from'=>(object)['is_bot'=>false,'id'=>$from_id]];
+$update=(object)['callback_query'=>$frame];
+foreach ($rows as $row) foreach ($row as $b) {
+    if (!isset($b['callback_data'])) continue;
+    $frame->data=$b['callback_data'];
+    if (!\AchBot\Presentation\Home\admitted($update,$from_id,63,static fn()=>$keys) ||
+        \AchBot\Presentation\Home\admitted($update,$from_id,62,static fn()=>$keys) ||
+        \AchBot\Presentation\Home\admitted($update,$from_id,63,static fn()=>'{}') ||
+        \AchBot\Telegram\Conversation\verifiedCallback($update,$from_id,63)) throw new LogicException('body_proof');
+}
+$frame->data='myInfo';$signed=false;
+if (\AchBot\Presentation\Home\admitted($update,$from_id,63,static fn()=>$keys)) throw new LogicException('unsigned');
+$signed=true;$source->from->id=124;
+if (\AchBot\Presentation\Home\admitted($update,$from_id,63,static fn()=>$keys)) throw new LogicException('foreign_bot');
+$source->from->id=123;$frame->data='walletGift';
+if (\AchBot\Presentation\Home\admitted($update,$from_id,63,static fn()=>$keys)) throw new LogicException('forged');
+$retry=[];
+\AchBot\Telegram\Presentation\dispatch('sendRichMessage',$wire,static function($packet) use (&$retry) {
+    $retry[]=$packet;
+    return (object)['ok'=>false,'error_code'=>400,'description'=>'Bad Request: RICH_MESSAGE_EMOJI_INVALID'];
+},static fn()=>true);
+if (count($retry)!==2 || $retry[1]!==$wire) throw new LogicException('pack_rejection');
+$plainRows=array_column(array_slice($rich['blocks'],3),'buttons');
+
+function sendMessage($body,$keys,$mode,$actor) {
+    $GLOBALS['lastBody']=$body;
+    $GLOBALS['delivery'][]=[is_array($body),$keys,$actor];
+    return $GLOBALS['answer'];
+}
+foreach ([400,404,403,429,500,null] as $code) {
+    $delivery=[];
+    $answer=$code===null?null:(object)['ok'=>false,'error_code'=>$code,'description'=>'fixture'];
+    \AchBot\Presentation\Home\present($lead,$keys,$from_id);
+    $expected=[[true,null,$from_id]];
+    if (in_array($code,[400,404],true)) $expected[]=[false,$keys,$from_id];
+    if ($delivery!==$expected) throw new LogicException('home_delivery');
+}
+foreach (['inline','reply'] as $abandoned) {
+    $delivery=[];
+    $answer=(object)['ok'=>false,'error_code'=>400,'description'=>'fixture'];
+    \AchBot\Presentation\Home\present($custom,$keys,$viewer,abandoned:$abandoned);
+    if (count($delivery)!==2 || str_contains($lastBody,'Offer') || str_contains($lastBody,'Guide') ||
+        substr_count($lastBody,(string)$viewer)!==1 ||
+        substr_count($lastBody,achbotMessage('legacy_messages.operation_canceled'))!==(int)($abandoned==='inline'))
+        throw new LogicException('cancelled_home_fallback');
+}
 function editText($messageId,$body,$keys,$mode) {
     $GLOBALS['education']=['body'=>$body,'rows'=>json_decode($keys,true,512,JSON_THROW_ON_ERROR)['inline_keyboard'],'mode'=>$mode];
 }
@@ -87,7 +232,7 @@ $start=strpos($source,"if(\$data == 'reciveApplications')");
 $end=strpos($source,'// Final ordinary-editor cancellation',$start);
 if ($start===false || $end===false) throw new RuntimeException('fixture_education_source_missing');
 eval(substr($source,$start,$end-$start));
-echo json_encode(['home'=>$rows,'education'=>$education],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+echo json_encode(['home'=>$rows,'rich'=>$plainRows,'education'=>$education],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
 '''
 
 
@@ -189,6 +334,18 @@ def check(root: Path = ROOT) -> dict:
             assert proc.returncode == 0, (name,proc.stderr)
             result=json.loads(proc.stdout)
             assert result["home"] == expected, (name,result["home"],expected)
+            def actions(rows):
+                return sorted((b.get('callback_data',''),b.get('url',''),b['text']) for row in rows for b in row)
+            assert actions(result['rich']) == actions(expected),name
+            if name in ('eligible_trial','ordinary'):
+                first = [['getTestAccount']] if name == 'eligible_trial' else []
+                assert [[b.get('callback_data') for b in row] for row in result['rich']] == first + [
+                    ['buySubscription','mySubscriptions'], ['increaseMyWallet','myInfo'],
+                    ['reciveApplications','inviteFriends'], ['requestAgency']],name
+            for row in result['rich']:
+                for b in row:
+                    style={'buySubscription':'primary','getTestAccount':'success','trialOffer':'success'}.get(b.get('callback_data'))
+                    assert b.get('style')==style,(name,b)
             assert all(result["home"]), (name,"empty rows")
             assert not any(b.get("url")=="https://t.me/fixture_help" for row in result["home"] for b in row),name
             app=[] if spec.get("no_apps") else [[{"text":"Fixture app","url":"https://fixture.invalid/app"}]]

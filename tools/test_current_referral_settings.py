@@ -26,6 +26,7 @@ $connection->set_charset('utf8mb4');
 $spec=json_decode($argv[5],true,64,JSON_THROW_ON_ERROR);
 $admin=9001;$from_id=(int)($spec['actor']??9001);$botState=[];$events=[];$callbackId='fixture';
 require_once $root.'/src/Admin/ReferralSettings.php';
+require_once $root.'/src/Presentation/Home.php';
 function wire($kind,$body,$keys,$mode,$to,$mid=null,$reply=null) {
     global $events,$connection,$spec,$from_id;
     if ((int)achbotProviderRow($connection,'SELECT @@in_transaction AS tx')['tx']!==0)

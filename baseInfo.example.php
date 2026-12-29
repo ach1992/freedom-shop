@@ -54,6 +54,10 @@ $nowpaymentsIpnSecret = '';
 // Optional presentation policy, isolated per bot. No visible change by default.
 // Use valid Custom Emoji IDs only after checking bot eligibility and Telegram.
 $achbotTelegramPresentation = [
+    'rich_home_enabled' => false,
+    'home_icons' => [ // Original prefix => verified Solar ID and its Telegram emoji
+        // '🔐' => ['id'=>'VERIFIED_ID', 'emoji'=>'👤'],
+    ],
     'premium_emoji_enabled' => false,
     // For owner-subscription packs, set the verified BotFather owner's ID.
     // Use $admin only if that account really owns this bot. Omit for Fragment.
