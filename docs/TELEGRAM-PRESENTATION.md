@@ -190,7 +190,7 @@ verified `premium_emoji_owner_id` and `home_icons` in that same policy.
 Use the **exact original grapheme** as the key for approved icons in
 the introduction and labels, including both ends of paired decorations.
 Use the semantic key `identity` for the ID card to keep it distinct from
-support tickets. Use Solar Line add-circle for both agency request signs.
+support tickets. Use Solar Line user-add once at the start of the agency request label.
 Each value contains a decimal string `id` and the sticker's own `emoji`
 from getCustomEmojiStickers. Use text-color Solar Default gift and
 shopping-bag-1 on the two colored actions and Solar Line home-3 and Line

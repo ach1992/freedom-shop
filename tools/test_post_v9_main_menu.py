@@ -95,6 +95,16 @@ if (($linked['skip_entity_detection']??false) ||
     ($linked['blocks'][1]['text']??null)!=='https://t.me/example & @fixture_help')
     throw new LogicException('home_link_detection');
 $identity=achbotMessage('instance_content.home_identity');
+$span=\AchBot\Telegram\Presentation\inputHtml("Title\n\nBody\n".$identity." userid",
+    [['type'=>'bold','offset'=>0,'length'=>strlen(mb_convert_encoding("Title\n\nBody\n".$identity." userid",'UTF-16LE','UTF-8'))/2]]);
+$split=\AchBot\Presentation\HomeIntro\compile($span);
+$formatted=achbotInstanceMessage(['instanceMessages'=>['start_message'=>['format'=>'rich','blocks'=>$split]]],'start_message',$from_id);
+$view=\AchBot\Presentation\Home\document($formatted,$keys,$from_id);
+if ($view['blocks'][1]['type']!=='details' || $view['blocks'][1]['summary']!==['type'=>'bold','text'=>'Title'] ||
+    $view['blocks'][1]['blocks'][0]['text']!==['type'=>'bold','text'=>'Body'] ||
+    $view['blocks'][2]['type']!=='table' || substr_count(json_encode($view),(string)$from_id)!==1 ||
+    !str_contains(\AchBot\Presentation\HomeIntro\ordinary($formatted,$from_id,false),"<b>Title</b>\n\n<b>Body</b>"))
+    throw new LogicException('format_spanning_home_footer');
 $testHtml='<b>Offer &amp; details</b>'."\n\n".'🚀 <a href="https://example.org/info">Guide</a>'."\n".
     '<tg-emoji emoji-id="17">🔥</tg-emoji> <i>News</i> <code>123</code>'."\n\n".$identity.' <code>userid</code>';
 $stored=\AchBot\Presentation\HomeIntro\compile($testHtml);
@@ -104,7 +114,7 @@ if (count($stored)!==3 || $stored[0]['text']['type']!=='bold' ||
     \AchBot\Presentation\HomeIntro\fallback([['type'=>'buttons','buttons'=>[]]])!==null)
     throw new LogicException('home_template_contract');
 $instance=['instanceMessages'=>['start_message'=>['format'=>'rich','blocks'=>$stored]]];
-$achbotTelegramPresentation['home_icons']+=['✚'=>['id'=>'21','emoji'=>'➕'],'identity'=>['id'=>'18','emoji'=>'🪪'],'🚀'=>['id'=>'19','emoji'=>'🚀']];
+$achbotTelegramPresentation['home_icons']+=['✚'=>['id'=>'21','emoji'=>'👤'],'identity'=>['id'=>'18','emoji'=>'🪪'],'🚀'=>['id'=>'19','emoji'=>'🚀']];
 foreach ([2002,909090] as $viewer) {
     $custom=achbotInstanceMessage($instance,'start_message',$viewer);
     $full=\AchBot\Presentation\Home\document($custom,$keys,$viewer);
@@ -141,11 +151,10 @@ foreach ([true,false,true] as $flag) {
     foreach (array_slice($result->blocks,3) as $row) foreach ($row->buttons as $item) {
         if (($item->callback_data??null)==='myInfo') $profile=$item->text;
         if (($item->callback_data??null)==='requestAgency') {
-            if ($flag && (count($item->text)!==3 || $item->text[0]->custom_emoji_id!=='21' ||
-                $item->text[2]->custom_emoji_id!=='21' || $item->text[0]!=$item->text[2]))
-                throw new LogicException('paired_agency_icons');
-            if (!$flag && $item->text!==achbotMessage('legacy_buttons.request_agency'))
-                throw new LogicException('paired_agency_fallback');
+            if ($flag && (count($item->text)!==2 || $item->text[0]->custom_emoji_id!=='21' ||
+                $item->text[1]!==' درخواست همکاری')) throw new LogicException('single_agency_icon');
+            if (!$flag && $item->text!=='✚ درخواست همکاری')
+                throw new LogicException('single_agency_fallback');
         }
     }
     if ($flag && ($profile[0]->alternative_text??null)!=='👤') throw new LogicException('pack_alternative');

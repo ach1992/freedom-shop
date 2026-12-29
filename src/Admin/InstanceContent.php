@@ -4,6 +4,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) { http_response_co
 require_once __DIR__ . '/../../messages/loader.php';
 require_once __DIR__ . '/../Presentation/Text.php';
 require_once __DIR__ . '/../Telegram/Presentation.php';
+require_once __DIR__ . '/../Presentation/HomeIntro.php';
 
 function achbotInstanceFields(): array {
     return ['start_message','user_welcome_message','reached_main_menu','purchase_note','cooperationUrl','helpChannel','lockChannelJoinUrl'];

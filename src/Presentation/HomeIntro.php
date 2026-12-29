@@ -67,22 +67,38 @@ function fallback(array $blocks): ?string {
     } catch (\UnexpectedValueException) {return null;}
 }
 
+/** Split text nodes only. Carry each enclosing style or link to both
+ * sides of a paragraph break so the two fragments remain independent. */
+function splitText(string|array $text,string $separator): array {
+    if (is_string($text)) return explode($separator,$text);
+    if (!array_is_list($text)) {
+        if ($text['type']==='custom_emoji') return [$text];
+        $out=[];
+        foreach (splitText($text['text'],$separator) as $part)
+            $out[]=$part===''?'':array_replace($text,['text'=>$part]);
+        return $out;
+    }
+    $groups=[[]];$at=0;
+    foreach ($text as $child) foreach (splitText($child,$separator) as $i=>$piece) {
+        if ($i>0) $groups[++$at]=[];
+        if ($piece!=='') $groups[$at][]=$piece;
+    }
+    return array_map(static fn($group)=>count($group)>1?$group:($group[0]??''),$groups);
+}
+
 function compile(string $source): ?array {
     if (str_contains($source,'<!') || str_contains($source,'<?')) return null;
-    $blocks=[];
     try {
-        foreach (explode("\n\n",$source) as $chunk) {
-            if (!str_contains($chunk,'<')) $text=html_entity_decode($chunk,ENT_QUOTES|ENT_HTML5,'UTF-8');
-            else {
-                if (!class_exists(\DOMDocument::class)) return null;
-                $doc=new \DOMDocument();
-                if (!@$doc->loadXML('<body>'.$chunk.'</body>',LIBXML_NONET)) return null;
-                $text=content($doc->documentElement);
-            }
-            $blocks[]=Rich\paragraph($text);
+        if (!str_contains($source,'<')) $text=html_entity_decode($source,ENT_QUOTES|ENT_HTML5,'UTF-8');
+        else {
+            if (!class_exists(\DOMDocument::class)) return null;
+            $doc=new \DOMDocument();
+            if (!@$doc->loadXML('<body>'.$source.'</body>',LIBXML_NONET)) return null;
+            $text=content($doc->documentElement);
         }
+        if (html($text)!==$source) return null;
+        return array_map(static fn($part)=>Rich\paragraph($part),splitText($text,"\n\n"));
     } catch (\UnexpectedValueException) {return null;}
-    return fallback($blocks)===$source?$blocks:null;
 }
 
 /** Only decorate visible copy, never code, destinations or attributes. */
@@ -117,18 +133,33 @@ function labels(string|array $text,array $icons): string|array|P\RichLabel {
 
 /** Move only a standalone identity footer. Preserve all other numbers,
  * URLs, and author-provided placeholders in the introduction. */
-function withoutFooter(string $source,int $actor): string {
-    $lines=explode("\n",trim($source));
-    $last=trim(html_entity_decode(strip_tags(end($lines)),ENT_QUOTES|ENT_HTML5,'UTF-8'));
-    if ($last===\achbotMessage('instance_content.home_identity').' '.$actor) array_pop($lines);
-    return rtrim(implode("\n",$lines));
+function paragraphs(string $source,int $actor): ?array {
+    $blocks=compile(trim($source));
+    if (!$blocks) return $blocks;
+    $index=array_key_last($blocks);
+    $lines=splitText($blocks[$index]['text'],"\n");
+    $label=trim(html_entity_decode(strip_tags(html(end($lines))),ENT_QUOTES|ENT_HTML5,'UTF-8'));
+    if ($label!==\achbotMessage('instance_content.home_identity').' '.$actor) return $blocks;
+    array_pop($lines);
+    array_pop($blocks);
+    if ($lines) {
+        $joined=[];
+        foreach ($lines as $i=>$line) {
+            if ($i) $joined[]="\n";
+            if (is_array($line) && array_is_list($line)) array_push($joined,...$line);
+            else $joined[]=$line;
+        }
+        $blocks[]=Rich\paragraph(count($joined)===1?$joined[0]:$joined);
+    }
+    return $blocks;
 }
 
 /** On the opt-in path only, keep the same actor and compact/full choice
  * even if Telegram rejects the rich surface or a template needs HTML. */
 function ordinary(string $source,int $actor,bool $compact): string {
     $title=\achbotMessage('instance_content.default_return');
-    $body=$compact || $source===$title?'':withoutFooter($source,$actor);
+    $blocks=$compact || $source===$title?[]:paragraphs($source,$actor);
+    $body=$blocks===null?$source:fallback($blocks);
     $body=preg_replace('~</?tg-emoji(?: emoji-id="[0-9]+")?>~u','',$body);
     return $title."\n\n".($body!==''?$body."\n\n":'').
         \achbotMessage('instance_content.home_identity').' <code>'.$actor.'</code>';
@@ -140,7 +171,7 @@ function introduction(string $source,int $actor,bool $compact,bool $cancelled,ar
     if ($cancelled) $intro[]=Rich\paragraph(new P\RichLabel(\achbotMessage('legacy_messages.operation_canceled'),true));
     $identity=\achbotMessage('instance_content.home_identity');
     if (!$compact && $source!==$title) {
-        $blocks=compile(withoutFooter($source,$actor));
+        $blocks=paragraphs($source,$actor);
         if ($blocks===null) return null;
         $parts=[];
         foreach ($blocks as $block) {
