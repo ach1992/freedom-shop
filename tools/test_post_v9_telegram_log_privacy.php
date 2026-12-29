@@ -77,6 +77,10 @@ function curl_getinfo($handle, $opt) {
 function curl_exec($handle) {
     $GLOBALS['owned_curl_trace'][]=['exec'];
     $mode=$GLOBALS['owned_curl_mode'];
+    if (isset($GLOBALS['owner_fixture']) && str_ends_with($GLOBALS['owned_curl_options'][CURLOPT_URL],'/getChatMember')) {
+        $GLOBALS['owner_requests'][]=$GLOBALS['owned_curl_options'];
+        return json_encode($GLOBALS['owner_fixture'],JSON_THROW_ON_ERROR);
+    }
     if (curl_errno($handle)!==0) { return false; }
     if (str_contains($mode, 'http_500')) {
         return '{"ok":false,"description":"PRIVATE-TELEGRAM-RESPONSE-SENTINEL"}';
@@ -391,6 +395,28 @@ try {
             throw new RuntimeException('rich_label_wire_'.$entry);
         $passed++;
     }
+    $GLOBALS['achbotTelegramPresentation']['premium_emoji_owner_id']=8001;
+    $GLOBALS['owner_requests']=[];
+    $premiumUser=['id'=>8001,'is_bot'=>false,'is_premium'=>true];
+    foreach ([$premiumUser,['id'=>8001,'is_bot'=>false],['id'=>8002]+$premiumUser,
+        ['is_bot'=>true]+$premiumUser,['is_premium'=>'true']+$premiumUser,[]] as $i=>$user) {
+        $GLOBALS['owner_fixture']=['ok'=>true,'result'=>['status'=>'member','user'=>$user]];
+        foreach (['request','sendFile'] as $entry) {
+            $fn='\\AchBot\\Telegram\\Transport\\'.$entry;
+            $fn('PRIVATE-BOT-TOKEN-SENTINEL-'.$i,$runtime,'sendRichMessage',$input);
+            $wire=$GLOBALS['owned_curl_options'][CURLOPT_POSTFIELDS];
+            if (is_string($wire)) parse_str($wire,$wire);
+            $text=json_decode($wire['rich_message'],true)['blocks'][0]['buttons'][0]['text'];
+            if ($text!==($i===0?$expected:'✅ QA')) throw new RuntimeException('owner_subscription_projection_'.$entry);
+            $passed++;
+        }
+        if (count($GLOBALS['owner_requests'])!==$i+1) throw new RuntimeException('owner_cache_isolation');
+        $lookup=$GLOBALS['owner_requests'][$i];
+        parse_str($lookup[CURLOPT_POSTFIELDS],$params);
+        if ($params!==['chat_id'=>'8001','user_id'=>'8001'] || $lookup[CURLOPT_TIMEOUT]!==2)
+            throw new RuntimeException('owner_lookup_scope');
+    }
+    unset($GLOBALS['owner_fixture'],$GLOBALS['owner_requests']);
     if ($previousPolicy===null) unset($GLOBALS['achbotTelegramPresentation']);
     else $GLOBALS['achbotTelegramPresentation']=$previousPolicy;
 

@@ -55,6 +55,9 @@ $nowpaymentsIpnSecret = '';
 // Use valid Custom Emoji IDs only after checking bot eligibility and Telegram.
 $achbotTelegramPresentation = [
     'premium_emoji_enabled' => false,
+    // For owner-subscription packs, set the verified BotFather owner's ID.
+    // Use $admin only if that account really owns this bot. Omit for Fragment.
+    'premium_emoji_owner_id' => $admin,
     'premium_emoji_ids' => [],  // e.g. '✅' => 'VALID_CUSTOM_EMOJI_ID'
     'button_styles_enabled' => false,
     'button_styles' => [

@@ -295,9 +295,9 @@ function decoratedBlocks(array $node,array $ids,array $styles,int $depth=0): arr
 }
 
 /** Central capture for both form-encoded and multipart Bot API requests. */
-function prepare(string $method, array $payload): array {
+function prepare(string $method, array $payload, bool $useEmoji=true): array {
     $options = policy();
-    $ids = emojiIds($options);
+    $ids = $useEmoji ? emojiIds($options) : [];
     if (!$ids && ($options['button_styles_enabled'] ?? false) !== true) return $payload;
 
     $field = match ($method) {
@@ -329,13 +329,15 @@ function prepare(string $method, array $payload): array {
 }
 
 /** Retry only when Telegram explicitly rejected our presentation extension. */
-function rejectedDecoration($result): bool {
+function rejectedDecoration($result,bool $emojiApplied=true): bool {
     $data = is_object($result) ? (array)$result : $result;
-    if (\AchBot\Telegram\Response\deliveryOutcome($data)['code'] !== 400) return false;
-    $description = strtolower((string)($data['description'] ?? ''));
-    return str_contains($description, 'custom emoji') ||
-        str_contains($description, 'custom_emoji') ||
-        str_contains($description, 'button style') ||
+    $code=\AchBot\Telegram\Response\deliveryOutcome($data)['code'];
+    if (!in_array($code,[400,403],true)) return false;
+    $description = strtolower($data['description']);
+    if ($emojiApplied && (str_contains($description,'custom emoji') || str_contains($description,'custom_emoji') ||
+        preg_match('/\bpremium[ _](?:(?:account|subscription)[ _])?required\b/',$description))) return true;
+    if ($code!==400) return false;
+    return str_contains($description, 'button style') ||
         str_contains($description, 'button_style') ||
         str_contains($description, "can't parse entities");
 }
@@ -345,9 +347,29 @@ function rejectedDecoration($result): bool {
  * Never retry a network timeout, unknown response, rate-limit, or 5xx where
  * the original financial/customer delivery may already have been accepted.
  */
-function dispatch(string $method, array $payload, callable $send) {
+function dispatch(string $method, array $payload, callable $send, ?callable $ownerPremium=null) {
     $decorated = prepare($method, $payload);
+    $options=policy();
+    // Inline icons have no alternative_text. Check before removing a label's
+    // Unicode prefix. Never edit an acknowledged keyboard to repair it later:
+    // that could restore controls already revoked by another request.
+    $plain=null;
+    if ($decorated!==$payload && array_key_exists('premium_emoji_owner_id',$options) && ($options['premium_emoji_enabled']??false)===true) {
+        $plain=prepare($method,$payload,false);
+        if ($plain!==$decorated) {
+            $owner=$options['premium_emoji_owner_id'];
+            $eligible=false;
+            if (is_int($owner) && $owner>0 && $ownerPremium!==null) {
+                try {$eligible=$ownerPremium($owner)===true;}
+                catch (\Throwable) {error_log('achbot_presentation_owner_lookup_unavailable');}
+            }
+            if (!$eligible) $decorated=$plain;
+        }
+    }
     $result = $send($decorated);
-    if ($decorated !== $payload && rejectedDecoration($result)) return $send($payload);
+    if ($decorated!==$payload && \AchBot\Telegram\Response\deliveryOutcome($result)['result']==='rejected') {
+        $plain??=prepare($method,$payload,false);
+        if (rejectedDecoration($result,$decorated!==$plain)) return $send($payload);
+    }
     return $result;
 }

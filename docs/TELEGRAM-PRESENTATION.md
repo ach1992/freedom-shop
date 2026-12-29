@@ -20,6 +20,7 @@ not in catalog entries or a shared public file. The documented sample in
 ```php
 $achbotTelegramPresentation = [
     'premium_emoji_enabled' => false,
+    'premium_emoji_owner_id' => $admin, // only when the verified BotFather owner is $admin
     'premium_emoji_ids' => [
         // '✅' => '1234567890123456789', // replace with actual checked ID
     ],
@@ -37,10 +38,38 @@ $achbotTelegramPresentation = [
 
 Use a separate policy for each bot. Turning either flag on intentionally
 changes **presentation**, so requires owner approval and a safe test bot.
-There is no automatic Premium owner-entitlement check: Telegram enforces
-whether the bot can use Custom Emoji. Bot API IDs are decimal strings;
+For owner-subscription packs set `premium_emoji_owner_id` to the verified
+positive integer BotFather owner ID in the private policy. It can differ
+from the installation administrator. Omit the key to preserve the existing
+provider-only path for bots using Fragment. Telegram enforces eligibility.
+Bot API IDs are decimal strings;
 use `getCustomEmojiStickers` with an authorized test token to verify
 availability and the intended Unicode fallback before enabling.
+
+### Subscription expiry and renewal
+
+When the owner key is set, a mapped outgoing decoration checks the
+[owner's User flag](https://core.telegram.org/bots/api#user) through
+[getChatMember](https://core.telegram.org/bots/api#getchatmember) in that
+owner's private bot conversation. This is a conservative presentation hint.
+It cannot discover bot ownership. Confirm private lookup support on the
+target bot before rollout. An invalid configured ID, missing Premium flag,
+wrong identity, unavailable lookup or lookup timeout keeps the original
+Unicode labels, body and captions, with independent button colors intact.
+The check never uses the customer's Premium state. Inline icons have no
+alternative-text field, so the choice is made before transmission.
+
+Only changed emoji presentations need a lookup. It has a two-second timeout.
+The boolean is reused for 30 seconds in the same PHP execution and, if APCu
+is enabled, across workers sharing that cache. Without APCu the first such
+send in each new request can incur a lookup. Respect a longer retry hint
+on failed probes within the same cache. The next fresh positive observation
+restores the pack automatically. A cached positive may briefly outlive the
+subscription. Silent provider stripping during that interval can leave an
+inline label without its icon. Never replay a successful send or overwrite
+a potentially retired keyboard. No retroactive changes to message history.
+Only optional decoration is covered. Preserve independently authored custom
+entities and the separate broadcast content recovery contract.
 
 ## Rendering contract
 
@@ -68,8 +97,9 @@ availability and the intended Unicode fallback before enabling.
   subscription/config bytes, and unrecognized methods are not transformed.
 
 When a decorated request is **explicitly rejected** with Telegram error
-400 for a custom emoji, button-style, or entity-format error, the original
-payload is sent **once**. An uncertain delivery (timeout, invalid response,
+400 for a button-style or entity-format error, or 400/403 for an
+emoji-specific or Premium-required error when emoji were added, the original
+payload is sent **once**. A generic 403 never triggers fallback. An uncertain delivery (timeout, invalid response,
 HTTP 429, 5xx) is **never retried by this layer**: a previous send may have
 been accepted, and the existing financial delivery journal remains authoritative.
 Fallback does not mutate saved content, nor retroactively edit messages.
