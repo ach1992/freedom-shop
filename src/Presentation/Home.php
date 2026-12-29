@@ -6,9 +6,10 @@ use AchBot\Presentation\AdminRich as Rich;
 use AchBot\Telegram\Conversation;
 use AchBot\Telegram\Presentation;
 use AchBot\Telegram\Response;
+use AchBot\Presentation\HomeIntro;
 
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
-require_once __DIR__.'/AdminRich.php';
+require_once __DIR__.'/HomeIntro.php';
 require_once __DIR__.'/../Telegram/Conversation.php';
 require_once __DIR__.'/../Telegram/Markup.php';
 require_once __DIR__.'/../Telegram/Presentation.php';
@@ -47,10 +48,10 @@ function rows(array $source): array {
     return array_merge($rows,$rest);
 }
 
-/** Keep authored HTML intact on the ordinary path. No lossy tag stripping. */
-function document(string $html,string $keys): ?array {
+/** Unsupported formatting stays intact on the ordinary path. */
+function document(string $html,string $keys,int $actor,bool $compact=false,bool $cancelled=false): ?array {
     $policy=Presentation\policy();
-    if (($policy['rich_home_enabled']??false)!==true || str_contains($html,'<')) return null;
+    if (($policy['rich_home_enabled']??false)!==true || $actor<=0) return null;
     $source=json_decode($keys,true)['inline_keyboard']??null;
     if (!is_array($source) || !$source || !array_is_list($source)) return null;
     $blocks=Presentation\richButtonRows(rows($source));
@@ -65,11 +66,9 @@ function document(string $html,string $keys): ?array {
         unset($button);
     }
     unset($block);
-    $title=\achbotMessage('instance_content.default_return');
-    $intro=[Rich\heading(new Presentation\RichLabel($title,true))];
-    if ($html===$title) $html=\achbotMessage('instance_content.default_start');
-    if ($html==='') return null;
-    $intro[]=Rich\paragraph(html_entity_decode($html,ENT_QUOTES|ENT_HTML5,'UTF-8'));
+    $intro=HomeIntro\introduction($html,$actor,$compact,$cancelled,
+        is_array($policy['home_icons']??null)?$policy['home_icons']:[]);
+    if ($intro===null) return null;
     $all=array_merge($intro,$blocks);
     if (!Rich\fits(...Rich\cost($all))) return null;
     // Home introductions can include public help URLs and mentions.
@@ -83,8 +82,8 @@ function document(string $html,string $keys): ?array {
 
 /** Only disposable Home screens use this path. Preserve the existing
  * exact-target replacement semantics and never replay an uncertain send. */
-function present(string $html,string $keys,int $actor,?int $edit=null): void {
-    $rich=document($html,$keys);
+function present(string $html,string $keys,int $actor,?int $edit=null,bool $compact=false,bool $cancelled=false): void {
+    $rich=document($html,$keys,$actor,$compact,$cancelled);
     if ($rich!==null) {
         if ($edit!==null) {
             $report=Conversation\replaceTransientResult($actor,$edit,$rich,null);
@@ -95,6 +94,9 @@ function present(string $html,string $keys,int $actor,?int $edit=null): void {
         }
         if ($outcome['result']!=='rejected' || !in_array($outcome['code'],[400,404],true)) return;
     }
+    if ((Presentation\policy()['rich_home_enabled']??false)===true)
+        $html=HomeIntro\ordinary($html,$actor,$compact);
+    if ($cancelled) $html=\achbotMessage('legacy_messages.operation_canceled')."\n\n".$html;
     if ($edit!==null) Conversation\replaceTransient($actor,$edit,$html,$keys);
     else \sendMessage($html,$keys,'HTML',$actor);
 }
@@ -104,9 +106,20 @@ function present(string $html,string $keys,int $actor,?int $edit=null): void {
 function bodyActions(object $message): ?array {
     $blocks=$message->rich_message->blocks??null;
     if (!is_array($blocks) || isset($message->reply_markup) ||
-        ($blocks[0]->type??null)!=='heading' || ($blocks[1]->type??null)!=='paragraph') return null;
+        ($blocks[0]->type??null)!=='heading') return null;
+    $at=1;
+    while (($blocks[$at]->type??null)==='paragraph') $at++;
+    if (($blocks[$at]->type??null)==='details') {
+        foreach ($blocks[$at]->blocks??[] as $child) if (($child->type??null)!=='paragraph') return null;
+        $at++;
+    }
+    if (($blocks[$at]->type??null)==='table') {
+        $cells=$blocks[$at]->cells??null;
+        if (!is_array($cells) || count($cells)!==1 || !is_array($cells[0]??null) || count($cells[0])!==2) return null;
+        $at++;
+    } elseif ($at!==2 || $blocks[1]->type!=='paragraph') return null;
     $actions=[];
-    foreach (array_slice($blocks,2) as $block) {
+    foreach (array_slice($blocks,$at) as $block) {
         if (($block->type??null)!=='buttons' || !is_array($block->buttons??null)) return null;
         foreach ($block->buttons as $button) {
             $action=$button->callback_data??null;

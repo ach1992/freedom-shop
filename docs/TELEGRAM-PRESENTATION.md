@@ -158,8 +158,23 @@ into the approved Rich Home. Leave it off to retain the ordinary keyboard.
 No schema change is required. Repeat start, Home navigation and cancellation
 use the existing menu for the current actor. The single first-start welcome
 packet, notices carrying a keyboard and durable evidence keep their original
-contracts. An ordinary HTML introduction with markup, an unsupported menu
-or an oversized document uses the ordinary keyboard. A definitive Rich
+contracts. The standalone start screen shows the introduction. A blank
+line separates its visible first paragraph from the initially closed
+details. A single paragraph stays visible. Home navigation omits the
+introduction. Both variants keep the current actor's decimal Telegram ID
+as code in a separate one-row table above the buttons. An actual editor
+cancellation gets independent feedback. The legacy identity footer is
+removed only when it matches the current actor and the catalogue label.
+
+Keep using the existing start-message editor. On opted-in installations,
+supported Telegram formatting is saved as a Rich paragraph template in
+the same setting. It retains unresolved placeholders, inline formatting,
+web links and explicit emoji with their alternatives. User input cannot
+supply menu actions. Existing plain text and HTML need no migration.
+The ordinary view is derived from the template. The separate return
+message still applies to ordinary navigation. Unsupported formatting
+(e.g. preformatted blocks), an unsupported menu or an oversized document
+uses the ordinary keyboard. A definitive Rich
 rejection (400 or 404) may also fall back on this screen. Never repeat
 an uncertain send or retire a source on that basis.
 
@@ -172,7 +187,10 @@ confirmation still requires its own original proof and business checks.
 
 For the subscription-backed Solar icons set `premium_emoji_enabled`, the
 verified `premium_emoji_owner_id` and `home_icons` in that same policy.
-Each key is the **exact original leading grapheme** from the catalogue.
+Use the **exact original grapheme** as the key for approved icons in
+the introduction and labels, including both ends of paired decorations.
+Use the semantic key `identity` for the ID card to keep it distinct from
+support tickets. Use Solar Line add-circle for both agency request signs.
 Each value contains a decimal string `id` and the sticker's own `emoji`
 from getCustomEmojiStickers. Use text-color Solar Default gift and
 shopping-bag-1 on the two colored actions and Solar Line home-3 and Line

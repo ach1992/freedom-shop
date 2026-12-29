@@ -69,7 +69,7 @@ try {
                 $markup=achbotMainMenuForContext($db,['isAdmin'=>false,'is_agent'=>0,'freetrial'=>'used'],
                     $uid,9001,['testAccount'=>'off','sellState'=>'on']);
                 unset($u->callback_query->message->reply_markup);
-                $doc=\AchBot\Presentation\Home\document('Home',$markup);
+                $doc=\AchBot\Presentation\Home\document('Home',$markup,$uid);
                 $u->callback_query->message->rich_message=json_decode(json_encode($doc,JSON_THROW_ON_ERROR));
             }
             return [achbotTrialOfferHandle($db,$uid,$u,55),$GLOBALS['events']];

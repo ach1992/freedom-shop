@@ -27,6 +27,9 @@ function achbotInstanceStored(array $state,string $field): ?string {
     $messages=$state['instanceMessages']??null;
     if (is_array($messages) && array_key_exists($field,$messages)) {
         $value=$messages[$field];
+        if ($field==='start_message' && is_array($value) && ($value['format']??null)==='rich' &&
+            is_array($value['blocks']??null))
+            $value=['format'=>'html','text'=>\AchBot\Presentation\HomeIntro\fallback($value['blocks'])];
         if (is_array($value) && ($value['format']??null)==='html' && is_string($value['text']??null) &&
             trim($value['text'])!=='' && mb_check_encoding($value['text'],'UTF-8') && strlen($value['text'])<=20000)
             return $value['text'];
@@ -169,6 +172,9 @@ function achbotHandleInstanceContent($update,$data,$text,array $cachedUser): boo
             sendMessage(achbotMessage('instance_content.invalid_message'),$cancelKey,'HTML');return true;
         }
         $value=['format'=>'html','text'=>$html];
+        if ($field==='start_message' && (\AchBot\Telegram\Presentation\policy()['rich_home_enabled']??false)===true &&
+            strlen($html)<=20000 && ($blocks=\AchBot\Presentation\HomeIntro\compile($html))!==null)
+            $value=['format'=>'rich','blocks'=>$blocks];
     } else {
         $value=\AchBot\Presentation\Text\destinationUrl($text);
         if($value===''){sendMessage(achbotMessage('instance_content.invalid_destination'),$cancelKey,'HTML');return true;}

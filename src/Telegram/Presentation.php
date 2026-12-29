@@ -229,34 +229,35 @@ function decoratedMarkup($markup, array $policy, array $ids) {
  * Free text, existing native entities and previously stored JSON stay literal.
  */
 final readonly class RichLabel implements \JsonSerializable {
-    public function __construct(public string $text,public bool $home=false) {}
+    public function __construct(public string $text,public bool $home=false,
+        public ?string $iconName=null,public ?string $customId=null) {}
     public function jsonSerialize(): string {return $this->text;}
 
-    /** Telegram validates the pack's own alternative emoji. Only the prefix
-     * is an icon. A plain retry always serializes the original catalogue text. */
-    public function homeText(array $icons): string|array {
-        if (!$icons || !preg_match('/\A(\X)(.*)\z/us',$this->text,$m)) return $this->text;
-        $icon=$icons[$m[1]]??null;
-        if (!is_array($icon) || !is_string($icon['id']??null) ||
-            !preg_match('/\A[1-9][0-9]{0,19}\z/D',$icon['id']) ||
-            !is_string($icon['emoji']??null) || !preg_match('/\A\X\z/u',$icon['emoji'])) return $this->text;
-        $parts=[['type'=>'custom_emoji','custom_emoji_id'=>$icon['id'],'alternative_text'=>$icon['emoji']]];
-        if ($m[2]!=='') $parts[]=$m[2];
-        return $parts;
-    }
-
+    /** Decorate every mapped grapheme, including paired button icons.
+     * Telegram validates each pack alternative. Plain serialization always
+     * returns the complete original label. */
     public function decorated(array $ids): string|array {
         if (!$ids || !preg_match_all(DISPLAY_TOKEN,$this->text,$matches,PREG_OFFSET_CAPTURE)) return $this->text;
         $parts=[];$start=0;
         foreach ($matches[0] as [$glyph,$offset]) {
-            if (!isset($ids[$glyph])) continue;
+            if ($this->home) {
+                $icon=$this->customId!==null?['id'=>$this->customId,'emoji'=>$glyph]:($ids[$this->iconName??$glyph]??null);
+                if (!is_array($icon) || !is_string($icon['id']??null) ||
+                    !preg_match('/\A[1-9][0-9]{0,19}\z/D',$icon['id']) ||
+                    !is_string($icon['emoji']??null) || !preg_match('/\A\X\z/u',$icon['emoji']) ||
+                    !preg_match('/\A\X\z/u',$glyph)) continue;
+                $id=$icon['id'];$alt=$icon['emoji'];
+            } else {
+                if (!isset($ids[$glyph])) continue;
+                $id=$ids[$glyph];$alt=$glyph;
+            }
             if ($offset>$start) $parts[]=substr($this->text,$start,$offset-$start);
-            $parts[]=['type'=>'custom_emoji','custom_emoji_id'=>$ids[$glyph],'alternative_text'=>$glyph];
+            $parts[]=['type'=>'custom_emoji','custom_emoji_id'=>$id,'alternative_text'=>$alt];
             $start=$offset+strlen($glyph);
         }
         if (!$parts) return $this->text;
         if ($start<strlen($this->text)) $parts[]=substr($this->text,$start);
-        return $parts;
+        return $this->home && count($parts)===1?$parts[0]:$parts;
     }
 }
 
@@ -293,7 +294,7 @@ function decoratedBlocks(array $node,array $ids,array $styles,int $depth=0,array
     foreach ($node as $key=>$value) {
         if (!is_int($key) && !in_array($key,['text','summary','credit','caption','blocks','items','cells','button','buttons'],true)) continue;
         if ($value instanceof RichLabel) {
-            $text=$value->home?$value->homeText($homeIcons):$value->decorated($ids);
+            $text=$value->decorated($value->home?$homeIcons:$ids);
             if (is_array($text)) $changes[$key]=$text;
             if (!$value->home && $key==='text' && !isset($node['style']) && is_string($node['callback_data']??null)) {
                 $style=validButtonStyle($styles[$node['callback_data']]??null);

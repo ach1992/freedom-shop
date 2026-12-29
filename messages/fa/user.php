@@ -1044,6 +1044,7 @@ return [
         'default_welcome' => '👋 به ربات خوش آمدید!',
         'default_start' => 'لطفاً گزینه موردنظر خود را از منوی زیر انتخاب کنید.',
         'default_return' => '🏠 منوی اصلی',
+        'home_identity' => '🎫 شناسه عددی شما:',
         'help_button' => '📚 کانال آموزش و راهنما',
         'support_button' => '🎫 تیکت پشتیبانی',
     ],
