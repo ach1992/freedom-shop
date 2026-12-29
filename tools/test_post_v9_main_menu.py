@@ -87,6 +87,13 @@ $achbotTelegramPresentation=['rich_home_enabled'=>true,'premium_emoji_enabled'=>
 $rich=\AchBot\Presentation\Home\document($lead,$keys);
 if (!$rich || !$rich['is_rtl'] || count($rich['blocks'])>500 ||
     \AchBot\Presentation\Home\document('<b>formatted</b>',$keys)!==null) throw new LogicException('home_projection');
+require_once $root.'/src/Admin/InstanceContent.php';
+$intro=achbotInstanceMessage(['instanceMessages'=>['start_message'=>'HELPCHANNEL & SUPPORTID'],
+    'helpChannel'=>'https://t.me/example','supportID'=>'@fixture_help'],'start_message');
+$linked=\AchBot\Presentation\Home\document($intro,$keys);
+if (($linked['skip_entity_detection']??false) ||
+    ($linked['blocks'][1]['text']??null)!=='https://t.me/example & @fixture_help')
+    throw new LogicException('home_link_detection');
 $wire=['chat_id'=>$from_id,'rich_message'=>$rich];
 foreach ([true,false,true] as $flag) {
     $sent=[];
@@ -128,6 +135,18 @@ $retry=[];
 if (count($retry)!==2 || $retry[1]!==$wire) throw new LogicException('pack_rejection');
 $plainRows=array_column(array_slice($rich['blocks'],2),'buttons');
 
+function sendMessage($body,$keys,$mode,$actor) {
+    $GLOBALS['delivery'][]=[is_array($body),$keys,$actor];
+    return $GLOBALS['answer'];
+}
+foreach ([400,404,403,429,500,null] as $code) {
+    $delivery=[];
+    $answer=$code===null?null:(object)['ok'=>false,'error_code'=>$code,'description'=>'fixture'];
+    \AchBot\Presentation\Home\present($lead,$keys,$from_id);
+    $expected=[[true,null,$from_id]];
+    if (in_array($code,[400,404],true)) $expected[]=[false,$keys,$from_id];
+    if ($delivery!==$expected) throw new LogicException('home_delivery');
+}
 function editText($messageId,$body,$keys,$mode) {
     $GLOBALS['education']=['body'=>$body,'rows'=>json_decode($keys,true,512,JSON_THROW_ON_ERROR)['inline_keyboard'],'mode'=>$mode];
 }
@@ -243,6 +262,11 @@ def check(root: Path = ROOT) -> dict:
             def actions(rows):
                 return sorted((b.get('callback_data',''),b.get('url',''),b['text']) for row in rows for b in row)
             assert actions(result['rich']) == actions(expected),name
+            if name in ('eligible_trial','ordinary'):
+                first = [['getTestAccount']] if name == 'eligible_trial' else []
+                assert [[b.get('callback_data') for b in row] for row in result['rich']] == first + [
+                    ['buySubscription','mySubscriptions'], ['increaseMyWallet','myInfo'],
+                    ['reciveApplications','inviteFriends'], ['requestAgency']],name
             for row in result['rich']:
                 for b in row:
                     style={'buySubscription':'primary','getTestAccount':'success','trialOffer':'success'}.get(b.get('callback_data'))

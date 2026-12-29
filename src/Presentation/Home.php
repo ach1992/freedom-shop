@@ -72,7 +72,9 @@ function document(string $html,string $keys): ?array {
     $intro[]=Rich\paragraph(html_entity_decode($html,ENT_QUOTES|ENT_HTML5,'UTF-8'));
     $all=array_merge($intro,$blocks);
     if (!Rich\fits(...Rich\cost($all))) return null;
-    $rich=Rich\document($all);
+    // Home introductions can include public help URLs and mentions.
+    // Retain Telegram's default entity detection for this customer surface.
+    $rich=['blocks'=>$all,'is_rtl'=>true];
     // The pack's alternative may contain a variation selector absent from
     // the original. Budget both representations before the first request.
     $wire=Presentation\prepare('sendRichMessage',['rich_message'=>$rich])['rich_message'];
