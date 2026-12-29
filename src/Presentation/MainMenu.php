@@ -2,6 +2,7 @@
 /** Existing main menu with an explicit recipient context. No Telegram I/O. */
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
 require_once __DIR__.'/Text.php';
+require_once __DIR__.'/Home.php';
 require_once __DIR__.'/../Purchase/AgentPricing.php';
 require_once __DIR__.'/../../messages/loader.php';
 

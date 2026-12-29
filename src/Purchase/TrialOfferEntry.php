@@ -2,6 +2,7 @@
 declare(strict_types=1);
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
 require_once __DIR__.'/TrialOffers.php';
+require_once __DIR__.'/../Presentation/Home.php';
 require_once __DIR__.'/../Broadcast/TrialEntry.php';
 require_once __DIR__.'/../Telegram/Conversation.php';
 require_once __DIR__.'/../../messages/loader.php';
@@ -201,7 +202,9 @@ function achbotTrialOfferHandle(mysqli $db,int $userId,$update,int $messageId): 
         preg_match('/\AtoE_[0-9]+_[0-9]+\z/D',$data) ||
         preg_match('/\AtoC_([1-9a-z][0-9a-z]{0,6})_(0|[1-9a-z][0-9a-z]{0,6})_(0|[1-9a-z][0-9a-z]{0,6})_([0-9a-f]{32})\z/D',$data,$confirm))) return false;
     if (!achbotWebhookIngressAuthenticated() ||
-        !\AchBot\Telegram\Conversation\verifiedCallback($update,$userId,$messageId)) return true;
+        !\AchBot\Telegram\Conversation\verifiedCallback($update,$userId,$messageId,
+            $data==='trialOffer' && isset($update->callback_query->message->rich_message) &&
+            isset(\AchBot\Presentation\Home\bodyActions($update->callback_query->message)['trialOffer']))) return true;
     $admitted=false;
     try {
         if (isset($confirm) && $confirm) {

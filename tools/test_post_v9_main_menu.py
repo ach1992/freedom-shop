@@ -71,12 +71,63 @@ require_once $root.'/src/Presentation/MainMenu.php';
 require_once $root.'/tools/source_scan.php';
 eval(achbotExtractFunction($root.'/config.php','getMainKeys'));
 $rows=json_decode(getMainKeys(),true,512,JSON_THROW_ON_ERROR)['inline_keyboard'];
-// No route is migrated. Every existing role/feature combination must
+// Every existing role/feature combination must
 // have a lossless optional projection, including persisted custom buttons.
 require_once $root.'/src/Telegram/Presentation.php';
 $blocks=\AchBot\Telegram\Presentation\richButtonRows($rows);
 if ($blocks===null || json_encode(array_column($blocks,'buttons'))!==json_encode($rows))
     throw new RuntimeException('rich_menu_projection_mismatch');
+function achbotWebhookIngressAuthenticated(): bool {return $GLOBALS['signed']??true;}
+$botToken='123:fixture';
+$keys=getMainKeys();
+$lead=achbotMessage('instance_content.default_start');
+if (\AchBot\Presentation\Home\document($lead,$keys)!==null) throw new LogicException('unexpected_default');
+$achbotTelegramPresentation=['rich_home_enabled'=>true,'premium_emoji_enabled'=>true,
+    'premium_emoji_owner_id'=>9001,'home_icons'=>['🏠'=>['id'=>'13','emoji'=>'🏠'],'🔐'=>['id'=>'14','emoji'=>'👤'],'🎁'=>['id'=>'15','emoji'=>'🎁']]];
+$rich=\AchBot\Presentation\Home\document($lead,$keys);
+if (!$rich || !$rich['is_rtl'] || count($rich['blocks'])>500 ||
+    \AchBot\Presentation\Home\document('<b>formatted</b>',$keys)!==null) throw new LogicException('home_projection');
+$wire=['chat_id'=>$from_id,'rich_message'=>$rich];
+foreach ([true,false,true] as $flag) {
+    $sent=[];
+    \AchBot\Telegram\Presentation\dispatch('sendRichMessage',$wire,
+        static function($payload) use (&$sent) {$sent[]=$payload;return (object)['ok'=>true];},
+        static fn($id)=>$id===9001 && $flag);
+    if (count($sent)!==1) throw new LogicException('home_duplicate');
+    $result=json_decode(json_encode($sent[0]['rich_message'],JSON_THROW_ON_ERROR));
+    $profile=null;
+    foreach (array_slice($result->blocks,2) as $row) foreach ($row->buttons as $item)
+        if (($item->callback_data??null)==='myInfo') $profile=$item->text;
+    if ($flag && ($profile[0]->alternative_text??null)!=='👤') throw new LogicException('pack_alternative');
+    if (!$flag && json_encode($result)!==json_encode($rich)) throw new LogicException('unicode_not_restored');
+    if ($flag && ($result->blocks[0]->text[0]->custom_emoji_id??'')!=='13') throw new LogicException('owner_decorations');
+}
+$source=(object)['rich_message'=>$result,'message_id'=>63,'from'=>(object)['is_bot'=>true,'id'=>123],
+    'chat'=>(object)['type'=>'private','id'=>$from_id]];
+$frame=(object)['message'=>$source,'from'=>(object)['is_bot'=>false,'id'=>$from_id]];
+$update=(object)['callback_query'=>$frame];
+foreach ($rows as $row) foreach ($row as $b) {
+    if (!isset($b['callback_data'])) continue;
+    $frame->data=$b['callback_data'];
+    if (!\AchBot\Presentation\Home\admitted($update,$from_id,63,static fn()=>$keys) ||
+        \AchBot\Presentation\Home\admitted($update,$from_id,62,static fn()=>$keys) ||
+        \AchBot\Presentation\Home\admitted($update,$from_id,63,static fn()=>'{}') ||
+        \AchBot\Telegram\Conversation\verifiedCallback($update,$from_id,63)) throw new LogicException('body_proof');
+}
+$frame->data='myInfo';$signed=false;
+if (\AchBot\Presentation\Home\admitted($update,$from_id,63,static fn()=>$keys)) throw new LogicException('unsigned');
+$signed=true;$source->from->id=124;
+if (\AchBot\Presentation\Home\admitted($update,$from_id,63,static fn()=>$keys)) throw new LogicException('foreign_bot');
+$source->from->id=123;$frame->data='walletGift';
+if (\AchBot\Presentation\Home\admitted($update,$from_id,63,static fn()=>$keys)) throw new LogicException('forged');
+$retry=[];
+\AchBot\Telegram\Presentation\dispatch('sendRichMessage',$wire,static function($packet) use (&$retry) {
+    $retry[]=$packet;
+    return (object)['ok'=>false,'error_code'=>400,'description'=>'Bad Request: RICH_MESSAGE_EMOJI_INVALID'];
+},static fn()=>true);
+if (count($retry)!==2 || $retry[1]!==$wire) throw new LogicException('pack_rejection');
+$plainRows=array_column(array_slice($rich['blocks'],2),'buttons');
+
 function editText($messageId,$body,$keys,$mode) {
     $GLOBALS['education']=['body'=>$body,'rows'=>json_decode($keys,true,512,JSON_THROW_ON_ERROR)['inline_keyboard'],'mode'=>$mode];
 }
@@ -87,7 +138,7 @@ $start=strpos($source,"if(\$data == 'reciveApplications')");
 $end=strpos($source,'// Final ordinary-editor cancellation',$start);
 if ($start===false || $end===false) throw new RuntimeException('fixture_education_source_missing');
 eval(substr($source,$start,$end-$start));
-echo json_encode(['home'=>$rows,'education'=>$education],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+echo json_encode(['home'=>$rows,'rich'=>$plainRows,'education'=>$education],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
 '''
 
 
@@ -189,6 +240,13 @@ def check(root: Path = ROOT) -> dict:
             assert proc.returncode == 0, (name,proc.stderr)
             result=json.loads(proc.stdout)
             assert result["home"] == expected, (name,result["home"],expected)
+            def actions(rows):
+                return sorted((b.get('callback_data',''),b.get('url',''),b['text']) for row in rows for b in row)
+            assert actions(result['rich']) == actions(expected),name
+            for row in result['rich']:
+                for b in row:
+                    style={'buySubscription':'primary','getTestAccount':'success','trialOffer':'success'}.get(b.get('callback_data'))
+                    assert b.get('style')==style,(name,b)
             assert all(result["home"]), (name,"empty rows")
             assert not any(b.get("url")=="https://t.me/fixture_help" for row in result["home"] for b in row),name
             app=[] if spec.get("no_apps") else [[{"text":"Fixture app","url":"https://fixture.invalid/app"}]]

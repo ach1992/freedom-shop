@@ -269,14 +269,14 @@ if (($isStart??false) || (!isset($update->callback_query) && $text==='/start') |
     if ($customerShortcut===null && $data==='navHome') {
         // This button is produced only for disposable catalogue/list screens.
         if ($abandoned!=='inline' && \AchBot\Telegram\Conversation\verifiedCallback($update,$menuActor,(int)$message_id))
-            \AchBot\Telegram\Conversation\replaceTransient($menuActor,(int)$message_id,$home,getMainKeys());
-        else sendMessage($home,getMainKeys(),'HTML');
+            \AchBot\Presentation\Home\present($home,getMainKeys(),$menuActor,(int)$message_id);
+        else \AchBot\Presentation\Home\present($home,getMainKeys(),(int)$from_id);
     } elseif ($customerShortcut===null && ($typedHome || (isset($data) &&
         ($data == "mainMenu" || $data == "evidenceHome" || $paymentHome)))) {
         // Legacy Home buttons can be on untracked financial/support evidence.
         // Always send the actor's own menu; never edit/delete the source or
         // read another customer's invoice merely to navigate Home.
-        sendMessage($home, getMainKeys(), 'HTML');
+        \AchBot\Presentation\Home\present($home,getMainKeys(),(int)$from_id);
 
     } else {
 
@@ -298,7 +298,7 @@ if (($isStart??false) || (!isset($update->callback_query) && $text==='/start') |
         // A failed or concurrent claim does not prevent ordinary navigation.
         // The winning claim owns the single welcome packet with the ordinary menu keyboard.
         if (!$isFirstStart && $customerShortcut===null)
-            sendMessage($home,getMainKeys(),'HTML');
+            \AchBot\Presentation\Home\present($home,getMainKeys(),(int)$from_id);
     }
 
     if ($customerShortcut===null && !$paymentHome)
@@ -760,7 +760,8 @@ if($data=="inviteFriends" || $data==="inviteFriendsEvidence"){
             // and never retire a durable evidence message.
             $msgId=\AchBot\Telegram\Conversation\acknowledgedMessage($res,$actor);
             if ($data!=='inviteFriendsEvidence' && $msgId!==null && $msgId!==$source->message_id &&
-                \AchBot\Telegram\Conversation\verifiedCallback($update,$actor,$source->message_id)) {
+                \AchBot\Telegram\Conversation\verifiedCallback($update,$actor,$source->message_id,
+                    isset(\AchBot\Presentation\Home\bodyActions($source)['inviteFriends']))) {
                 try {delMessage($source->message_id,$actor);} catch(Throwable $ignored){}
             }
 
@@ -1525,7 +1526,7 @@ if ($text===\achbotMessage('legacy_buttons.cancel') &&
     if ($abandoned==='inline') $home=achbotMessage('legacy_messages.operation_canceled')."\n\n".$home;
     else \AchBot\Telegram\Conversation\removeReplyKeyboard($abandoned==='idle'
         ?achbotCurrentMessage('reached_main_menu'):achbotMessage('legacy_messages.operation_canceled'));
-    sendMessage($home, getMainKeys(), 'HTML');
+    \AchBot\Presentation\Home\present($home,getMainKeys(),(int)$from_id);
     return;
 }
 

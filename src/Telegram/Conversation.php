@@ -79,7 +79,7 @@ function replaceTransient(int $actor,int $message,string|array $text,string $key
  * from uncertainty; other callers retain the existing nullable-ID contract.
  * @return array{message_id:?int,edit_outcome:array}
  */
-function replaceTransientResult(int $actor,int $message,string|array $text,string $keys,bool $retireRejectedControls=false,?callable $bind=null): array {
+function replaceTransientResult(int $actor,int $message,string|array $text,?string $keys,bool $retireRejectedControls=false,?callable $bind=null): array {
     try {$result=\editText($message,$text,$keys,'HTML',$actor);} catch (\Throwable $ignored) {$result=null;}
     $outcome=\AchBot\Telegram\Response\messageDeliveryOutcome($result,(string)$actor,$message);
     $report=['message_id'=>null,'edit_outcome'=>$outcome];

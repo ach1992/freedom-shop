@@ -6,7 +6,7 @@ not a message/router, financial state, or content migration.
 
 ## Default and authority
 
-With both presentation switches disabled, the shared **transport** is
+With all presentation switches disabled, the shared **transport** is
 an identity transform: payloads, JSON keyboards, callback data, ReplyKeyboard
 press text, outgoing method, recipient, timeout and return contracts remain
 unchanged. This guarantee is about the optional transport decoration layer;
@@ -36,7 +36,7 @@ $achbotTelegramPresentation = [
 ];
 ```
 
-Use a separate policy for each bot. Turning either flag on intentionally
+Use a separate policy for each bot. Turning a flag on intentionally
 changes **presentation**, so requires owner approval and a safe test bot.
 For owner-subscription packs set `premium_emoji_owner_id` to the verified
 positive integer BotFather owner ID in the private policy. It can differ
@@ -132,7 +132,7 @@ ACK; final publication is a separate explicit send.
 
 Existing inline keyboards use the same decoration and callback ownership
 rules. Regular HTML emoji conversion does not rewrite structured rich
-content. There is no automatic rich-to-plain fallback, especially after
+content. The shared transport does not automatically downgrade Rich content, especially after
 an unknown send/edit outcome. The provider response and exact message
 identity remain authoritative. A known optional keyboard decoration rejection
 may reuse the original rich request under the existing policy.
@@ -150,6 +150,37 @@ Those durable workflows must qualify their own rich payload and lifecycle
 before activation; real endpoint and device rendering remain separate
 acceptance evidence. No new database fields or installation flags are required. Visible migrations require
 their own approved design.
+
+### Customer Home
+
+Set `rich_home_enabled` to true in the private presentation policy to opt
+into the approved Rich Home. Leave it off to retain the ordinary keyboard.
+No schema change is required. Repeat start, Home navigation and cancellation
+use the existing menu for the current actor. The single first-start welcome
+packet, notices carrying a keyboard and durable evidence keep their original
+contracts. An ordinary HTML introduction with markup, an unsupported menu
+or an oversized document uses the ordinary keyboard. A definitive Rich
+rejection (400 or 404) may also fall back on this screen. Never repeat
+an uncertain send or retire a source on that basis.
+
+Eligible trial, purchase/subscriptions, wallet/account and learning/referral
+lead the menu. Other role, utility, custom and support rows keep their
+actions. Trial uses `success` and purchase uses `primary`. Other buttons
+use the client theme. Only disposable Home bodies qualify for Home callback
+proof. The action must also be present on the actor's current menu. Trial
+confirmation still requires its own original proof and business checks.
+
+For the subscription-backed Solar icons set `premium_emoji_enabled`, the
+verified `premium_emoji_owner_id` and `home_icons` in that same policy.
+Each key is the **exact original leading grapheme** from the catalogue.
+Each value contains a decimal string `id` and the sticker's own `emoji`
+from getCustomEmojiStickers. Use text-color Solar Default gift and
+shopping-bag-1 on the two colored actions and Solar Line home-3 and Line
+icons for the remaining labels. Verify the returned document and text
+color on a dedicated test bot. Do not publish private installation mappings.
+Custom labels remain literal. Missing mappings, unavailable owner Premium
+or rejected emoji retain the original catalogue glyphs even if a sticker
+uses a different alternative. See [subscription expiry](#subscription-expiry-and-renewal).
 
 ### Optional structured labels and navigation rows
 
