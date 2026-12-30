@@ -2039,8 +2039,11 @@ def main():
                     notice=int(sql(f"SELECT id FROM payment_followup_intents WHERE wallet_entry_id={entry} AND role='customer'"))
                     assert php(mode,'followup',id=notice,reward_recipient=uid)=='acknowledged'
                     assert php(mode,'followup',id=notice,reward_recipient=uid)=='acknowledged'
-                    sent=sql(f"SELECT HEX(text) FROM fixture_followup WHERE intent_id={notice} AND recipient='{uid}' AND keys_json IS NULL")
-                    doc=json.loads(bytes.fromhex(sent))
+                    def reward_notice(intent):
+                        sent,keys=sql(f"SELECT HEX(text),HEX(keys_json) FROM fixture_followup WHERE intent_id={intent} AND recipient='{uid}'").split('\t')
+                        assert json.loads(bytes.fromhex(keys))=={'inline_keyboard':[[dict(text=catalog_message('labels.home'),callback_data='evidenceHome')]]}
+                        return bytes.fromhex(sent).decode()
+                    doc=json.loads(reward_notice(notice))
                     first,second=doc['blocks'][0]['cells']
                     assert '35\u00a0' in str(first[0]['text'][1]) and '9,965\u00a0' in second[0]['text'][1]['text'],doc
                     assert balance()==9965 and len(requests)==wire
@@ -2144,6 +2147,10 @@ def main():
                                 report=php(mode,'promotion_report',rule=pr)
                                 assert report['partial']==1 and report['completed']==0 and report['bonus']==17 and report['pending']==0 and report['unknown']==0,report
                                 assert php(mode,'service_reward_settle',id=po,actor=uid)['status']=='credited' and balance()==before-17
+                                plain=int(sql(f"SELECT f.id FROM payment_followup_intents f JOIN discount_redemptions r ON r.wallet_entry_id=f.wallet_entry_id WHERE r.service_operation_id={po} AND r.discount_id={pr} AND f.role='customer'"))
+                                assert php(mode,'followup',id=plain)=='acknowledged'
+                                assert reward_notice(plain)==catalog_message('wallet_promotion.service_reward_credited',bonus='17',balance=f'{before-17:,}')
+                                assert len(requests)==wire and balance()==before-17
                             else:
                                 assert claim(po,pr)=='released:none:45:0'
                                 assert report['partial']==0 and report['completed']==0 and report['bonus']==0 and report['unknown']==0,report

@@ -394,9 +394,12 @@ and Back in place, and the separate one-tap opt-out unchanged.
 For confirmed gift codes, recovered top-up bonuses and service rewards,
 show the credited amount and the balance recorded after that entry.
 Project only a verified customer packet matching the original ledger facts
-and current template. Preserve its keyboard, including no keyboard.
-Pending notices, historical copy and staff reports retain their original
-format. Never update stored delivery evidence or retry an uncertain send.
+and current template. New standalone service rewards and recovered
+top-up bonuses use a single Home button (`labels.home`, `evidenceHome`)
+that opens a new message and leaves the credit intact. Gift codes retain
+Back to `myInfo`. Both Rich and ordinary delivery reuse the stored keyboard.
+Keep previously queued controls, pending notices and staff reports intact.
+Never update stored delivery evidence or retry an uncertain send.
 
 ### Service availability
 
