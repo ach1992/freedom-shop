@@ -1497,14 +1497,42 @@ def main():
         pb,_,hb=applied(2002,'admin-overlap')
         assert issue(pa,2001,ha)==['issue','issued']
         approval=promo_actions(coupon_quota_preview(overlap,2))['confirm']
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            hjob=pool.submit(issue,pb,2002,hb)
-            ejob=pool.submit(run,'promotion_admin',actor=9001,callback=approval)
-            held=hjob.result();ejob.result()
-        if held[0]=='contention':held=issue(pb,2002,hb)
+        # Hold the second real admission just after its INSERT, before commit.
+        # Start confirmation only once the journal row exists. Release the
+        # admission when the editor is waiting on the same rule.
+        client=['mariadb','--no-defaults','--protocol=SOCKET','--socket='+str(w/'mysql.sock'),'-uroot',
+                '--batch','--skip-column-names','--unbuffered',DB]
+        gate=subprocess.Popen(client,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+        def wait_for_query(job,*fragments):
+            deadline=time.monotonic()+6
+            while time.monotonic()<deadline:
+                if job.done(): raise AssertionError(('unexpected_completion',job.result()))
+                if any(all(part in line for part in fragments) for line in sql('SHOW FULL PROCESSLIST').splitlines()): return
+                time.sleep(.02)
+            raise AssertionError(('missing_overlap',fragments))
+        try:
+            gate.stdin.write("SELECT GET_LOCK('quota_gate',0);\n");gate.stdin.flush()
+            assert gate.stdout.readline().strip()=='1'
+            sql("CREATE TRIGGER quota_wait AFTER INSERT ON discount_redemptions FOR EACH ROW SET @held=GET_LOCK('quota_gate',12)")
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                try:
+                    hjob=pool.submit(issue,pb,2002,hb)
+                    wait_for_query(hjob,'User lock')
+                    ejob=pool.submit(run,'promotion_admin',actor=9001,callback=approval)
+                    wait_for_query(ejob,'FROM discounts WHERE id=','rule_mode=','FOR UPDATE')
+                finally:
+                    gate.stdin.write("SELECT RELEASE_LOCK('quota_gate');\n");gate.stdin.flush()
+                    assert gate.stdout.readline().strip()=='1'
+                held=hjob.result();ejob.result()
+        finally:
+            gate.stdin.close();gate.wait(timeout=5)
+            sql('DROP TRIGGER IF EXISTS quota_wait')
         assert held==['issue','issued'],held
         assert sql(f"SELECT expire_count FROM discounts WHERE id={overlap}")=='2'
         assert sql(f"SELECT COUNT(*) FROM discount_redemptions WHERE discount_id={overlap} AND state='held'")=='2'
+        # A replay cannot produce another adjustment.
+        run('promotion_admin',actor=9001,callback=approval)
+        assert sql(f"SELECT CONCAT(kind,':',previous_remaining,':',amount) FROM discount_allowance_adjustments WHERE discount_id={overlap}")=='remaining_edit:3:2'
         assert run('discount_evidence_fixture',actor=2002,pay=pb)['events'][0]==['admit',True]
         clock=int(sql(f"SELECT invoice_expires_at FROM payment_attempts WHERE pay_row_id={pa}"))+3600
         with ThreadPoolExecutor(max_workers=2) as pool:

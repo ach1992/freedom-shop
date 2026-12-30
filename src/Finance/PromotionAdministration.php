@@ -165,6 +165,30 @@ function achbotPromotionAdminTargets(mysqli $db,array $config,bool $locked,bool 
     }
     return ['references'=>$references,'complete'=>$complete];
 }
+/**
+ * An ordinary rule read before waiting on checkout would establish an
+ * older InnoDB snapshot. MariaDB can then reject even a FOR UPDATE count
+ * of the just-committed holds (1020). Lock the draft's selected targets
+ * in checkout order, then read the rule under lock as the first rule read.
+ * The target scope is selected by the draft. Validate the proposed changes
+ * against the locked original before reading optional campaign metadata.
+ */
+function achbotPromotionAdminEditLocked(mysqli $db,array $draft,int $now,string $stale): array {
+    if (isset($draft['config']['scope'])) {
+        $scope=$draft['config']['scope'];
+        achbotAudienceOrderScope($scope);
+        achbotPromotionAdminTargets($db,['scope'=>$scope],true);
+    }
+    $current=achbotPromotionAdminRule($db,$draft['id'],$draft['mode'],true);
+    if (!$current || !hash_equals(achbotPromotionRuleRevision($current),(string)$draft['revision']))
+        throw new DomainException($stale);
+    $candidate=achbotPromotionAdminValidationRow($draft,$current,$now);
+    $config=achbotPromotionRuleConfig($candidate,$now);
+    $references=$config;
+    unset($references['scope']);
+    $targets=achbotPromotionAdminTargets($db,$references,true);
+    return [$current,$candidate,$config,$targets];
+}
 /** Same quota domain and journal as the existing coupon owner. Do not
  * overwrite a remaining count that changed while an editor was open. */
 function achbotPromotionAdminRemainingValue(mysqli $db,array $row,array $draft,bool $locked): int {
@@ -197,18 +221,17 @@ function achbotPromotionAdminSaveLocked(mysqli $db,int $actor,int $primary,array
     achbotPromotionAdminRequireActor($db,$actor,$primary);
     achbotDiscountRequireStorage($db);
     $id=$draft['id'];$mode=$draft['mode'];
-    $current=$id===null?null:achbotPromotionAdminRule($db,$id,$mode);
-    $candidate=achbotPromotionAdminValidationRow($draft,$current,$now);
-    $terms=achbotPromotionTerms($candidate,$now);
-    if ($terms===null) throw new DomainException('promotion_policy_invalid');
-    $config=achbotPromotionRuleConfig($candidate,$now);
-    achbotPromotionAdminTargets($db,$config,true);
-    if ($id!==null) {
-        $current=achbotPromotionAdminRule($db,$id,$mode,true);
-        if (!$current || $current['archived_at']!==null || $current['ended_at']!==null || ($mode!=='coupon' && achbotPromotionAdminStatus($current,$now)==='ended') ||
-            !hash_equals(achbotPromotionRuleRevision($current),(string)$draft['revision']))
+    if ($id===null) {
+        $candidate=achbotPromotionAdminValidationRow($draft,null,$now);
+        $terms=achbotPromotionTerms($candidate,$now);
+        if ($terms===null) throw new DomainException('promotion_policy_invalid');
+        $config=$terms['config'];
+        achbotPromotionAdminTargets($db,$config,true);
+    } else {
+        [$current,$candidate,$config]=achbotPromotionAdminEditLocked($db,$draft,$now,'promotion_editor_stale');
+        if ($current['archived_at']!==null || $current['ended_at']!==null ||
+            ($mode!=='coupon' && achbotPromotionAdminStatus($current,$now)==='ended'))
             throw new DomainException('promotion_editor_stale');
-        $candidate=achbotPromotionAdminValidationRow($draft,$current,$now);
         if (achbotPromotionTerms($candidate,$now)===null) throw new DomainException('promotion_policy_invalid');
     }
     if (achbotPromotionAudienceDefinition($db,$candidate,$config,$now,true)===null)
