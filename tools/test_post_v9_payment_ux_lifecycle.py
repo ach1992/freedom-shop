@@ -144,7 +144,7 @@ if ($action==='expire') {
     $photo=(object)['message'=>(object)['photo'=>[(object)['file_id'=>'owned-original-photo']]]];
     $text=(object)['message'=>(object)['text'=>$code]];
     $before=[
-        'view'=>!empty($spec['rich'])?achbotPayUxProjection($connection,$pay,$attempt,'invoice'):null,
+        'view'=>!empty($spec['rich'])?achbotPayUxProjection($connection,$pay,$attempt,$spec['purpose']??'invoice'):null,
         'initial'=>json_decode(achbotManualReceiptKeyboard($pay,$attempt),true),
         'status'=>json_decode(achbotPayUxStatusKeyboard($hash,$pay,$attempt),true),
         'cancel'=>json_decode(kbOnlyCancel("0123456789abcdef"),true),
@@ -605,6 +605,11 @@ def main():
                 # The issued deadline is not modified: start a real receipt
                 # grace then simulate expiration through the current clock.
                 assert run(w,e,dict(action='manual_start',id=pid,provider=method,actor=9431))['result'] is True
+                if method=='gift_card':
+                    started_view=run(w,e,dict(spec,purpose='status'))['result']['view']
+                    for text in [started_view[0],json.dumps(started_view[3],ensure_ascii=False)]:
+                        assert ('تصویر معتبر' in text)==(not api) and ('کد معتبر گیفت‌کارت' in text)==api
+                        assert 'زدن دکمه به معنی ثبت پرداخت نیست' in text
                 issued=deadline(pid)
                 started=int(sql(w,e,f"SELECT receipt_started_at FROM payment_attempts WHERE pay_row_id={pid}"))
                 assert started<issued<started+900

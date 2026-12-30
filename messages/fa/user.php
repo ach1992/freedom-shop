@@ -710,6 +710,8 @@ return [
         'payment_lifecycle.pay_ux_status_text.text.7873970550' => '✅ وضعیت پرداخت ثبت شده است.',
         'payment_lifecycle.pay_ux_status_text.text.c7ccf032ac' => '🧾 فاکتور در انتظار پرداخت است.',
         'payment_lifecycle.pay_ux_status_text.text.8b1195f62f' => 'پرداخت جدید انجام ندهید. اگر قبلاً وجهی پرداخت کرده‌اید، همان پرداخت را برای بررسی ارسال کنید. پس از بسته‌شدن درخواست، مبلغ تأییدشده به کیف پول شما اضافه می‌شود.',
+        'payment_lifecycle.gift_code_waiting' => '📤 در انتظار کد گیفت‌کارت شما',
+        'payment_lifecycle.gift_code_next' => 'درخواست ارسال رسید ثبت شد. کد معتبر گیفت‌کارت را در گفت‌وگوی ربات بفرستید؛ زدن دکمه به معنی ثبت پرداخت نیست.',
         'payment_lifecycle.gift_received' => '📥 کد گیفت‌کارت دریافت شد.',
         'payment_lifecycle.gift_waiting_guidance' => '⏳ درخواست در انتظار بررسی است؛ معمولا در کمتر از 3 دقیقه تایید می شود، در ساعات غیر کاری ممکن است تا 30 دقیقه و بیشتر طول بکشد.',
         'payment_lifecycle.gift_not_verified' => '⚠️ اعتبار کد گیفت‌کارت تأیید نشد.',

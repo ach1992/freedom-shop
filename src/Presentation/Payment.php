@@ -105,7 +105,7 @@ function status(array $pay,string $title,string $next,string $subject,string $me
         if ($invoice!==null) {
             [$price,$currency]=$invoice;
             $rows[]=$currency==='toman'?money(\achbotMessage('customer_views.payment_payable'),(int)$price,true):
-                L\row(new RichLabel(\achbotMessage('customer_views.payment_invoice')),C\bold($price.' '.strtoupper($currency)),true);
+                L\row(new RichLabel(\achbotMessage('customer_views.payment_invoice')),C\bold(L\quantity($price.' '.strtoupper($currency))),true);
         }
         $hash=(string)$pay['hash_id'];
         if (!\AchBot\Presentation\Customer\copyable($hash)) throw new \UnexpectedValueException();
@@ -164,7 +164,7 @@ function crypto(string $template,int $price,string $amount,string $asset,string 
             $labels[]=new RichLabel(substr($line,0,-strlen($suffix)));
         }
         $rows=[money($labels[0]->text,$price),
-            L\row($labels[1],R\copyValue($amount,$amount.' '.$asset),true),
+            L\row($labels[1],R\copyValue($amount,L\quantity($amount.' '.$asset)),true),
             L\row($labels[2],C\bold($network),true),...deadline($local)];
         return [L\facts($rows),L\compactRows([L\cell(new RichLabel($address)),
             L\literalCell(['type'=>'code','text'=>$wallet])]),
@@ -177,7 +177,9 @@ function gift(string $html,int $amount,string $local,?array $offer): ?array {
         [$intro,$instruction,$prompt]=templateLines($html,3);
         $parts=explode('<code>'.number_format($amount).'</code>',$intro);
         if (count($parts)!==2) throw new \UnexpectedValueException();
-        $blocks=[L\line([C\marked($parts[0]),R\copyValue((string)$amount,number_format($amount)),C\content($parts[1])])];
+        // The unit follows the copy button and stays outside the copied digits.
+        $tail=substr(L\quantity($amount.$parts[1]),strlen((string)$amount));
+        $blocks=[L\line([C\marked($parts[0]),R\copyValue((string)$amount,number_format($amount)),C\content($tail)])];
         if ($local!=='') $blocks[]=L\facts(deadline($local));
         return [...$blocks,L\compactRows([L\cell(C\marked($instruction)),L\cell(C\marked($prompt))]),...quote($offer)];
     });

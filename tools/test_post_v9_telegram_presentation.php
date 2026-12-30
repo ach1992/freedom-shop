@@ -1305,6 +1305,7 @@ foreach (['manual_usdt','manual_trx'] as $method) {
     $a['wallet_invoice_sha256']=achbotCreditInvoiceFingerprint($pay,$a);
     $body=achbotManualInvoiceText($pay,$a,$rich);
     requireSame([$trx?'3.250000':'3.25'],$copies($rich),'exact '.$asset);
+    requireSame(true,str_contains($wire($rich),($trx?'3.250000':'3.25')."\u{00A0}".$asset),'keep amount with asset');
     requireSame('left',$rich['blocks'][1]['cells'][1][0]['align'],'address left');
     foreach ([$address,$network,$asset,'⚠️'] as $literal)
         requireSame(true,str_contains($body,$literal)&&str_contains($wire($rich),$literal),'network warning '.$literal);
@@ -1319,6 +1320,13 @@ foreach ([null,'fixture'] as $profile) {
     $a['wallet_invoice_sha256']=achbotCreditInvoiceFingerprint($pay,$a);
     $body=achbotManualInvoiceText($pay,$a,$rich);
     requireSame(['500000'],$copies($rich),'gift face value');
+    requireSame(true,str_contains($wire($rich),"\u{00A0}تومان"),'gift unit outside copy');
+    $waiting=achbotPayUxStatusText($pay,$a+['provider_status'=>'receipt_started'],$giftStatus);
+    foreach ([$waiting,$wire($giftStatus)] as $statusText) {
+        requireSame($profile===null,str_contains($statusText,'تصویر'),'waiting for photo only');
+        requireSame($profile!==null,str_contains($statusText,'کد معتبر گیفت‌کارت'),'waiting for code only');
+        requireSame(true,str_contains($statusText,'زدن دکمه به معنی ثبت پرداخت نیست'),'no payment inference');
+    }
     foreach (['اسکرین شات'=>$profile===null,'کد گیفت کارت'=>$profile!==null,'پشتیبانی'=>false] as $text=>$present)
         requireSame([$present,$present],[str_contains($body,$text),str_contains($wire($rich),$text)],'gift evidence '.$text);
 }
@@ -1348,7 +1356,7 @@ achbotWalletTopupMethodOffersText($draft,['manual_usdt'=>['BEP20']],null,null,$r
 requireSame([], $rows,'unavailable offer excluded');
 
 $issued=array_replace($pay,['payid'=>'qa-hosted','checkout_draft_context'=>json_encode(['wallet_bonus'=>$fact])]);
-foreach ([['zarinpal','toman','500000.00000000','500,000'],['nowpayments','usd','3.25000000','3.25 USD']] as [$provider,$currency,$price,$expected]) {
+foreach ([['zarinpal','toman','500000.00000000','500,000'],['nowpayments','usd','3.25000000',"3.25\u{00A0}USD"]] as [$provider,$currency,$price,$expected]) {
     $a=array_replace($attempt,['provider'=>$provider,'quote_amount'=>$price,'quote_currency'=>$currency,
         'provider_reference'=>'qa-hosted','checkout_url'=>'https://fixture.invalid/private']);
     $a['wallet_invoice_sha256']=achbotCreditInvoiceFingerprint($issued,$a);

@@ -789,19 +789,21 @@ function achbotPayUxStatusText(array $pay, ?array $attempt,?array &$rich=null): 
     $subject = function_exists('payTypeToDescription')
         ? (string)payTypeToDescription((string)$pay['type'])
         : \achbotMessage('payment.payment_lifecycle.pay_ux_status_text.text.df83eb82dd');
+    $typedGift=achbotManualTypedGiftAttempt($attempt??[]);
     $title = match ($state) {
         'service_superseded' => \achbotMessage('payment.payment_lifecycle.pay_ux_status_text.service_superseded_title'),
         'expired' => \achbotMessage('payment.payment_lifecycle.pay_ux_status_text.text.a1026d7b85'),
         'superseded' => \achbotMessage('payment.payment_lifecycle.pay_ux_status_text.text.74adf2adfe'),
         'declined' => \achbotMessage('payment.payment_lifecycle.pay_ux_status_text.text.f8f1a7f2f5'),
         'receipt_review' =>
-            achbotMessage(achbotManualTypedGiftAttempt($attempt??[])?
+            achbotMessage($typedGift?
                 'payment.payment_lifecycle.gift_received':'payment.payment_lifecycle.pay_ux_status_text.text.0a0cf2fd64'),
         'receipt_invalid'=>achbotMessage('payment.payment_lifecycle.gift_not_verified'),
         'receipt_uncertain'=>achbotMessage('payment.payment_lifecycle.receipt_uncertain'),
         'hosted_waiting'=>achbotMessage('payment.payment_lifecycle.hosted_waiting'),
         'hosted_confirming'=>achbotMessage('payment.payment_lifecycle.hosted_confirming'),
-        'awaiting_receipt' => \achbotMessage('payment.payment_lifecycle.pay_ux_status_text.text.8c253d0486'),
+        'awaiting_receipt' => $typedGift?achbotMessage('payment.payment_lifecycle.gift_code_waiting'):
+            achbotMessage('payment.payment_lifecycle.pay_ux_status_text.text.8c253d0486'),
         'needs_review' => \achbotMessage('payment.payment_lifecycle.pay_ux_status_text.text.aa6e41205d'),
         'payment_recorded' => \achbotMessage('payment.payment_lifecycle.pay_ux_status_text.text.7873970550'),
         default => \achbotMessage('payment.payment_lifecycle.pay_ux_status_text.text.c7ccf032ac'),
@@ -813,7 +815,7 @@ function achbotPayUxStatusText(array $pay, ?array $attempt,?array &$rich=null): 
         $title=achbotMessage('payment.payment_lifecycle.pay_ux_status_text.text.aa6e41205d');
     $safe = static fn($v) => htmlspecialchars((string)$v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
     $amount = number_format((int)($pay['price'] ?? 0));
-    $waitingGuidance=achbotManualTypedGiftAttempt($attempt??[])?
+    $waitingGuidance=$typedGift?
         achbotMessage('payment.payment_lifecycle.gift_waiting_guidance'):
         achbotMessage('payment.payment_lifecycle.pay_ux_status_text.text.d5b12a8ef5');
     $next = match ($state) {
@@ -821,7 +823,8 @@ function achbotPayUxStatusText(array $pay, ?array $attempt,?array &$rich=null): 
         'expired' => achbotPayUxManualProvider((string)($attempt['provider']??''))
             ? \achbotMessage('payment.payment_lifecycle.pay_ux_status_text.text.8b1195f62f')
             : \achbotMessage('payment.payment_lifecycle.pay_ux_status_text.text.90290d6783'),
-        'awaiting_receipt' => \achbotMessage('payment.payment_lifecycle.pay_ux_status_text.text.4bca689fc3'),
+        'awaiting_receipt' => $typedGift?achbotMessage('payment.payment_lifecycle.gift_code_next'):
+            achbotMessage('payment.payment_lifecycle.pay_ux_status_text.text.4bca689fc3'),
         'superseded' => \achbotMessage('payment.payment_lifecycle.pay_ux_status_text.text.c0ee0533a8'),
         'declined' => \achbotMessage('payment.payment_lifecycle.pay_ux_status_text.text.b2948cf010'),
         'receipt_review' => $waitingGuidance,
