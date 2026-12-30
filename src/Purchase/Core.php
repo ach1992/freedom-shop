@@ -4,6 +4,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     http_response_code(404);
     exit;
 }
+use AchBot\Presentation\Commerce;
 use AchBot\Telegram\Presentation\Authored;
 use AchBot\Telegram\Presentation\CatalogOffsets;
 
@@ -13,6 +14,7 @@ require_once __DIR__.'/../Panel/ProviderRuntime.php';
 require_once __DIR__.'/../Panel/ProviderStorage.php';
 require_once __DIR__.'/../Plans/Addons.php';
 require_once __DIR__.'/../Subscription/Presentation.php';
+require_once __DIR__.'/../Presentation/Commerce.php';
 
 if (!function_exists('getPlanDetails')) {
     function getPlanDetails($connection, $planId)
@@ -475,17 +477,20 @@ function achbotCatalogueContextRow(array $plan): array {
     return [Authored::button($text,Authored::get('server',(int)$plan['server_id']),$service)+['callback_data'=>'wizwizch']];
 }
 function achbotCatalogueContextHtml(?string $service,?string $category,array $plan=[]): string {
+    return CatalogOffsets::join("\n",achbotCatalogueContextLines($service,$category,$plan));
+}
+function achbotCatalogueContextLines(?string $service,?string $category,array $plan): array {
     $unknown=achbotMessage('purchase.catalogue.context_unknown');
     $service=trim((string)$service)!==''?$service:$unknown;
     $category=trim((string)$category)!==''?$category:$unknown;
-    return CatalogOffsets::join("\n",[
+    return [
         achbotMessage('purchase.catalogue.context_service',[
             'service'=>Authored::html($service,Authored::get('server',(int)($plan['server_id']??0)))]),
         achbotMessage('purchase.catalogue.context_category',[
             'category'=>Authored::html($category,Authored::get('category',(int)($plan['catid']??0)))])
-    ]);
+    ];
 }
-function achbotCataloguePlanPresentation(array $plan,int $price,?array $offer,?array $rates=null): array {
+function achbotCataloguePlanPresentation(array $plan,int $price,?array $offer,?array $rates=null,bool $detail=false): array {
     $name=(string)$plan['title'];
     $description=trim((string)($plan['descr']??''));
     $conditional=$offer!==null && ($offer['conditional']??true);
@@ -520,13 +525,17 @@ function achbotCataloguePlanPresentation(array $plan,int $price,?array $offer,?a
     $benefits=CatalogOffsets::join("\n",array_filter([$offerText,$gifts],static fn($s)=>$s!==''));
     $descriptions[]=$config['public_description']??'';
     $context=isset($plan['server_title'],$plan['category_title'])?
-        achbotCatalogueContextHtml($plan['server_title'],$plan['category_title'],$plan):'';
-    $body=achbotPurchaseCardSections([$title,CatalogOffsets::join("\n",array_filter([$context,$units],static fn($v)=>$v!=='')),$benefits,CatalogOffsets::join("\n",$prices),
-        $conditional?achbotMessage('purchase.catalogue.detail_conditional'):'',
-        achbotPurchaseCardDescription($descriptions,null,[
-            Authored::get('plan',$planId,'description'),
-            Authored::get('promotion',$promoId,'public_description')])]);
-    return ['prefix'=>$marker,'suffix'=>$suffix,'pages'=>\AchBot\Subscription\Presentation\messageParts($body)];
+        achbotCatalogueContextLines($plan['server_title'],$plan['category_title'],$plan):[];
+    $condition=$conditional?achbotMessage('purchase.catalogue.detail_conditional'):'';
+    $description=achbotPurchaseCardDescription($descriptions,null,[
+        Authored::get('plan',$planId,'description'),Authored::get('promotion',$promoId,'public_description')]);
+    $body=achbotPurchaseCardSections([$title,CatalogOffsets::join("\n",array_filter([...$context,$units],static fn($v)=>$v!=='')),
+        $benefits,CatalogOffsets::join("\n",$prices),$condition,$description]);
+    $pages=\AchBot\Subscription\Presentation\messageParts($body);
+    $result=['prefix'=>$marker,'suffix'=>$suffix,'pages'=>$pages];
+    if ($detail && count($pages)===1)
+        $result['rich']=Commerce\plan($title,$context,$units,$prices,$offerText,$gifts,$condition,$description);
+    return $result;
 }
 
 function achbotCustomerPurchasePlans(mysqli $db,array $user,array $states,string $mode,int $actor,int $primary,?int $server=null,?int $category=null): array {
@@ -551,7 +560,7 @@ function achbotCatalogueDetailFacts(mysqli $db,array $user,array $state,int $act
     $rates=$variant==='custom'?[
         'volume'=>achbotAgencyPrice($user,$state,$pid,$sid,(int)$state['gbPrice'])[0],
         'days'=>achbotAgencyPrice($user,$state,$pid,$sid,(int)$state['dayPrice'])[0]]:null;
-    return ['plan'=>$plan,'price'=>$price,'view'=>achbotCataloguePlanPresentation($plan,$price,$offer,$rates)];
+    return ['plan'=>$plan,'price'=>$price,'view'=>achbotCataloguePlanPresentation($plan,$price,$offer,$rates,true)];
 }
 function achbotCatalogueShortcutLabel(array $facts): string {
     $view=$facts['view'];$plan=$facts['plan'];
@@ -572,7 +581,7 @@ function achbotCatalogueDetailProjection(array $facts,string $mode,string $varia
     $body=$view['pages'][$page]??($entry && $page===0?
         achbotPurchaseCardSections([achbotCatalogueContextHtml($plan['server_title'],$plan['category_title'],$plan),
             achbotCatalogueShortcutLabel($facts)]):achbotMessage('purchase.catalogue.details_changed'));
-    return [$body,json_encode(['inline_keyboard'=>$keys],JSON_THROW_ON_ERROR)];
+    return [$body,json_encode(['inline_keyboard'=>$keys],JSON_THROW_ON_ERROR),$page===0?($view['rich']??null):null];
 }
 
 /** A deep link opens an ordinary current catalogue/selection projection,

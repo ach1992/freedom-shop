@@ -1130,6 +1130,93 @@ requireSame(2,substr_count($project(),'<tg-emoji'),'worker scope restored');
 requireSame(false,CatalogOffsets::validSnapshot(['bad'=>['0']]),'invalid snapshot');
 $split=\AchBot\Subscription\Presentation\messageParts('abc<tg-emoji emoji-id="33">🧑‍💻</tg-emoji>',5);
 requireSame(['abc','<tg-emoji emoji-id="33">🧑‍💻</tg-emoji>'],$split,'avoid partial emoji');
+
+// Isolated projections use the same quote, escaped names and action bytes.
+use AchBot\Presentation\Commerce;
+require_once __DIR__.'/../src/Purchase/CheckoutPresentation.php';
+require_once __DIR__.'/../src/Purchase/TrialOfferEntry.php';
+require_once __DIR__.'/../src/Finance/PromotionRules.php';
+$achbotTelegramPresentation=['rich_customer_enabled'=>true,'premium_emoji_enabled'=>true];
+$plan=['id'=>7,'catid'=>1,'server_id'=>2,'title'=>'پلاس & <x>','server_title'=>'سرویس نمونه','category_title'=>'ماهانه','descr'=>'یک نمونهٔ آزمایشی','volume_bytes'=>42949672960,'duration_seconds'=>2592000];
+$detail=achbotCataloguePlanPresentation($plan,150000,['conditional'=>true],null,true);
+$quote=['name'=>'🎁 پیشنهاد نمونه','ends_at'=>2000000000,'volume_bytes'=>2147483648,'duration_seconds'=>86400,'offer_id'=>7];
+[$html,$keys]=achbotTrialOfferEntryView($quote,42,rich:$trial);
+$view=['plan'=>$plan,'mode'=>'standard','server_title'=>'سرویس نمونه','category'=>['title'=>'ماهانه'],'payment_networks'=>[],
+'quote'=>['quantity'=>1,'volume'=>40,'days'=>30,'policy'=>[],'order_id'=>0],
+'pay'=>['id'=>1,'plan_id'=>7,'price'=>100000,'user_id'=>42,'checkout_draft_context'=>'{}'],
+'context'=>['campaign'=>['id'=>1,'route'=>'standard','segments'=>[],'base'=>150000,'saving'=>30000,'base_days'=>30,'days'=>30,'base_volume'=>40,'volume'=>40,'terms'=>['mode'=>'campaign','config'=>['public_title'=>'فروش ویژه']]],'discounts'=>[['id'=>2,'saving'=>20000,'terms'=>['code'=>'SALE','config'=>[]]]]]];
+$body=achbotCheckoutBenefitCard($view,false,false,null,$order);
+
+$wire=static fn($doc)=>json_encode($doc,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+requireSame(['heading','table','paragraph','details'],array_column($detail['rich']['blocks'],'type'),'visible condition then optional description');
+requireSame(true,str_contains($wire($detail['rich']),'پلاس & <x>'),'literal name');
+requireSame(false,$order['is_rtl'],'physical column order');
+requireSame(true,$order['skip_entity_detection'],'literal dynamic values');
+requireSame(['heading','table','details','table','paragraph'],array_column($order['blocks'],'type'),'no extra headings');
+$prices=$order['blocks'][3]['cells'];
+requireSame(4,count($prices),'base, campaign, coupon and final');
+foreach (['150,000','30,000','20,000','100,000'] as $k=>$amount) {
+    requireSame(true,str_contains($wire($prices[$k][0]),"\u{2066}".$amount."\u{2069}"),'isolated amount');
+    requireSame($k===3,str_contains($wire($prices[$k][0]),'"bold"'),'payable emphasis only');
+    requireSame('right',$prices[$k][1]['align'],'label alignment');
+}
+requireSame(true,str_contains($wire($prices[2][1]),'SALE'),'coupon retained');
+requireSame(false,str_contains($wire($trial),'Asia/Tehran'),'local deadline only');
+requireSame([2,1],[count($trial['blocks'][1]['cells']),count($trial['blocks'][2]['cells'])],'separate deadline');
+requireSame(1,substr_count($wire($trial),'🎁'),'one title gift');
+$quote['ends_at']=null;
+achbotTrialOfferEntryView($quote,42,rich:$unbounded);
+requireSame(true,str_contains($wire($unbounded),achbotMessage('trial_offer.no_deadline')),'unbounded');
+$rates=achbotCataloguePlanPresentation($plan,0,null,['volume'=>12,'days'=>10],true);
+requireSame(4,count($rates['rich']['blocks'][1]['cells']),'two custom rates');
+$longPlan=['descr'=>str_repeat('abc ',1400)]+$plan;
+$pages=achbotCataloguePlanPresentation($longPlan,150000,null,null,true);
+requireSame(true,count($pages['pages'])>1 && !isset($pages['rich']),'retain pagination');
+$view['quote']['order_id']=1;
+$view['quote']['remark']='account-3';
+foreach (['renewal.extensions.amount','renewal.renewal_checkout.message.24ae8c4399'] as $key) {
+    $summary=Commerce\simple($view,achbotMessageHtml($key,['amount'=>'100,000']));
+    requireSame(true,str_contains($wire($summary),'account-3'),'existing subscription');
+}
+$view['pay']['price']=0;
+$free=Commerce\simple($view,achbotMessage('renewal.free_confirmation.prompt'));
+requireSame(['table','paragraph'],array_column($free['blocks'],'type'),'no invented free title');
+requireSame(null,Commerce\document(static fn()=>[AdminRich\paragraph(str_repeat('a',50000))]),'retain ordinary on oversized document');
+foreach ([
+    [null,1],[['ok'=>true],1],
+    [['ok'=>false,'error_code'=>429,'description'=>'rate limit'],1],
+    [['ok'=>false,'error_code'=>400,'description'=>'message is not modified'],1],
+    [['ok'=>false,'error_code'=>400,'description'=>'message to edit not found'],1],
+    [['ok'=>false,'error_code'=>400,'description'=>'unsupported document'],2],
+] as [$response,$count]) {
+    $pending=$order;$attempts=[];
+    Commerce\transmit($pending,$body,static function($value) use(&$attempts,$response) {
+        $attempts[]=$value;
+        return $response;
+    });
+    requireSame($count,count($attempts),'retry only definitive content rejection');
+    requireSame($count===2,$pending===null,'accepted projection kind');
+    if ($count===2) requireSame($body,$attempts[1],'original HTML fallback');
+}
+// Manage each stock prefix independently of a multi-line operator title.
+$achbotTelegramPresentation=$savedPolicy+['rich_label_icons'=>['🎁'=>['id'=>'71','emoji'=>'🎁']]];
+$promotion=achbotMessage('purchase.catalogue.detail_offer',['name'=>"🎁 literal\n".'<tg-emoji emoji-id="72">🎁</tg-emoji>']);
+[, $gifts]=achbotPurchaseCardUnits(['volume'=>40,'days'=>30],['volume'=>50,'days'=>35]);
+$giftPlan=Commerce\plan('plan',[],achbotMessageHtml('purchase.catalogue.detail_days',['total'=>'35']),[],
+    $promotion,$gifts,'','');
+foreach ([true,false] as $eligible) {
+    $observed=[];
+    dispatch('sendRichMessage',['rich_message'=>$giftPlan],static function($packet) use(&$observed,$wire) {
+        $observed[]=$wire($packet['rich_message']);
+        return (object)['ok'=>true];
+    },static fn()=>$eligible);
+    requireSame($eligible?3:0,substr_count($observed[0],'"custom_emoji_id":"71"'),'offer + both gifts');
+    requireSame($eligible?1:0,substr_count($observed[0],'"custom_emoji_id":"72"'),'operator gift');
+    requireSame(5,substr_count($observed[0],'🎁'),'literal gift unaffected');
+}
+$achbotTelegramPresentation['rich_customer_enabled']=false;
+requireSame([$html,$keys],achbotTrialOfferEntryView(array_replace($quote,['ends_at'=>2000000000]),42,rich:$disabled),'identical trial actions');
+requireSame(null,$disabled,'customer opt-out');
 echo json_encode(['status'=>'PASS','cases'=>$cases,'pass'=>true,
     'scope'=>'isolated-presentation-no-network','default_unchanged'=>true],
     JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),"\n";

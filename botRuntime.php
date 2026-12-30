@@ -306,8 +306,9 @@ if (($isStart??false) || (!isset($update->callback_query) && $text==='/start') |
     if ($customerShortcut!==null) {
         $userInfo['step']='none';$text='';
         if (($destination=achbotPlanDestinationParse($customerShortcut))!==null) {
-            [$body,$keys]=achbotCataloguePlanShortcut($connection,$userInfo,$botState,(int)$from_id,(int)$admin,$destination,time());
-            sendMessage($body,$keys,'HTML');
+            $shortcut=achbotCataloguePlanShortcut($connection,$userInfo,$botState,(int)$from_id,(int)$admin,$destination,time());
+            [$body,$keys]=$shortcut;$rich=$shortcut[2]??null;
+            \AchBot\Presentation\Commerce\transmit($rich,$body,static fn($text)=>sendMessage($text,$keys,'HTML'));
         } else {
             $data=$customerShortcut==='buy'?'buySubscription':(!empty($userInfo['is_agent'])?'agentConfigsList':'mySubscriptions');
             if ($customerShortcut==='buy') require __DIR__.'/src/Purchase/EntryAndBulk.php';

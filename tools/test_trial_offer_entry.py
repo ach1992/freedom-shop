@@ -20,6 +20,7 @@ $connection=$db;
 $db->set_charset('utf8mb4');
 $db->query('SET SESSION innodb_lock_wait_timeout=10');
 $a=json_decode($argv[4],true,512,JSON_THROW_ON_ERROR);
+if (!empty($a['rich'])) $GLOBALS['achbotTelegramPresentation']=['rich_customer_enabled'=>true];
 function alert($text,$modal=false) {$GLOBALS['events'][]=['alert',$text,$modal];}
 function editText($id,$body,$keys,$mode) {$GLOBALS['events'][]=['edit',$body,json_decode($keys,true),$mode];}
 function sendMessage($body,$keys,$mode) {
@@ -218,6 +219,9 @@ def check():
                 sql("""UPDATE customer_segments SET definition='{"kind":"users","ids":[1001]}' WHERE id=2""")
                 event = call('callback', data='trialOffer')
                 assert event[0] and event[1][1][0] == 'edit'
+                enhanced = call('callback', data='trialOffer', rich=True)[1][1]
+                assert enhanced[2:] == event[1][1][2:]
+                assert [b['type'] for b in enhanced[1]['blocks']] == ['heading','table','table','paragraph']
                 assert call('callback', data='trialOffer', body=True)==event
                 assert call('callback', data='trialOffer', body=True, bot=456)[1]==[]
                 assert call('callback', data='trialOffer', body=True, unauthenticated=True)[1]==[]

@@ -272,12 +272,18 @@ function achbotPayUxClearSelectorReplacement(mysqli $db,int $payId,int $actor): 
         'ii',[$payId,$actor]);$s->close();
 }
 
+function achbotPayUxSelectorDigest(string $body,string $keys,?array $rich): string {
+    // RichLabel serializes to its Unicode alternative. Retain the source
+    // HTML as well so two explicit IDs with the same glyph stay distinct.
+    return $rich===null?achbotPayUxProjectionDigest('text',$body,$keys):
+        achbotPayUxProjectionDigest('rich',json_encode([$body,$rich],JSON_THROW_ON_ERROR),$keys);
+}
 /** Record the exact current acknowledged selector. A safe edit of an old
  * card does not establish delivery of a different, uncertain send. */
-function achbotPayUxSelectorPublished(mysqli $db,int $payId,int $actor,int $message,string $body,string $keys): bool {
+function achbotPayUxSelectorPublished(mysqli $db,int $payId,int $actor,int $message,string $body,string $keys,?array $rich=null): bool {
     $ref=achbotPayUxRef($db,$payId,$actor,$message);
     if (!$ref || !achbotPayUxSelectorPurpose($ref['purpose']) || $ref['retired_reason']!==null) return false;
-    $digest=achbotPayUxProjectionDigest('text',$body,$keys);
+    $digest=achbotPayUxSelectorDigest($body,$keys,$rich);
     $s=achbotProviderStatement($db,"UPDATE payment_message_refs SET synced_digest=?,updated_at=NOW(6)
         WHERE id=? AND purpose IN ('selector','replace_wait') AND retired_reason IS NULL",'si',[$digest,(int)$ref['id']]);$s->close();
     $marker=achbotPayUxSelectorReplacement($db,$payId,$actor);
