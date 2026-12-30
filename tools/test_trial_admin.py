@@ -76,6 +76,7 @@ try {
             'data'=>$data,'from'=>['id'=>$from_id,'is_bot'=>false],'message'=>$message]]));
     } else {
         $message['from']=['id'=>$from_id,'is_bot'=>false];$message['text']=$text;
+        $message['entities']=$a['entities']??[];
         $update=json_decode(json_encode(['update_id'=>$a['update'],'message'=>$message]));
     }
     $userInfo=achbotProviderRow($connection,'SELECT * FROM users WHERE userid=?','i',[$from_id]);
@@ -350,7 +351,28 @@ def check():
                 n += 1
                 detail = route(data=f"promoTrialOpen_{first_id}")
                 edit = action(detail["state"], "edit")
-                wizard(edit, "Edited", 10, "1 GB", 30)
+                review = wizard(edit, "Edited", 10, "1 GB", 30, save=False)
+                name = "🎁 <&> 🎁"
+                action(review["state"], "change_name")
+                review = route(text=" "+name+" ", entities=[
+                    dict(type="custom_emoji", offset=offset, length=2, custom_emoji_id=icon)
+                    for offset, icon in [(1,"41"),(8,"42")]])
+                selected = '<tg-emoji emoji-id="41">🎁</tg-emoji> &lt;&amp;&gt; <tg-emoji emoji-id="42">🎁</tg-emoji>'
+                assert selected in review["events"][0][1] and "name_emoji" not in review["state"]["terms"]
+                action(review["state"], "draft")
+                draft = sql(f"SELECT draft_key FROM promotion_admin_drafts WHERE mode='trial' AND state='open' AND subject_id={first_id}")
+                review = route(resume_trial=draft)
+                assert selected in review["events"][0][1]
+                saved = action(review["state"], "save")
+                assert selected in saved["events"][0][1]
+                assert sql(f"SELECT name FROM trial_offers WHERE id={first_id}")==name
+                detail = route(data=f"promoTrialOpen_{first_id}")
+                assert selected in detail["events"][0][1]
+                plain = wizard(action(detail["state"], "edit"), name, 10, "1 GB", 30)
+                assert "tg-emoji" not in plain["events"][0][1]
+                assert not sql(f"SELECT value FROM setting WHERE type='emoji:trial:{first_id}:name'")
+                detail = route(data=f"promoTrialOpen_{first_id}")
+                wizard(action(detail["state"], "edit"), "Edited", 10, "1 GB", 30)
                 assert sql(f"SELECT CONCAT(status,':',current_round,':',volume_bytes) FROM trial_offers WHERE id={first_id}") == "paused:1:1073741824"
                 detail = route(data=f"promoTrialOpen_{first_id}")
                 resume = action(detail["state"], "resume")

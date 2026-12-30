@@ -347,6 +347,11 @@ def check_shared_commerce_operations(sql, run):
     return report
 
 
+def bind_icon(sql, kind, subject, title, icon):
+    sql(f"""INSERT INTO setting(type,value) VALUES('emoji:{kind}:{subject}:title',
+        JSON_OBJECT('hash',SHA2('{title}',256),'icons',JSON_OBJECT('0','{icon}')))""")
+
+
 def check_change_plan(sql,run,callbacks,state,recorded):
     details=run('recorded_detail',order=recorded)['events'][0][2]
     # Change Plan uses actual renewal subjects rather than the BUY-only
@@ -356,7 +361,7 @@ def check_change_plan(sql,run,callbacks,state,recorded):
     original_user=sql("SELECT CONCAT(is_agent,':',discount_percent) FROM users WHERE userid=2001")
     original_plan_title=sql('SELECT title FROM server_plans WHERE id=7')
     sql("INSERT INTO server_categories(id,title,parent,active) VALUES (301,'Three months',0,1),(302,'Empty category',0,1)")
-    sql("UPDATE server_plans SET title='300 GB' WHERE id=7")
+    original_category=sql("SELECT title FROM server_categories WHERE id=1")
     sql("INSERT INTO server_plans(id,catid,server_id,title,duration_seconds,volume_bytes,price,descr,active,date,provider_group_ids) VALUES "
         "(301,301,2,'300 GB',7776000,322122547200,200000,'',1,'fixture','[1]'),"
         "(302,301,2,'Unlimited one',7776000,0,300000,'',1,'fixture','[1]'),"
@@ -372,6 +377,9 @@ def check_change_plan(sql,run,callbacks,state,recorded):
     sql("UPDATE users SET is_agent=1,discount_percent='"+json.dumps({'normal':20,'plans':{'301':25,'302':100}})+"' WHERE userid=2001")
     def snap_change_plan():
         return sql('CHECKSUM TABLE orders_list,users,pays,service_operations,wallet_entries,service_plan_changes,service_effects,server_plans')
+    sql("UPDATE server_categories SET title='🎁 Category' WHERE id=1; UPDATE server_plans SET title='🎁 300 GB' WHERE id=7")
+    bind_icon(sql,'category',1,'🎁 Category',41)
+    bind_icon(sql,'plan',7,'🎁 300 GB',42)
     before=snap_change_plan()
     def open_plan(actor=2001,admin_view=False,**kw):
         source=run('recorded_detail',order=recorded,actor=actor,admin_view=admin_view)
@@ -387,10 +395,11 @@ def check_change_plan(sql,run,callbacks,state,recorded):
         'wizwizch',f'confirmChangePlan_{recorded}_301',f'confirmChangePlan_{recorded}_302',
         'wizwizch',f'confirmChangePlan_{recorded}_305',f'changePlanBack_{recorded}_c'],flat
     assert [b['text'] for b in flat[:-1]]==[
-        'Category','300 GB - 80'+money,'Unlimited two - 120,000'+money,
+        '🎁 Category','🎁 300 GB - 80'+money,'Unlimited two - 120,000'+money,
         'Inactive category','Inactive category renewal - 800'+money,
         'Three months','300 GB - 150,000'+money,'Unlimited one - '+catalog_message('labels.free_price'),
         catalog_message('purchase.catalogue.context_unknown')+' (#999)','Missing category renewal - 800'+money],flat
+    assert [b.get('_ach_icon') for b in flat[:3]]==[['🎁','41'],['🎁','42'],None]
     assert r['events'][0][1]==catalog_message('renewal.extensions.message.143c7f81f1')
     # An administrator inspecting a customer's order sees the owner's
     # renewal price, not the administrator's own purchase/free pricing.
@@ -447,6 +456,7 @@ def check_change_plan(sql,run,callbacks,state,recorded):
     assert r['events'][0][0]=='edit' and callbacks(r)==[f'changePlanBack_{recorded}_c'],r
     sql("DELETE FROM server_plans WHERE id BETWEEN 301 AND 310; DELETE FROM server_categories WHERE id IN (301,302); UPDATE server_plans SET active=1 WHERE id=7")
     sql("UPDATE server_plans SET title='"+original_plan_title+"' WHERE id=7")
+    sql("UPDATE server_categories SET title='"+original_category+"' WHERE id=1; DELETE FROM setting WHERE type IN ('emoji:category:1:title','emoji:plan:7:title')")
     agent,discount=original_user.split(':',1)
     sql("UPDATE users SET is_agent="+agent+",discount_percent='"+discount+"' WHERE userid=2001")
     sql("UPDATE setting SET value='"+original_state+"' WHERE type='BOT_STATES'")
@@ -821,6 +831,28 @@ def main():
             assert 'selectPlan7_1_none' in callbacks(run('shortcut',callback='haveJoined/start buy_plan_7_1',forced='@fixture',member=True))
             r=run('shortcut',actor=2002,text='/start buy_plan_7_1')
             assert set(('catalogueDetail7_1_one_standard_0','catalogueDetail7_1_much_standard_0')).issubset(callbacks(r)),r
+            sql("UPDATE server_info SET title='🎁 Server' WHERE id=2; UPDATE server_categories SET title='🎁 Category' WHERE id=1; UPDATE server_plans SET title='🎁 A <&>' WHERE id=7")
+            bind_icon(sql,'server',2,'🎁 Server',51)
+            bind_icon(sql,'category',1,'🎁 Category',52)
+            bind_icon(sql,'plan',7,'🎁 A <&>',53)
+            listing=run('catalogue',callback='selectCategory1_2_none')
+            keys=next(json.loads(e[2]) for e in listing['events'] if e[0] in ('edit','send'))
+            assert keys['inline_keyboard'][0]==[{'text':'🎁 Server | 🎁 Category','callback_data':'wizwizch','_ach_icon':['🎁','51']}]
+            for has_page in (True,False):
+                if not has_page: sql("UPDATE server_plans SET descr='' WHERE id=7")
+                for actor in (2001,2002):
+                    direct=run('shortcut',actor=actor,text='/start buy_plan_7_1')
+                    body=next(e[1] for e in direct['events'] if e[0] in ('edit','send') and 'A &lt;' in e[1])
+                    assert all(body.count(f'emoji-id="{icon}"')==1 for icon in (51,52,53)),body
+                    assert '<tg-emoji emoji-id="53">🎁</tg-emoji> A &lt;&amp;&gt;' in body
+                    if actor==2001:
+                        assert callbacks(direct)==['selectPlan7_1_none','selectCategory1_2_none']
+                        if not has_page: assert ' - 100' in body
+                    else:
+                        assert ('📃 ' in body)==has_page and ' - ' in body
+                        assert callbacks(direct)==[f'catalogueDetail7_1_{m}_standard_0' if has_page else f'selectPlan7_1_{m}'
+                                                   for m in ('one','much')]+['navHome']
+            sql("UPDATE server_info SET title='Server 2' WHERE id=2; UPDATE server_categories SET title='Category' WHERE id=1; UPDATE server_plans SET title='Plan 7',descr='description' WHERE id=7; DELETE FROM setting WHERE type IN ('emoji:server:2:title','emoji:category:1:title','emoji:plan:7:title')")
             for link in ('buy_plan_8_1','buy_plan_7_2','buy_plan_999_1'):
                 r=run('shortcut',text='/start '+link)
                 assert 'shortcutBuy' in callbacks(r) and not any(c.startswith('selectPlan') for c in callbacks(r)),r

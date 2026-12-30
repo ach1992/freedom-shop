@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
+use AchBot\Telegram\Presentation\Authored;
 require_once __DIR__.'/TrialOffers.php';
 require_once __DIR__.'/../Presentation/Home.php';
 require_once __DIR__.'/../Broadcast/TrialEntry.php';
@@ -162,11 +163,11 @@ function achbotTrialOfferEntryClaim(mysqli $db,int $userId,int $offerId,int $bro
 function achbotTrialOfferEntryView(array $quote,int $userId,int $broadcastId=0,int $messageId=0,int $campaignId=0): array {
     $deadline=$quote['ends_at']===null?achbotMessage('trial_offer.no_deadline'):
         (new DateTimeImmutable('@'.$quote['ends_at']))->setTimezone(new DateTimeZone('Asia/Tehran'))->format('Y-m-d H:i:s').' (Asia/Tehran)';
-    $body=achbotMessageHtml('trial_offer.terms',[
+    $body=achbotMessage('trial_offer.terms',Authored::fields([
         'name'=>$quote['name'],
         'volume'=>achbotUnitLabel(achbotUnitEncode($quote['volume_bytes'],'volume'),'volume',true),
         'duration'=>achbotUnitLabel(achbotUnitEncode($quote['duration_seconds'],'days'),'days'),
-        'deadline'=>$deadline]);
+        'deadline'=>$deadline],['name'=>Authored::get('trial',(int)$quote['offer_id'],'name')]));
     // These three identities are stored in signed INT columns; base36 keeps
     // their full range and the complete token within Telegram's 64-byte limit.
     $action='toC_'.base_convert((string)$quote['offer_id'],10,36).'_'.
