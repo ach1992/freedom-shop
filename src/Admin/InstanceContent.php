@@ -55,6 +55,9 @@ function achbotInstanceMessage(array $state,string $field,$userId=''): string {
     $template=achbotInstanceStored($state,$field);
     if ($template===null) return achbotInstanceFallback($field);
     $escape=static fn($v)=>htmlspecialchars((string)$v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
+    // The Rich introduction has its own palette and deferred renderer.
+    if ($field!=='start_message' || (\AchBot\Telegram\Presentation\policy()['rich_home_enabled']??false)!==true)
+        $template=\AchBot\Telegram\Presentation\Authored::template($template);
     $rendered=strtr($template,[
         'SUPPORTID'=>$escape($state['supportID']??''),'LOCKCHANNEL'=>$escape($state['lockChannel']??''),
         'HELPCHANNEL'=>$escape($state['helpChannel']??''),'COOPERATIONURL'=>$escape($state['cooperationUrl']??''),
@@ -80,7 +83,7 @@ function achbotInstanceContextMessage(string $key): string {
 
     $text=achbotMessage('legacy_messages.'.$key);
     if ($key==='join_channel_message')
-        $text=str_replace('CHANNEL-ID','LOCKCHANNEL',$text);
+        $text=\AchBot\Telegram\Presentation\CatalogOffsets::replace($text,['CHANNEL-ID'=>'LOCKCHANNEL']);
 
     $modes=['banned'=>'HTML','send_config_uuid'=>'HTML',
             'join_channel_message'=>'HTML','agency_request_declined'=>null];
@@ -94,8 +97,7 @@ function achbotInstanceMenu(array $state): string {
     $rows=[];
     foreach(achbotInstanceMessageFields() as $field){
         $set=achbotInstanceStored($state,$field)!==null;
-        $rows[]=[['text'=>achbotInstanceLabel($field).' | '.($set?achbotMessage('instance_content.configured'):achbotMessage('instance_content.unset')),
-                  'callback_data'=>'ic|e|'.$field]];
+        $rows[]=[achbotInlineButton(achbotInstanceLabel($field).' | '.($set?achbotMessage('instance_content.configured'):achbotMessage('instance_content.unset')),'ic|e|'.$field)];
     }
     $rows[]=[['text'=>\achbotMessage('legacy_buttons.back_button'),'callback_data'=>'botSettings']];
     return json_encode(['inline_keyboard'=>$rows],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);

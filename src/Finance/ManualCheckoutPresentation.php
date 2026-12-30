@@ -4,6 +4,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(40
 require_once __DIR__.'/CheckoutAdmission.php';
 require_once __DIR__.'/ReceiptHelpers.php';
 require_once __DIR__.'/../Telegram/Conversation.php';
+require_once __DIR__.'/../Presentation/Home.php';
 
 /** Compare one current actor step, never replace an unrelated newer step.
  * This is a navigation claim only, not a payment or receipt decision. */
@@ -120,11 +121,9 @@ function achbotReceiptCancel(mysqli $db,int $payId,int $actor,array $cached,$upd
                     if ($ref && achbotPayUxRecoveryEdit($db,$pay,$ref,$marker)==='retired')
                         achbotPayUxSendRecoveryNotice($db,$pay,$marker);
                 } else achbotPayUxSendRecoveryNotice($db,$pay,$marker);
-                sendMessage(achbotCurrentMessage('reached_main_menu'),getMainKeys(),'HTML',$actor);
+                \AchBot\Presentation\Home\navigate($actor,'notified');
             } else {
-                $body=achbotMessage('legacy_messages.operation_canceled')."\n\n".achbotCurrentMessage('reached_main_menu');
-                if ($prompt>0) \AchBot\Telegram\Conversation\replaceTransient($actor,$prompt,$body,getMainKeys());
-                else sendMessage($body,getMainKeys(),'HTML',$actor);
+                \AchBot\Presentation\Home\navigate($actor,'inline',$prompt>0?$prompt:null);
             }
         } catch (Throwable $error) {
             error_log('achbot_receipt_cancel_presentation_deferred pay_id='.$payId.' class='.get_class($error));

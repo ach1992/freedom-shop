@@ -402,7 +402,7 @@ function achbotApiPaymentReviewKeyboard(mysqli $db,array $pay,array $a,?string $
     }
     if ($actionable) $rows[]=[['text'=>$label??achbotMessage('automatic_gateway_review.open_case'),
         'callback_data'=>'attentionOpenCase_'.$id]];
-    elseif ($label!==null) $rows[]=[['text'=>$label,'callback_data'=>'noop_'.$hash]];
+    elseif ($label!==null) $rows[]=[achbotInlineButton($label,'noop_'.$hash)];
     return $rows?inlineKeyboard($rows):null;
 }
 /** Button and admitted Cron service coalesce under this durable evidence claim. */

@@ -42,10 +42,10 @@ try {
             $body=$decision==='closed'?achbotMessage('automatic_gateway_review.service_close_confirm'):
                 achbotMessageHtml('automatic_gateway_review.service_refund_confirm',['amount'=>number_format($plan['refund'])]);
             if ($decision==='refunded') foreach ($plan['unlinked'] as $e)
-                $body.="\n".achbotMessageHtml('automatic_gateway_review.service_unlinked',['name'=>$e['username']]);
+                $body=\achbotCompose($body, "\n", achbotMessageHtml('automatic_gateway_review.service_unlinked',['name'=>$e['username']]));
             $callback='attentionService'.($decision==='closed'?'CloseS':'RefundS').'_'.$id.'_'.$token;
             if (strlen($callback)>64) throw new RuntimeException('service_resolution_callback_limit');
-            $rows[]=[['text'=>achbotMessage('automatic_gateway_review.service_confirm'),'callback_data'=>$callback]];
+            $rows[]=[achbotInlineButton(achbotMessage('automatic_gateway_review.service_confirm'),$callback)];
             answerCallbackQuery($callbackId);
         } elseif (str_ends_with($action,'S') && is_string($suffix) && hash_equals($token,$suffix)) {
             answerCallbackQuery($callbackId,achbotMessage('automatic_gateway_review.checking'));
@@ -65,7 +65,7 @@ try {
             };
             if (in_array($r['status'],['closed','refunded'],true)) achbotCheckoutAdvance($connection,$id);
         } else throw new DomainException('service_resolution_stale');
-        $rows[]=[['text'=>achbotMessage('automatic_gateway_review.redrive_cancel'),'callback_data'=>$back]];
+        $rows[]=[achbotInlineButton(achbotMessage('automatic_gateway_review.redrive_cancel'),$back)];
         $render($body,$rows);return;
     }
     if ($action!=='' && $action!=='Page') throw new DomainException('service_resolution_stale');
@@ -99,7 +99,7 @@ try {
             achbotDiagnosticEvent('achbot.service.attention_preview',['service_operation_id'=>$id,
                 'reason'=>achbotServiceExecutionReason($e),'class'=>get_class($e)],'error');
         }
-        if (!$plan) $blocks[]=Rich\paragraph(achbotMessage('automatic_gateway_review.unavailable'));
+        if (!$plan) $blocks[]=Rich\catalogParagraph(achbotMessage('automatic_gateway_review.unavailable'));
         if ($plan && $op['kind']==='BUY') $blocks[]=Rich\paragraph(Rich\catalogLiteral(achbotMessageHtml('automatic_gateway_review.service_details',[
             'quantity'=>$plan['retained']+$plan['cancel_count'],'retained'=>$plan['retained'],'amount'=>number_format($plan['refund'])])));
         if ($plan && $plan['can_close']) $rows[]=[['text'=>achbotMessage('automatic_gateway_review.service_close'),'callback_data'=>'attentionServiceCloseC_'.$id]];
@@ -117,11 +117,10 @@ try {
     $items=$s->get_result()->fetch_all(MYSQLI_ASSOC);$s->close();
     foreach (array_slice($items,0,10) as $item) {
         $delivery=$item['source']==='delivery';
-        $rows[]=[['text'=>achbotMessage($delivery?'automatic_gateway_review.redrive_action':'automatic_gateway_review.wallet_report_action').
-            ' #'.($delivery?$item['ordinal'].'.'.$item['part_no']:$item['id']),
-            'callback_data'=>$delivery?'attentionDeliveryC_'.$item['id'].'_'.$item['part_no']:'attentionReportC_'.$item['id']]];
+        $rows[]=[achbotInlineButton(achbotMessage($delivery?'automatic_gateway_review.redrive_action':'automatic_gateway_review.wallet_report_action').
+            ' #'.($delivery?$item['ordinal'].'.'.$item['part_no']:$item['id']),$delivery?'attentionDeliveryC_'.$item['id'].'_'.$item['part_no']:'attentionReportC_'.$item['id'])];
     }
-    if ($offset>0) $rows[]=[['text'=>achbotMessage('automatic_gateway_review.newest'),'callback_data'=>$back]];
+    if ($offset>0) $rows[]=[achbotInlineButton(achbotMessage('automatic_gateway_review.newest'),$back)];
     if (count($items)>10) $rows[]=[['text'=>achbotMessage('automatic_gateway_review.older'),
         'callback_data'=>'attentionServicePage_'.$id.'_'.($offset+10)]];
     answerCallbackQuery($callbackId);$render(Rich\document($blocks),$rows);

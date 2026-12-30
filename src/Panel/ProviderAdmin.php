@@ -22,17 +22,17 @@ function achbotPgServerAdminKeys(array $info,array $config,int $offset): string 
     return json_encode(['inline_keyboard'=>[
         [['text'=>$config['panel_url'],'callback_data'=>'wizwizch']],
         [\AchBot\Telegram\Presentation\Authored::label('server',(int)$id,$info['title'])+['callback_data'=>'editServerName'.$id],
-         ['text'=>\achbotMessage('admin_settings.config.get_server_config_keys.button.2f6b3d0d80'),'callback_data'=>'wizwizch']],
+         \achbotInlineButton(\achbotMessage('admin_settings.config.get_server_config_keys.button.2f6b3d0d80'),'wizwizch')],
         [['text'=>$info['flag'],'callback_data'=>'editServerFlag'.$id],
-         ['text'=>\achbotMessage('admin_settings.config.get_server_config_keys.button.d004e8d654'),'callback_data'=>'wizwizch']],
-        [['text'=>\achbotMessage('admin_settings.management.capacity',['value'=>$info['ucount']]),'callback_data'=>'editServerMax'.$id]],
-        [['text'=>\achbotMessage('admin_settings.management.remark',['value'=>$info['remark']]),'callback_data'=>'editServerRemark'.$id]],
+         \achbotInlineButton(\achbotMessage('admin_settings.config.get_server_config_keys.button.d004e8d654'),'wizwizch')],
+        [\achbotInlineButton(\achbotMessage('admin_settings.management.capacity',['value'=>$info['ucount']]),'editServerMax'.$id)],
+        [\achbotInlineButton(\achbotMessage('admin_settings.management.remark',['value'=>$info['remark']]),'editServerRemark'.$id)],
         [['text'=>achbotPanelGroup($GLOBALS['connection'],$id)['name']??
              \achbotMessage('admin_settings.config.get_server_config_keys.text.176dbab285'),
              'callback_data'=>'editPanelGroup'.$id]],
         [['text'=>\achbotMessage('admin_settings.management.shared_key'),'callback_data'=>'pgRotateServerKey'.$id]],
         [['text'=>\achbotMessage('admin_settings.management.display'),'callback_data'=>'serverDisplay'.$id]],
-        [['text'=>\achbotMessage('admin_settings.management.plans'),'callback_data'=>'plansList'.$id],
+        [\achbotInlineButton(\achbotMessage('admin_settings.management.plans'),'plansList'.$id),
          ['text'=>\achbotMessage('admin_settings.management.add_plan'),'callback_data'=>'newPlanForServer'.$id]],
         [['text'=>\achbotMessage('admin_settings.management.server_delete'),'callback_data'=>'wizwizdeleteserver'.$id]],
         [['text'=>\achbotMessage('legacy_buttons.back_button'),'callback_data'=>'nextServerPage'.max(0,$offset)]]

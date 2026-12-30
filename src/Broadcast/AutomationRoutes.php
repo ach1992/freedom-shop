@@ -35,7 +35,7 @@ function achbotAutomationStatusLabel(string $s): string {
 function achbotAutomationSummaryBlocks(array $job,array $c,array $snapshot,?int $count=null,bool $includeTracking=true): array {
     $group=achbotBroadcastAudienceLabel($snapshot);
     $facts=[
-        [Rich\label('title'),$job['title'],'right'],[Rich\label('audience'),$group,'right'],
+        [Rich\label('title'),achbotBroadcastRichTitle($job),'right'],[Rich\label('audience'),$group,'right'],
         [Rich\label('type'),achbotMessage($job['delivery_purpose']==='marketing'?'broadcast.auto.purpose_marketing_label':'broadcast.auto.purpose_service_label')],
         [achbotMessage('admin_rich.broadcast_mode'),achbotAutomationModeLabel($c)],
         [achbotMessage('admin_rich.broadcast_start'),Rich\dateTime(achbotAutomationDate($c['start_at']))]
@@ -56,7 +56,7 @@ function achbotAutomationSummaryBlocks(array $job,array $c,array $snapshot,?int 
     $blocks[]=Rich\paragraph($job['type']==='forwardall'?achbotMessage('broadcast.auto.forward_unmeasurable'):
         ($w===null?achbotMessage('broadcast.auto.tracking_off'):achbotMessage('broadcast.auto.tracking_on',[
             'track'=>achbotAutomationDuration($w['track']),'attribute'=>achbotAutomationDuration($w['attribute'])])));
-    if ($w!==null && !achbotBroadcastHasPurchaseButton($job)) $blocks[]=Rich\paragraph(achbotMessage('broadcast.cta.tracking_without_buy'));
+    if ($w!==null && !achbotBroadcastHasPurchaseButton($job)) $blocks[]=Rich\catalogParagraph(achbotMessage('broadcast.cta.tracking_without_buy'));
     return $blocks;
 }
 function achbotAutomationApprovalBody(array $f): array {
@@ -67,7 +67,7 @@ function achbotAutomationApprovalBody(array $f): array {
             ...achbotCampaignStageDependencyReview($f['snapshot']['stage_key'],$f['campaign_stages'],false)] as $line)
             $blocks[]=Rich\paragraph($line);
     }
-    $blocks[]=Rich\paragraph(achbotMessage('broadcast.auto.preview_note'));
+    $blocks[]=Rich\catalogParagraph(achbotMessage('broadcast.auto.preview_note'));
     return Rich\document($blocks);
 }
 /** Reply to the exact private content ACK for inspection or approval.
@@ -107,12 +107,13 @@ function achbotAutomationListView(mysqli $db,int $actor,?int $message,string $ty
     $query=($origin['list']['kind']??null)===$type?($origin['list']['query']??''):'';
     [$filter,$params]=achbotBroadcastListFilter($query,'s.title','a.id');
     $where="a.state".($type==='archived'?"='archived'":"<>'archived'").$filter;
-    $q=achbotBroadcastQuery($db,"SELECT a.id,a.state,a.mode,a.period_seconds,s.title,s.delivery_purpose FROM broadcast_automations a JOIN send_list s ON s.id=a.template_job_id WHERE a.id>? AND ".$where." ORDER BY a.id LIMIT 21",array_merge([$after],$params));
+    $q=achbotBroadcastQuery($db,"SELECT a.id,a.state,a.mode,a.period_seconds,s.id AS template_id,s.title,s.delivery_purpose FROM broadcast_automations a JOIN send_list s ON s.id=a.template_job_id WHERE a.id>? AND ".$where." ORDER BY a.id LIMIT 21",array_merge([$after],$params));
     $items=$q->fetch_all(MYSQLI_ASSOC);$q->free();$more=count($items)>20;if ($more) array_pop($items);
     $rows=[];$facts=[];
     foreach ($items as $row) {
         $name=\AchBot\Presentation\Text\namedReference((int)$row['id'],(string)$row['title'],48);
-        $facts[]=[achbotAutomationStatusLabel($row['state']),achbotBroadcastDispatchPurpose($row)."\n".achbotAutomationModeLabel($row),$name];
+        $facts[]=[achbotAutomationStatusLabel($row['state']),achbotBroadcastDispatchPurpose($row)."\n".achbotAutomationModeLabel($row),
+            achbotBroadcastRichTitle(['id'=>$row['template_id'],'title'=>$row['title']],'#'.$row['id'].' — ',substr($name,strlen('#'.$row['id'].' — ')))];
         $rows[]=achbotBroadcastCleanupButton($name.' — '.achbotAutomationStatusLabel($row['state']),'broadcastAutoRule_'.$row['id']);
     }
     $prefix=$type==='archived'?'broadcastAutoArchived_':'broadcastAutoList_';
@@ -124,9 +125,9 @@ function achbotAutomationListView(mysqli $db,int $actor,?int $message,string $ty
     $rows[]=achbotBroadcastCleanupButton(achbotMessage('legacy_buttons.back_button'),$type==='archived'?'broadcastAutoList_0':achbotBroadcastRootAction($db,$actor));
     $blocks=[Rich\heading(achbotMessage($type==='archived'?'broadcast.auto.archive_list':'broadcast.auto.rules'),1)];
     if ($notice!==null) $blocks[]=Rich\paragraph($notice);
-    if ($query!=='') $blocks[]=Rich\paragraph(achbotMessage('payment.promotions.search_results',['query'=>$query]));
+    if ($query!=='') $blocks[]=Rich\catalogParagraph(achbotMessage('payment.promotions.search_results',['query'=>$query]));
     if ($facts) $blocks[]=Rich\table([Rich\label('status'),Rich\label('type'),Rich\label('title')],$facts,['center','right','right']);
-    else $blocks[]=Rich\paragraph(achbotMessage($query===''?'broadcast.auto.empty':'broadcast.manage.no_match'));
+    else $blocks[]=Rich\catalogParagraph(achbotMessage($query===''?'broadcast.auto.empty':'broadcast.manage.no_match'));
     achbotBroadcastCleanupEmit($actor,$message,Rich\document($blocks),$rows);
 }
 /** One actor-private rule cursor shared by inspection, lifecycle actions
@@ -159,7 +160,7 @@ function achbotAutomationRuleView(mysqli $db,int $actor,?int $message,int $id,?i
                 $rule['state']!=='active' || $rule['next_due']===null?achbotMessage('broadcast.auto.no_future_dispatch'):Rich\dateTime(achbotAutomationDate((int)$rule['next_due']))],
             [Rich\label('skipped_occurrences'),number_format((int)$rule['skipped_occurrences'])]
         ],'right')];
-    if ($rule['state']==='review') $blocks[]=Rich\paragraph(achbotMessage(match($rule['reason']??null) {
+    if ($rule['state']==='review') $blocks[]=Rich\catalogParagraph(achbotMessage(match($rule['reason']??null) {
         'authorization_changed'=>'broadcast.auto.review_actor_changed',
         'definition_changed'=>'broadcast.auto.review_definition_changed',
         default=>'broadcast.auto.review_required'
@@ -168,7 +169,7 @@ function achbotAutomationRuleView(mysqli $db,int $actor,?int $message,int $id,?i
         $snapshot=achbotBroadcastDraftSnapshot($job);
         if ($snapshot!==null && $snapshot['kind']==='segment') {
             $current=achbotBroadcastSnapshot($db,achbotBroadcastSnapshotGroup($snapshot),time());
-            if ($current!==$snapshot) $blocks[]=Rich\paragraph(achbotMessage('broadcast.auto.review_definition_changed'));
+            if ($current!==$snapshot) $blocks[]=Rich\catalogParagraph(achbotMessage('broadcast.auto.review_definition_changed'));
         }
     }
     $body=Rich\document($blocks);

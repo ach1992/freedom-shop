@@ -171,9 +171,8 @@ function achbotManagementStore(mysqli $db,int $actor,int $actorRowId,?array $dra
 }
 function achbotManagementRender(mysqli $db,array $draft,string $prefix='',?int $messageId=null): void {
     [$body,$keys]=$draft['kind']==='server'?achbotServerWizardView($db,$draft):achbotPlanWizardView($db,$draft);
-    if ($draft['stage']!=='provider') $keys[]=[[
-        'text'=>achbotManagementText('back'),'callback_data'=>achbotManagementButton($draft,'back')]];
-    $keys[]=[['text'=>achbotManagementText('cancel'),'callback_data'=>achbotManagementButton($draft,'cancel')]];
+    if ($draft['stage']!=='provider') $keys[]=[achbotInlineButton(achbotManagementText('back'),achbotManagementButton($draft,'back'))];
+    $keys[]=[achbotInlineButton(achbotManagementText('cancel'),achbotManagementButton($draft,'cancel'))];
     $markup=json_encode(['inline_keyboard'=>$keys],JSON_UNESCAPED_UNICODE);
     if ($messageId!==null) {
         editText($messageId,$prefix.$body,$markup,'HTML');

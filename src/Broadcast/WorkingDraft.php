@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
+use AchBot\Telegram\Presentation\Authored;
 require_once __DIR__.'/Automation.php';
 require_once __DIR__.'/../Finance/PromotionDrafts.php';
 
@@ -22,6 +23,7 @@ function achbotBroadcastWorkingDraft(?array $rule=null,?array $job=null): array 
         'buttons'=>achbotBroadcastButtonDefinition($job['button_definition']??null),
         'schedule'=>$rule===null?null:achbotAutomationRuleConfig($rule),
         'tracking'=>$job['tracking_seconds']??null,'attribution'=>$job['attribution_seconds']??null];
+    if ($job!==null && ($meta=achbotBroadcastTitleIcons($job))) $draft['title_emoji']=$meta;
     if ($rule!==null && achbotAutomationDraftConfig($job)===$draft['schedule'] && achbotAutomationStartOnActivation($job))
         $draft['schedule_start_on_activation']=true;
     return $draft;
@@ -45,6 +47,7 @@ function achbotBroadcastCopyDraft(array $job,?array $rule=null): array {
         } catch (InvalidArgumentException $e) {}
     }
     $d['title']=achbotPromotionDraftCopyTitle($d['title']!==''?$d['title']:achbotMessage('payment.promotions.draft_untitled'));
+    unset($d['title_emoji']); // Copy titles have a new literal identity.
     $d['copy_new']=true;
     if ($rule!==null) $d['schedule']=achbotAutomationRuleConfig($rule);
     elseif ($job['automation_id']!==null) {
@@ -80,7 +83,62 @@ function achbotBroadcastWorkingJob(array $d,?array $snapshot=null,?array $config
         'delivery_purpose'=>$d['purpose'],'tracking_seconds'=>$d['tracking'],'attribution_seconds'=>$d['attribution'],
         'automation_draft_config'=>$config===null?null:achbotAutomationStoredConfig($config,$activation),
         'button_definition'=>$d['buttons']===null?null:achbotBroadcastSnapshotJson($d['buttons']),
-        'draft_revision'=>$revision,'edit_automation_id'=>$d['id']]+$d['content'];
+        'draft_revision'=>$revision,'edit_automation_id'=>$d['id']]+array_intersect_key($d,['title_emoji'=>true])+$d['content'];
+}
+
+/** Resolve only new content, before the preview token is calculated.
+ * Raw text, original button labels and source entities stay intact. The
+ * existing exact-delivery path reads only these reviewed selections. */
+function achbotBroadcastPreviewCopy(array $d): array {
+    $content=$d['content'];
+    if (!Authored::automatic() || in_array($content['type'],['draft','forwardall'],true) ||
+        achbotBroadcastIsCopy($content)) return $d;
+    if (is_string($content['text_html'])) $d['content']['text_html']=Authored::template($content['text_html']);
+    $rows=achbotBroadcastButtonRows(achbotBroadcastWorkingJob($d));
+    $updated=false;
+    foreach ($rows as $i=>$row) foreach ($row as $j=>$button) {
+        $text=$button['text'];$meta=$button['emoji']??[];
+        $icon=Authored::button($text,$meta)['_ach_icon']??null;
+        if (!$icon || isset(Authored::button($text,$meta,automatic:false)['_ach_icon'])) continue;
+        $hash=hash('sha256',$text);
+        $icons=($meta['hash']??null)===$hash && is_array($meta['icons']??null)?$meta['icons']:[];
+        $rows[$i][$j]['emoji']=['hash'=>$hash,'icons'=>[0=>$icon[1]]+$icons];
+        if ($d['buttons']===null) $rows[$i][$j]['inherited']=true;
+        $updated=true;
+    }
+    if ($updated) $d['buttons']=$rows;
+    return $d;
+}
+
+/** Keep editable sources separate until confirmation. Back and refresh
+ * restore the exact HTML and inherited/custom button distinction. */
+function achbotBroadcastPreviewRestore(array &$e): void {
+    foreach ($e['preview_original']??[] as $index=>[$html,$buttons]) {
+        if ($index==='broadcast') $message=&$e['draft'];
+        else $message=&$e['draft']['stages'][$index]['message'];
+        $message['content']['text_html']=$html;
+        $message['buttons']=$buttons;
+        unset($message);
+    }
+    unset($e['preview_original']);
+}
+
+function achbotBroadcastPreviewResolve(array &$e,array $records=[]): void {
+    achbotBroadcastPreviewRestore($e);
+    if (!Authored::automatic()) return;
+    $broadcast=$e['draft']['mode']==='broadcast';
+    $stages=$broadcast?['broadcast'=>['message'=>$e['draft']]]:($e['draft']['stages']??[]);
+    foreach ($stages as $index=>$stage) {
+        $source=$stage['message'];
+        $original=$records[$stage['key']??'']['stage']['message']??null;
+        // Already admitted or untouched stage content keeps its own revision.
+        if ($original!==null && $source['content']===$original['content'] && $source['buttons']===$original['buttons']) continue;
+        $resolved=achbotBroadcastPreviewCopy($source);
+        if ($resolved===$source) continue;
+        $e['preview_original'][$index]=[$source['content']['text_html'],$source['buttons']];
+        if ($broadcast) $e['draft']=$resolved;
+        else $e['draft']['stages'][$index]['message']=$resolved;
+    }
 }
 
 /** Validate exact content, scope and scheduling using the existing owners.
@@ -143,6 +201,7 @@ function achbotBroadcastMaterializeDraftLocked(mysqli $db,array $job): int {
         implode(',',array_fill(0,count($keys),'?')).',0)',array_map(static fn($k)=>$job[$k],$keys));
     $source=(int)$db->insert_id;
     if ($source<=0 || $db->affected_rows!==1 || $db->warning_count!==0) throw new RuntimeException('broadcast_admission_source');
+    if (!empty($job['title_emoji'])) Authored::store($db,'broadcast',$source,'title',$job['title_emoji']);
     return $source;
 }
 

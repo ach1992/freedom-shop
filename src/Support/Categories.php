@@ -9,13 +9,13 @@ function achbotTicketCategories(mysqli $db): array {
     return $rows;
 }
 function achbotTicketCategoryKeys(mysqli $db): string {
-    $rows=[[['text'=>achbotMessage('labels.delete'),'callback_data'=>'wizwizch'],
-        ['text'=>achbotMessage('support.categories.tickets_category.button.0fc3aac224'),'callback_data'=>'wizwizch']]];
+    $rows=[[achbotInlineButton(achbotMessage('labels.delete'),'wizwizch'),
+        achbotInlineButton(achbotMessage('support.categories.tickets_category.button.0fc3aac224'),'wizwizch')]];
     $categories=achbotTicketCategories($db);
     foreach ($categories as $category) $rows[]=[
         ['text'=>achbotMessage('support.categories.tickets_category.button.2b2966a54e'),'callback_data'=>'delTicketCat_'.$category['id']],
         \AchBot\Telegram\Presentation\Authored::label('ticket',(int)$category['id'],$category['value'])+['callback_data'=>'wizwizch']];
-    if (!$categories) $rows[]=[['text'=>achbotMessage('support.categories.tickets_category.button.7f9f2e3157'),'callback_data'=>'wizwizch']];
+    if (!$categories) $rows[]=[achbotInlineButton(achbotMessage('support.categories.tickets_category.button.7f9f2e3157'),'wizwizch')];
     $rows[]=[['text'=>achbotMessage('support.categories.tickets_category.button.ee4edcb19e'),'callback_data'=>'addTicketCategory']];
     $rows[]=[['text'=>achbotMessage('legacy_buttons.back_button'),'callback_data'=>'ticketsList']];
     return achbotTicketKeys($rows);

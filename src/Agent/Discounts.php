@@ -8,7 +8,9 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     http_response_code(404);
     exit;
 }
+use AchBot\Telegram\Presentation\CatalogOffsets;
 require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
+require_once __DIR__.'/../Telegram/Presentation.php';
 
 require_once __DIR__.'/State.php';
 if (!achbotAdminRequestAllowed(is_string($data??null)?$data:null,is_string($text??null)?$text:null,(string)($userInfo['step']??''))) {achbotAdminDeny();return;}
@@ -44,7 +46,7 @@ if(preg_match('/^agentDetails(\d+)/',$data,$match) && $agentDiscountAccess){
     $userUserName = $userDetail->username;
     $fullName = $userDetail->first_name . " " . $userDetail->last_name;
 
-    editText($message_id,str_replace("AGENT-NAME", $fullName, \achbotMessage('legacy_messages.agent_details')), getAgentDetails($match[1]));
+    editText($message_id,CatalogOffsets::replace(\achbotMessage('legacy_messages.agent_details'),['AGENT-NAME'=>$fullName]), getAgentDetails($match[1]));
 }
 if(preg_match('/^removeAgent([1-9][0-9]*)$/D',(string)$data,$match) && $agentDiscountAccess &&
     \AchBot\Telegram\Conversation\source($update??null,(int)$from_id,true)){
@@ -65,7 +67,7 @@ if(preg_match('/^agentPercentDetails(\d+)/',$data,$match) && $agentDiscountAcces
     $stmt->close();
     
     $userName = $info['name'];
-    editText($message_id, str_replace("AGENT-NAME", $userName, \achbotMessage('legacy_messages.agent_discount_settings')), getAgentDiscounts($match[1]));
+    editText($message_id, CatalogOffsets::replace(\achbotMessage('legacy_messages.agent_discount_settings'),['AGENT-NAME'=>$userName]), getAgentDiscounts($match[1]));
 }
 // Both initial and already-issued pagination callbacks use the same selection path.
 if((preg_match('/^addDiscount(Server|Plan)Agent(\d+)/',$data,$match) ||
@@ -99,7 +101,7 @@ if((preg_match('/^addDiscount(Server|Plan)Agent(\d+)/',$data,$match) ||
                 $catInfo = $stmt->get_result()->fetch_assoc();
                 $stmt->close();
 
-                $keys[] = [['text'=>$row['title'] . " " . $catInfo['title'],'callback_data'=>"editAgentDiscountPlan" . $agentId . "_" . $row['id']]];
+                $keys[] = [\AchBot\Telegram\Presentation\Authored::label('plan',(int)$row['id'],$row['title'],'',' '.$catInfo['title'])+['callback_data'=>"editAgentDiscountPlan" . $agentId . "_" . $row['id']]];
             }
 
             $navigation = [];
@@ -122,7 +124,7 @@ if((preg_match('/^addDiscount(Server|Plan)Agent(\d+)/',$data,$match) ||
         if($list->num_rows > 0){
             $keys = array();
             while($row = $list->fetch_assoc()){
-                $keys[] = [['text'=>$row['title'],'callback_data'=>"editAgentDiscountServer" . $agentId . "_" . $row['id']]];
+                $keys[] = [\AchBot\Telegram\Presentation\Authored::label('server',(int)$row['id'],$row['title'])+['callback_data'=>"editAgentDiscountServer" . $agentId . "_" . $row['id']]];
             }
 
             $keys[] = [['text' => \achbotMessage('legacy_buttons.back_button'), 'callback_data' => "agentPercentDetails" . $agentId]];
@@ -139,7 +141,7 @@ if(preg_match('/^removePercentOfAgent(?<type>Server|Plan)(?<agentId>[1-9][0-9]*)
     if (!$info) {alert(achbotMessage('legacy_messages.config_not_found'));return;}
     $userName=htmlspecialchars((string)$info['name'],ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
     alert(\achbotMessage('labels.deleted_successfully'));
-    editText($message_id, str_replace("AGENT-NAME", $userName, \achbotMessage('legacy_messages.agent_discount_settings')), getAgentDiscounts($match['agentId']));
+    editText($message_id, CatalogOffsets::replace(\achbotMessage('legacy_messages.agent_discount_settings'),['AGENT-NAME'=>$userName]), getAgentDiscounts($match['agentId']));
 }
 if(preg_match('/^editAgentDiscount(Server|Plan|Normal)([1-9][0-9]*)_(0|userinfo|[1-9][0-9]*)$/D',(string)$data,$match) && $agentDiscountAccess){
     $source=\AchBot\Telegram\Conversation\source($update??null,(int)$from_id,true);
@@ -175,7 +177,7 @@ if(preg_match('/^editAgentDiscount(Server|Plan|Normal)([1-9][0-9]*)_(0|userinfo|
                 \achbotMessage('bot.bot.user_reports.message.e55e5591d2', ['text'=>$match[2]]),
                 json_encode(['inline_keyboard'=>$details['inline_keyboard']], JSON_UNESCAPED_UNICODE), 'html');
         } else {
-            sendMessage(str_replace("AGENT-NAME", htmlspecialchars((string)$userName,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'), \achbotMessage('legacy_messages.agent_discount_settings')), getAgentDiscounts($match[2]),'HTML');
+            sendMessage(CatalogOffsets::replace(\achbotMessage('legacy_messages.agent_discount_settings'),['AGENT-NAME'=>htmlspecialchars((string)$userName,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8')]), getAgentDiscounts($match[2]),'HTML');
         }
     } else sendMessage(\achbotMessage('admin_settings.user_info.agent_percent_invalid'), null, 'HTML');
 }

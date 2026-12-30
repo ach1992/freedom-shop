@@ -134,10 +134,6 @@ function htmlEmoji(string $html, array $ids,?array $offsets=null): string {
             $out .= $token;
             continue;
         }
-        if ($token !== '' && $token[0] === '&' && str_ends_with($token, ';')) {
-            $out .= $token;
-            continue;
-        }
         if ($protected || $token === '') { $out .= $token; continue; }
         $replaced = preg_replace_callback(
             DISPLAY_TOKEN,
@@ -164,19 +160,11 @@ function decoratedText(array $payload, string $field, array $ids): array {
     $mode = $payload['parse_mode'] ?? null;
     if ($mode !== null && strcasecmp((string)$mode, 'HTML') !== 0) return $payload;
     $original = $payload[$field];
-    $html = $mode === null
-        ? htmlspecialchars($original, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
-        : $original;
     $allowed=null;
+    $html = $mode === null ? CatalogOffsets::escape($original,$allowed) : $original;
     if ((policy()['catalog_emoji_enabled']??false)===true) {
-        $allowed=CatalogOffsets::read($original);
+        $allowed??=CatalogOffsets::read($original);
         if (!$allowed) return $payload;
-        if ($html!==$original) {
-            $escaped=[];
-            foreach ($allowed as $at=>$_)
-                $escaped[strlen(htmlspecialchars(substr($original,0,$at),ENT_QUOTES | ENT_SUBSTITUTE,'UTF-8'))]=true;
-            $allowed=$escaped;
-        }
     }
     $decorated = htmlEmoji($html, $ids,$allowed);
     if ($decorated === $html) return $payload;
@@ -281,10 +269,10 @@ final class CatalogOffsets {
 
     /** Carry existing byte positions across non-recursive template substitutions.
      * Replacement values stay literal even if identical to another label. */
-    public static function replace(string $template,array $values): string {
+    public static function replace(string $template,array $values,array $fragments=[]): string {
         $result=strtr($template,$values);
         $source=self::read($template);
-        if (!$source || $result===$template) return $result;
+        if ((!$source && !$fragments) || $result===$template) return $result;
         $keys=array_keys($values);
         usort($keys,static fn($a,$b)=>strlen($b)<=>strlen($a));
         $pattern='~'.implode('|',array_map(static fn($key)=>preg_quote($key,'~'),$keys)).'~';
@@ -299,15 +287,52 @@ final class CatalogOffsets {
             }
             $positions[$at+$shift]=true;
         }
+        // Only explicitly named, independently rendered fragments may
+        // contribute positions. Ordinary parameters are always opaque.
+        if ($fragments) {
+            $shift=0;
+            foreach ($matches[0] as [$key,$offset]) {
+                $value=(string)$values[$key];
+                if (in_array($key,$fragments,true))
+                    foreach (self::read($value) as $at=>$_) $positions[$offset+$shift+$at]=true;
+                $shift+=strlen($value)-strlen($key);
+            }
+            ksort($positions);
+        }
         self::remember($result,$positions);
         return $result;
+    }
+
+    /** Translate offsets as a previously composed plain report becomes HTML. */
+    public static function escape(string $text,?array &$translated=null): string {
+        $html=htmlspecialchars($text,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
+        if ($html===$text || !($source=self::read($text))) return $html;
+        $positions=[];$previous=$length=0;
+        foreach ($source as $at=>$_) {
+            $length+=strlen(htmlspecialchars(substr($text,$previous,$at-$previous),ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'));
+            $positions[$length]=true;
+            $previous=$at;
+        }
+        $translated=$positions;
+        if (self::$queued===null) self::remember($html,$positions);
+        return $html;
+    }
+
+    public static function trimmed(string $source,string $characters=" \n\r\t\v\0"): string {
+        $from=strlen($source)-strlen(ltrim($source,$characters));
+        return self::slice($source,$from,strlen(trim($source,$characters)));
+    }
+
+    /** Split existing markup without rescanning inserted or user-owned text. */
+    public static function slice(string $source,int $from,int $length): string {
+        return self::page($source,$from,$from+$length,'',substr($source,$from,$length));
     }
 
     public static function page(string $source,int $from,int $until,string $prefix,string $page): string {
         $positions=[];
         foreach (self::read($source) as $at=>$_)
             if ($at>=$from && $at<$until) $positions[$at-$from+strlen($prefix)]=true;
-        if ($positions) self::remember($page,$positions);
+        self::remember($page,$positions);
         return $page;
     }
 
@@ -452,8 +477,17 @@ function decoratedMarkup($markup, array $policy, array $ids,array $inline=[]) {
  */
 final readonly class RichLabel implements \JsonSerializable {
     public function __construct(public string $text,public bool $home=false,
-        public ?string $iconName=null,public ?string $customId=null) {}
+        public ?string $iconName=null,public ?string $customId=null,private ?array $positions=null,
+        private ?string $alternative=null) {}
     public function jsonSerialize(): string {return $this->text;}
+
+    /** Preserve a composite staff label's trusted positions through pagination.
+     * Never opt entire dynamic rows, URLs or literal values into decoration. */
+    public static function catalog(string|array|self $label): string|array|self {
+        if (!is_string($label) || (policy()['catalog_emoji_enabled']??false)!==true) return $label;
+        $positions=CatalogOffsets::read($label);
+        return $positions?new self($label,positions:$positions):$label;
+    }
 
     /** Decorate every mapped grapheme, including paired button icons.
      * Telegram validates each pack alternative. Plain serialization always
@@ -462,9 +496,10 @@ final readonly class RichLabel implements \JsonSerializable {
         if ((!$ids && !($explicit && $this->customId!==null)) || !preg_match_all(DISPLAY_TOKEN,$this->text,$matches,PREG_OFFSET_CAPTURE)) return $this->text;
         $parts=[];$start=0;
         foreach ($matches[0] as [$glyph,$offset]) {
+            if ($this->positions!==null && !isset($this->positions[$offset])) continue;
             if ($this->home || is_array($ids[$glyph]??null)) {
                 $key=$offset===0 && $this->iconName!==null?$this->iconName:$glyph;
-                $icon=$this->customId!==null?['id'=>$this->customId,'emoji'=>$glyph]:($ids[$key]??null);
+                $icon=$this->customId!==null?['id'=>$this->customId,'emoji'=>$this->alternative??$glyph]:($ids[$key]??null);
                 if (!is_array($icon) || !is_string($icon['id']??null) ||
                     !preg_match('/\A[1-9][0-9]{0,19}\z/D',$icon['id']) ||
                     !is_string($icon['emoji']??null) || !preg_match('/\A\X\z/u',$icon['emoji']) ||
@@ -534,10 +569,19 @@ function decoratedBlocks(array $node,array $ids,array $styles,int $depth=0,array
 /** Central capture for both form-encoded and multipart Bot API requests. */
 function prepare(string $method, array $payload, bool $useEmoji=true): array {
     $options = policy();
+    $catalog=($options['catalog_emoji_enabled']??false)===true;
+    $exact=!empty($GLOBALS['achbotTelegramDiagnosticContext']['exact_markup']);
+    $keyboard=isset($payload['reply_markup']) && in_array($method,[
+        'sendMessage','sendRichMessage','editMessageText','sendPhoto','sendDocument','sendVideo',
+        'sendAudio','sendVoice','sendAnimation','editMessageCaption','editMessageReplyMarkup'
+    ],true);
+    // Outline is reserved for Inline buttons, independent of message format.
+    $inline=[];
+    if ($useEmoji && $keyboard && !$exact && ($options['premium_emoji_enabled']??false)===true)
+        $inline=emojiIds(['premium_emoji_enabled'=>true,'premium_emoji_ids'=>$options['inline_emoji_ids']??[]]);
     $payload=Authored::project($payload,$useEmoji && ($options['premium_emoji_enabled']??false)===true,
-        ($options['catalog_emoji_enabled']??false)===true || array_key_exists('premium_emoji_owner_id',$options));
-    if (($options['catalog_emoji_enabled']??false)===true &&
-        !empty($GLOBALS['achbotTelegramDiagnosticContext']['exact_markup'])) return $payload;
+        $catalog || array_key_exists('premium_emoji_owner_id',$options),$catalog?$inline:[]);
+    if ($catalog && $exact) return $payload;
     $ids = $useEmoji ? emojiIds($options) : [];
     $homeIcons=[];
     if ($useEmoji && isset($payload['rich_message'],$options['premium_emoji_owner_id']) &&
@@ -550,10 +594,6 @@ function prepare(string $method, array $payload, bool $useEmoji=true): array {
         if (is_array($options['rich_label_icons']??null))
             $labels=array_filter($options['rich_label_icons'],'is_array')+$ids;
     }
-    // Outline is reserved for Inline buttons, independent of message format.
-    $inline=[];
-    if ($useEmoji && isset($payload['reply_markup']) && ($options['premium_emoji_enabled']??false)===true)
-        $inline=emojiIds(['premium_emoji_enabled'=>true,'premium_emoji_ids'=>$options['inline_emoji_ids']??[]]);
     if (!$explicit && !$labels && !$inline && !$homeIcons && ($options['button_styles_enabled'] ?? false) !== true) return $payload;
 
     $field = match ($method) {
@@ -574,11 +614,7 @@ function prepare(string $method, array $payload, bool $useEmoji=true): array {
         if ($blocks!==$rich['blocks'])
             $payload=array_replace($payload,['rich_message'=>array_replace($rich,['blocks'=>$blocks])]);
     }
-    if (isset($payload['reply_markup']) && in_array($method, [
-        'sendMessage','sendRichMessage','editMessageText','sendPhoto','sendDocument','sendVideo',
-        'sendAudio','sendVoice','sendAnimation','editMessageCaption',
-        'editMessageReplyMarkup'
-    ], true)) {
+    if ($keyboard) {
         $payload['reply_markup'] = decoratedMarkup($payload['reply_markup'], $options, $ids, $inline);
     }
     return $payload;

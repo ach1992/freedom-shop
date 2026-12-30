@@ -74,8 +74,8 @@ function achbotServiceReportFingerprintLocked(mysqli $db,array $op,array $quote,
 
 function achbotServiceAutoRenewReportContent(mysqli $db,array $op,array $quote): array {
     $values=achbotServiceAutoRenewNoticeValues($db,$op,$quote);
-    return ['text'=>achbotMessageHtml('renewal.automatic_renewal.success_report',
-        ['user_id'=>(string)$op['userid']]+$values)."\n".achbotMessageHtml('operational_reports.service_order',['order'=>$quote['request']['order_id']])."\n".achbotMessageHtml('operational_reports.source_reference',['reference'=>'svc_'.$op['id']]).achbotServiceReportDiscountFacts($quote),'keys'=>null,'mode'=>'HTML'];
+    return ['text'=>\achbotCompose(achbotMessageHtml('renewal.automatic_renewal.success_report',
+        ['user_id'=>(string)$op['userid']]+$values), "\n", achbotMessageHtml('operational_reports.service_order',['order'=>$quote['request']['order_id']]), "\n", achbotMessageHtml('operational_reports.source_reference',['reference'=>'svc_'.$op['id']]), achbotServiceReportDiscountFacts($quote)),'keys'=>null,'mode'=>'HTML'];
 }
 
 function achbotServiceAutoRenewStageReportsLocked(mysqli $db,array $op,array $quote,int $owner,string $channel): void {
@@ -202,8 +202,8 @@ function achbotServiceReportContext(array $op,array $quote,array $funding,string
             'days'=>achbotUnitLabel($q['days'],'days',false,true)]),
         'ADD_TIME'=>achbotMessageHtml('operational_reports.service_added_days',['days'=>$q['days']]),
         'ADD_VOLUME'=>achbotMessageHtml('operational_reports.service_added_volume',['volume'=>$q['volume']])
-    },($kind==='ADD_TIME' && $q['volume']>0?"\n".achbotMessageHtml('operational_reports.service_added_volume',['volume'=>$q['volume']]):'')
-    ,($kind==='ADD_VOLUME' && $q['days']>0?"\n".achbotMessageHtml('operational_reports.service_added_days',['days'=>$q['days']]):'')
+    },($kind==='ADD_TIME' && $q['volume']>0?\achbotCompose("\n", achbotMessageHtml('operational_reports.service_added_volume',['volume'=>$q['volume']])):'')
+    ,($kind==='ADD_VOLUME' && $q['days']>0?\achbotCompose("\n", achbotMessageHtml('operational_reports.service_added_days',['days'=>$q['days']])):'')
     ,achbotServiceReportDiscountFacts($quote,$discountStates)]);
 }
 function achbotServiceStageFundingReportLocked(mysqli $db,array $op,array $quote,?array $receipt): void {
@@ -273,8 +273,8 @@ function achbotServiceStageCompletionReportsLocked(mysqli $db,array $op,array $q
         $text=CatalogOffsets::join("\n",[$text,achbotMessageHtml('operational_reports.service_order',
             ['order'=>$kind==='BUY'?$accounts[0]['order_id']:$q['order_id']])]);
     $text=CatalogOffsets::join("",[$text,achbotServiceReportFundingFacts($funding)]);
-    $pending="\n".achbotMessage('operational_reports.service_delivery_pending');
-    $delivered="\n".achbotMessage('operational_reports.service_delivery_confirmed');
+    $pending=\achbotCompose("\n", achbotMessage('operational_reports.service_delivery_pending'));
+    $delivered=\achbotCompose("\n", achbotMessage('operational_reports.service_delivery_confirmed'));
     $pages=[];
     if ($kind==='BUY' && $q['quantity']>1) {
         // Reserve actual status bytes once so both summary revisions have the

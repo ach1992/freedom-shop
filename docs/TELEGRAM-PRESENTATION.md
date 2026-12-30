@@ -65,21 +65,31 @@ Merge the verified keys into the instance policy using
 `array_replace($achbotTelegramPresentation, json_decode(file_get_contents($mapPath), true, 512, JSON_THROW_ON_ERROR))`.
 Supply the verified owner and enable Premium separately. The map does not
 enable Rich screens, modify the Home palette or change transaction state.
+The shared map uses `heart-hand` for 🌹 and `world` for 🏳️‍🌈. Match the
+whole emoji sequence. Explicit choices still take priority and the original
+Unicode remains available for fallback without rewriting stored text.
 Retire pending Reply keyboards before disabling the catalog flag and restoring the previous map.
 
 Color ordinary bodies, captions, tagged Rich labels and the Cancel Reply
 button with Solar Line. Solar Outline is used on eligible Inline callbacks.
-The optional `catalog_emoji_enabled` adds fixed catalog labels to known
-actions. For ordinary messages and captions it records the byte positions of
-catalog glyphs before substitution. A bounded, request-local index holds
-digests and positions only. User parameters, including names, remain literal.
-Ticket composition explicitly retains the header positions. Untracked
-concatenations, evicted entries and replayed strings without template context
-keep Unicode. Preserve custom Home labels, URLs, exact broadcast packets and
-unrecognized dynamic controls. Inline buttons expose one icon before their
-text. Keep icon-only buttons intact to avoid a blank or duplicated title.
-Plain callback alerts, manually supplied entities, protected spans and
-unsupported methods keep their original representation.
+With `catalog_emoji_enabled`, use `achbotInlineButton` for a stock control,
+including a fixed URL title or a label on a mixed-purpose callback. The
+constructor records a leading glyph, never a destination or permission.
+The transport selects a verified Outline ID and removes internal hints
+before transmission. Keep icon-only controls literal. A callback shared
+with names, credentials or customer data does not establish ownership.
+Only Cancel can change its Reply spelling. Plain alerts, manual entities
+and unsupported methods keep their original representation.
+
+For ordinary text and captions the loader records catalog glyph positions
+before substitution. The bounded request-local index stores digests and
+byte positions. Never infer ownership from a matching substring. Use
+`achbotCompose` for rendered fragments, and pass customer data through
+the original template parameters. Untracked text, evicted positions and
+old envelopes without provenance retain Unicode. For structured staff
+copy, use `AdminRich\catalogParagraph` for rendered templates and
+`paragraph` for arbitrary literal input. Preserve copy targets, URLs,
+provider values, receipt evidence and the original customer conversation.
 
 ### Subscription expiry and renewal
 
@@ -115,7 +125,10 @@ message stays intact. Native forwards and copies retain Telegram semantics.
   labels, the existing parent mutation transaction owns the separate
   `setting` entries named `emoji:<kind>:<id>:<field>`. A SHA-256 of the
   exact literal binds each byte-offset map to its source. A missing or
-  mismatched map displays the literal. Identical labels can use different IDs.
+  mismatched map cannot supply an explicit choice. With Premium and catalog
+  presentation enabled, each designated display glyph uses its explicit
+  choice first, then its verified Solar equivalent, then the original glyph.
+  A label without an emoji never gains one. Identical labels can use different IDs.
   This includes server and plan labels, categories, plan descriptions,
   custom menu entries and customer-facing offer copy. Trial drafts carry
   name selections separately from their terms. Save them with the offer
@@ -134,8 +147,19 @@ message stays intact. Native forwards and copies retain Telegram semantics.
   and in detail text. An explicit choice takes
   priority over automatic Outline mapping. No internal marker crosses the
   Bot API boundary. An already acknowledged keyboard remains authoritative.
+- For a new broadcast or campaign stage, resolve managed text, captions and
+  buttons before computing the approval token. Keep explicit staff title
+  choices bound to each send_list title using the same setting sidecar.
+  Template replacement moves this binding and an occurrence copies it.
+  Reset stale bindings on plain edits. Back restores the editable
+  original. Confirmation freezes the reviewed representation. Delivery
+  retains the original owner eligibility and rejection fallback checks.
+  Do not reinterpret previously queued content, unchanged stages, forwards
+  or copies against a later map.
 - Compose catalog fragments with `CatalogOffsets::join`, substitute literal
   values with `replace`, and use `appendLiteral` for untrusted tails.
+  Only explicitly named fragment keys in `replace` contribute positions.
+  Use `slice`, `trimmed` and `escape` when changing byte boundaries.
   Pagination translates byte positions across reopened HTML. Follow-ups
   and subscription text parts can carry an optional `catalog_offsets`
   map inside their original authenticated envelope. Only positions survive
@@ -262,7 +286,10 @@ Compare clipboard bytes and returned markup separately from device rendering.
 Set `rich_home_enabled` to true in the private presentation policy to opt
 into the approved Rich Home. Leave it off to retain the ordinary keyboard.
 No schema change is required. Repeat start, Home navigation and cancellation
-use the existing menu for the current actor. The single first-start welcome
+use the existing menu for the current actor. Route standalone returns through
+`Home\navigate` after the editor owner commits. A separately delivered
+receipt recovery notice suppresses a second cancellation. Back to an
+existing parent preserves that parent and its context. The single first-start welcome
 packet, notices carrying a keyboard and durable evidence keep their original
 contracts. Standalone Home has no menu heading or divider. It starts with the introduction on repeat start. A blank
 line separates its visible first paragraph (the slogan) from the initially
@@ -309,7 +336,7 @@ from getCustomEmojiStickers. Use text-color Solar Default gift and
 shopping-bag-1 on the two colored actions and Solar Line
 icons for the remaining labels. Verify the returned document and text
 color on a dedicated test bot. Do not publish private installation mappings.
-Custom labels remain literal. Missing mappings, unavailable owner Premium
+Custom menu labels use the managed rules above. Missing mappings, unavailable owner Premium
 or rejected emoji retain the original catalogue glyphs even if a sticker
 uses a different alternative. See [subscription expiry](#subscription-expiry-and-renewal).
 
@@ -342,7 +369,8 @@ Choose text-color stickers for contrast on both glass and colored controls.
 For source-owned actions registered in `ownedInlineAction`, this optional
 Inline override takes precedence over `premium_emoji_ids` on
 ordinary messages, Rich messages, media and markup edits. It never decorates
-the surrounding text or Reply keyboards. URL titles and unknown dynamic captions are excluded. Register only actions whose captions are owned by the bot. Home-specific labels still
+the surrounding text or Reply keyboards. Only explicitly marked stock or managed URL labels qualify. Keep arbitrary
+dynamic captions literal. Register only actions whose captions are owned by the bot. Home-specific labels still
 use `home_icons`. Verify owner eligibility and returned button icons and
 test Unicode fallback before customer activation.
 
@@ -453,8 +481,8 @@ role, provider proof and duplicate checks still own attachment.
 Use the existing private per-bot policy. In a PHP structured document,
 wrap **only the intended display label** in
 `new \AchBot\Telegram\Presentation\RichLabel($label)`. Load
-`src/Telegram/Presentation.php` before construction. Leave names, identifiers,
-raw configuration, code, links and incoming content as ordinary values.
+`src/Telegram/Presentation.php` before construction. Use `Authored::rich` for designated operator names. Leave customer names,
+identifiers, raw configuration, code, links and incoming content as ordinary values.
 Only explicitly marked labels are eligible for native
 [custom emoji](https://core.telegram.org/bots/api#richtextcustomemoji).
 The original grapheme is the alternative text. Include it when sizing the
@@ -492,8 +520,8 @@ permissions and callback ownership remain with their existing producers.
 Sales, user and subscription tables are RTL, compact, striped and bordered,
 with centered value/metric columns in the approved reversed order and bold
 values. User metrics retain their emojis; sales and subscription metric
-emojis remain in their first groups, with literal server and plan names
-unchanged throughout. Sales opens the first two groups and collapses the
+emojis remain in their first groups, with managed server and plan names retaining
+the full original text and a separate ID suffix. Sales opens the first two groups and collapses the
 remaining six; subscriptions opens the first two and collapses the remaining
 two; users opens both. Section and action emojis remain. Top-50 and other
 detailed ranking, plan, agent and payment lists use native structured tables;

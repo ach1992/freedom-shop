@@ -35,7 +35,7 @@ if (is_string($data??null) && ($data==='userAccess' || preg_match('/\AchannelExe
     if (!achbotAdminCanFor($connection,$actor,(int)$admin,'gateway_rules') ||
         !\AchBot\Telegram\Conversation\verifiedCallback($update,$actor,(int)$message_id)) return;
     if ($data==='userAccess') {
-        $keys=[[['text'=>achbotMessage('admin_settings.config.get_gate_ways_keys.button.2110b39744'),'callback_data'=>'gr|l']],
+        $keys=[[achbotInlineButton(achbotMessage('admin_settings.config.get_gate_ways_keys.button.2110b39744'),'gr|l')],
             [['text'=>achbotMessage('admin_settings.user_access.channel'),'callback_data'=>'channelExemptList_0']],
             [['text'=>achbotMessage('legacy_buttons.back_button'),'callback_data'=>'managePanel']]];
         $body=achbotMessage('admin_settings.user_access.menu');
@@ -57,8 +57,8 @@ if (is_string($data??null) && ($data==='userAccess' || preg_match('/\AchannelExe
             $page=min((int)$exemptPage[1],max(0,intdiv(count($ids)-1,20)));
             $slice=array_slice($ids,$page*20,20);
             $body=achbotMessage('admin_settings.user_access.list',['count'=>count($ids)]);
-            foreach ($slice as $id) $body.="\n<code>".$id."</code>";
-            if (!$slice) $body.="\n".achbotMessage('admin_settings.user_access.empty');
+            foreach ($slice as $id) $body=\achbotCompose($body, "\n<code>", $id, "</code>");
+            if (!$slice) $body=\achbotCompose($body, "\n", achbotMessage('admin_settings.user_access.empty'));
             $keys=[[['text'=>achbotMessage('admin_settings.user_access.add'),'callback_data'=>'addExemptUser'],
                 ['text'=>achbotMessage('admin_settings.user_access.remove'),'callback_data'=>'removeExemptUser']]];
             $nav=[];
@@ -160,12 +160,11 @@ if ($joinRequired) {
         $joinKeyboard = [];
         if ($joinUrl !== '') {
             $joinKeyboard[] = [
-                ['text' => \achbotMessage('legacy_buttons.join_channel'), 'url' => $joinUrl]
+                \achbotInlineButton(\achbotMessage('legacy_buttons.join_channel'),$joinUrl,url:true)
             ];
         }
         $joinKeyboard[] = [
-            ['text' => \achbotMessage('legacy_buttons.have_joined'),
-             'callback_data' => 'haveJoined' . $startContinuation]
+            \achbotInlineButton(\achbotMessage('legacy_buttons.have_joined'),'haveJoined' . $startContinuation)
         ];
         sendMessage(\achbotCurrentMessage('join_channel_message'),
             json_encode(['inline_keyboard' => $joinKeyboard]), 'HTML');
@@ -210,10 +209,10 @@ if ($isStart) {
         $oldWallet = $awarded['old_wallet'];
         $newWallet = $awarded['new_wallet'];
         $actualReward = $awarded['amount'];
-        $inviterMsg = \achbotMessage('bot.bot.webhook_ingress_authenticated.inviter_msg.0a64da8ef5')
-            . \achbotMessage('bot.bot.webhook_ingress_authenticated.text.750b1aaad1') . number_format($actualReward) . \achbotMessage('bot.bot.webhook_ingress_authenticated.text.81a62ff6c6')
-            . \achbotMessage('bot.bot.webhook_ingress_authenticated.text.87d0794e8e') . number_format($oldWallet) . \achbotMessage('bot.bot.webhook_ingress_authenticated.text.81a62ff6c6')
-            . \achbotMessage('bot.bot.webhook_ingress_authenticated.text.447278518a') . number_format($newWallet) . \achbotMessage('labels.currency_toman_suffix');
+        $inviterMsg = \achbotCompose(\achbotMessage('bot.bot.webhook_ingress_authenticated.inviter_msg.0a64da8ef5'),
+            \achbotMessage('bot.bot.webhook_ingress_authenticated.text.750b1aaad1'), number_format($actualReward), \achbotMessage('bot.bot.webhook_ingress_authenticated.text.81a62ff6c6'),
+            \achbotMessage('bot.bot.webhook_ingress_authenticated.text.87d0794e8e'), number_format($oldWallet), \achbotMessage('bot.bot.webhook_ingress_authenticated.text.81a62ff6c6'),
+            \achbotMessage('bot.bot.webhook_ingress_authenticated.text.447278518a'), number_format($newWallet), \achbotMessage('labels.currency_toman_suffix'));
         // This notice belongs to the already committed registration,
         // even if the subsequent actor projection could not be admitted.
         sendMessage($inviterMsg, null, 'html', $inviter);
@@ -258,28 +257,16 @@ if (($isStart??false) || (!isset($update->callback_query) && $text==='/start') |
     require_once __DIR__.'/src/Telegram/UserProfile.php';
     achbotRefreshUserProfile($connection, $update ?? null, $menuActor);
     $abandoned=\AchBot\Telegram\Conversation\abandonedEditorPresentation($menuRow,$menuActor);
-    $home=achbotCurrentMessage('start_message');
-    if ($customerShortcut===null && ($typedHome || (isset($data) &&
-        (in_array($data,['navHome','mainMenu','evidenceHome'],true) || $paymentHome))) &&
-        (\AchBot\Telegram\Presentation\policy()['rich_home_enabled']??false)!==true)
-        $home=achbotCurrentMessage('reached_main_menu');
-    if ($abandoned==='reply')
-        \AchBot\Telegram\Conversation\removeReplyKeyboard(achbotMessage('legacy_messages.operation_canceled'));
-
-    if ($customerShortcut===null && $data==='navHome') {
-        // This button is produced only for disposable catalogue/list screens.
-        if ($abandoned!=='inline' && \AchBot\Telegram\Conversation\verifiedCallback($update,$menuActor,(int)$message_id))
-            \AchBot\Presentation\Home\present($home,getMainKeys(),$menuActor,(int)$message_id,compact:true,abandoned:$abandoned);
-        else \AchBot\Presentation\Home\present($home,getMainKeys(),(int)$from_id,compact:true,abandoned:$abandoned);
-    } elseif ($customerShortcut===null && ($typedHome || (isset($data) &&
-        ($data == "mainMenu" || $data == "evidenceHome" || $paymentHome)))) {
-        // Legacy Home buttons can be on untracked financial/support evidence.
-        // Always send the actor's own menu; never edit/delete the source or
-        // read another customer's invoice merely to navigate Home.
-        \AchBot\Presentation\Home\present($home,getMainKeys(),(int)$from_id,compact:true,abandoned:$abandoned);
-
+    if ($customerShortcut===null && ($typedHome || in_array($data,['navHome','mainMenu','evidenceHome'],true) || $paymentHome)) {
+        // Only a verified disposable screen can be replaced. Retained notices,
+        // financial records and an unproven source always open a separate Home.
+        $edit=$data==='navHome' && $abandoned!=='inline' &&
+            \AchBot\Telegram\Conversation\verifiedCallback($update,$menuActor,(int)$message_id)
+            ?(int)$message_id:null;
+        \AchBot\Presentation\Home\navigate($menuActor,$abandoned,$edit);
     } else {
-
+        if ($abandoned==='reply')
+            \AchBot\Telegram\Conversation\removeReplyKeyboard(achbotMessage('legacy_messages.operation_canceled'),$menuActor);
         $isFirstStart=false;
         if ($from_id != $admin && empty($menuRow['first_start'])) {
             require_once __DIR__.'/src/Telegram/UserEvents.php';
@@ -298,7 +285,7 @@ if (($isStart??false) || (!isset($update->callback_query) && $text==='/start') |
         // A failed or concurrent claim does not prevent ordinary navigation.
         // The winning claim owns the single welcome packet with the ordinary menu keyboard.
         if (!$isFirstStart && $customerShortcut===null)
-            \AchBot\Presentation\Home\present($home,getMainKeys(),(int)$from_id,abandoned:$abandoned);
+            \AchBot\Presentation\Home\present(achbotCurrentMessage('start_message'),getMainKeys(),$menuActor,abandoned:$abandoned);
     }
 
     if ($customerShortcut===null && !$paymentHome)
@@ -356,9 +343,9 @@ if(isset($update->message) && !isset($update->callback_query) && preg_match('/^s
 if (isset($data) && $data == "custom_sales_date" && ($from_id == $admin || $userInfo['isAdmin'] == true)) {
     if (!setUser("awaitingDateRange", "step")) return;
     sendMessage(
-        \achbotMessage('bot.bot.webhook_ingress_authenticated.message.4e0fd88f4b') .
-        \achbotMessage('bot.bot.webhook_ingress_authenticated.message.9c3afd43bd') .
-        \achbotMessage('bot.bot.webhook_ingress_authenticated.message.312da09ba8'),
+        \achbotCompose(\achbotMessage('bot.bot.webhook_ingress_authenticated.message.4e0fd88f4b'),
+        \achbotMessage('bot.bot.webhook_ingress_authenticated.message.9c3afd43bd'),
+        \achbotMessage('bot.bot.webhook_ingress_authenticated.message.312da09ba8')),
         $cancelKey,
         "HTML"
     );
@@ -751,7 +738,7 @@ if($data=="inviteFriends" || $data==="inviteFriendsEvidence"){
             // The configured banner owns the complete shareable message.
             // Both amounts come from the same policies used by actual awards.
             $template=$inviteText['type']==='text'?$inviteText['text']:$inviteText['caption'];
-            $txt=strtr($template,[
+            $txt=strtr(\AchBot\Telegram\Presentation\Authored::template($template),[
                 'LINK'=>$link,
                 '{INVITE_REWARD}'=>number_format($inviteReward),
                 '{INVITE_AMOUNT}'=>number_format(achbotPurchaseReferralPolicyAmount($connection))
@@ -811,7 +798,7 @@ if($data=="myInfo"){
         $accountBlocks=\AchBot\Presentation\Customer\account((int)$from_id,(string)$first_name,(string)$username,$myWallet,$totalBuys,achbotPhoneProfileLine($userInfo,true));
         if (\AchBot\Presentation\Customer\deliver([$accountBlocks,$keys],(int)$from_id,(int)$message_id)!==null) return;
     }
-    editText($message_id, \achbotMessage('bot.bot.my_info.message.4fb6af58ae', ['from_id' => $from_id, 'username' => $username, 'first_name' => $first_name, 'myWallet' => $myWallet, 'totalBuys' => $totalBuys])."\n".achbotPhoneProfileLine($userInfo),
+    editText($message_id, \achbotCompose(\achbotMessage('bot.bot.my_info.message.4fb6af58ae', ['from_id' => $from_id, 'username' => $username, 'first_name' => $first_name, 'myWallet' => $myWallet, 'totalBuys' => $totalBuys]), "\n", achbotPhoneProfileLine($userInfo)),
             $keys,"html");
 }
 if (($achbotV8Result = require __DIR__ . '/src/Finance/Routes/WalletTransfer.php') === null) return;
@@ -946,9 +933,11 @@ if($data=="availableServers2" && ($botState['individualExistence']??'off')==='on
         $keys=[];
         if (!is_array($body)) {
             $label=static fn($text)=>['text'=>$text,'callback_data'=>'wizwizch'];
-            $keys[]=array_map($label,$headers);
+            $keys[]=array_map(static fn($text)=>achbotInlineButton($text,'wizwizch'),$headers);
             foreach ($plans as $plan)
-                $keys[]=[$label($plan['capacity'].$unit),$label($plan['title']),$label($plan['server_title'])];
+                $keys[]=[$label($plan['capacity'].$unit),
+                    \AchBot\Telegram\Presentation\Authored::label('plan',(int)$plan['id'],$plan['title'])+['callback_data'=>'wizwizch'],
+                    \AchBot\Telegram\Presentation\Authored::label('server',(int)$plan['server_id'],$plan['server_title'])+['callback_data'=>'wizwizch']];
         }
         $keys[]=$back;
         return editText($message_id,$body,json_encode(['inline_keyboard'=>$keys]));
@@ -1033,12 +1022,8 @@ if (preg_match('/\AshowMainButtonAns([1-9][0-9]*)\z/D', $data, $match)) {
     }
     $decoded = str_replace(["<br />", "<br/>", "<br>"], "\n", $decoded);
 
-    $decoded=\AchBot\Telegram\Presentation\CatalogOffsets::literal($decoded);
-    $res = editText($message_id, $decoded, $keys, 'HTML');
-    if (!$res || (isset($res->ok) && !$res->ok)) {
-        delMessage();
-        sendMessage($decoded, $keys, 'HTML');
-    }
+    $decoded=\AchBot\Telegram\Presentation\CatalogOffsets::literal(\AchBot\Telegram\Presentation\Authored::template($decoded));
+    \AchBot\Telegram\Conversation\replaceTransient((int)$from_id,(int)$message_id,$decoded,$keys);
 }
 
 require __DIR__ . '/src/Agent/Rejected.php';
@@ -1070,7 +1055,7 @@ if($data=="giftVolumeAndDay" && ($from_id == $admin || $userInfo['isAdmin'] == t
     while($cat = $respd->fetch_assoc()){
         $sid = $cat['id'];
         $name = $cat['title'];
-        $keyboard[] = ['text' => "$name", 'callback_data' => "giftToServer{$sid}"];
+        $keyboard[] = \AchBot\Telegram\Presentation\Authored::label('server',(int)$sid,$name)+['callback_data' => "giftToServer{$sid}"];
     }
     $keyboard = array_chunk($keyboard,2);
     $keyboard[] = [['text' => \achbotMessage('legacy_buttons.back_button'), 'callback_data' => "managePanel"]];
@@ -1134,7 +1119,8 @@ if (is_string($userInfo['step']??null) &&
     if ($text===\achbotMessage('legacy_buttons.cancel')) {
         try {
             achbotDirectGiftCancel($connection,$directSource,(int)$admin,$directStep);
-            sendMessage(\achbotMessage('bot.bot.gift_volume_and_day.message.ac0da574b4'),$removeKeyboard, 'HTML');
+            \AchBot\Presentation\Home\afterCancellation((int)$from_id,
+                \achbotMessage('bot.bot.gift_volume_and_day.message.ac0da574b4'));
         } catch (Throwable $e) {
             error_log('direct_gift_cancel_unconfirmed');
             try {sendMessage(\achbotMessage('bot.bot.gift_volume_and_day.message.e0e7fe8fcb'), null, 'HTML');}
@@ -1235,9 +1221,9 @@ if (is_string($userInfo['step']??null) &&
     }
     achbotOperationalReportDispatch($connection,'direct:'.$directClaim['id']);
     try {
-        sendMessage(\achbotMessage('bot.bot.gift_volume_and_day.message.df8d2180ae').
-            $directClaim['id'].').',$removeKeyboard, 'HTML');
-        sendMessage(\achbotCurrentMessage('reached_main_menu'), getMainKeys(), 'HTML');
+        sendMessage(\achbotCompose(\achbotMessage('bot.bot.gift_volume_and_day.message.df8d2180ae'),
+            $directClaim['id'], ').'),$removeKeyboard, 'HTML');
+        \AchBot\Presentation\Home\navigate((int)$from_id);
     } catch (Throwable $noticeFailure) {
         error_log('direct_gift_success_notice_unconfirmed');
     }
@@ -1302,7 +1288,7 @@ if(preg_match('/^giftServerVolume([1-9][0-9]*)_(0|[1-9][0-9]*)$/D',$userInfo['st
                         sendMessage(\achbotMessage('bot.bot.gift_volume_and_day.message.b155540ffb'),
                                     $removeKeyboard, 'HTML');
                     }
-                    sendMessage(\achbotCurrentMessage('reached_main_menu'), getMainKeys(), 'HTML');
+                    \AchBot\Presentation\Home\navigate((int)$from_id);
                 } catch (Throwable $giftNoticeError) {
                     error_log('gift_enqueue_telegram_notice_unconfirmed');
                 }
@@ -1333,9 +1319,7 @@ if(preg_match('/^toggleServerState([1-9][0-9]*)_([0-9]+)$/D',(string)$data,$matc
         [0,'admin_settings.management.server_state_off'],
     ];
     $keys=[];
-    foreach ($choices as [$mode,$label]) $keys[]=[[
-        'text'=>\achbotMessage($label),'callback_data'=>"setServerState{$serverId}_{$mode}_{$offset}"
-    ]];
+    foreach ($choices as [$mode,$label]) $keys[]=[\achbotInlineButton(\achbotMessage($label),"setServerState{$serverId}_{$mode}_{$offset}")];
     $keys[]=[['text'=>\achbotMessage('legacy_buttons.back_button'),'callback_data'=>'nextServerPage'.$offset]];
     editText($message_id,\achbotMessage('admin_settings.management.server_state_prompt'),
         json_encode(['inline_keyboard'=>$keys],JSON_UNESCAPED_UNICODE),'HTML');
@@ -1482,8 +1466,8 @@ if(preg_match('/^wizwizdeleteserver([1-9][0-9]*)$/D',(string)$data,$match)){
         $confirmation=achbotAdminIntentIssue($connection,(int)$from_id,(int)$admin,
             'server',(int)$match[1],$update,(string)$data);
         editText($message_id,\achbotMessage('admin_settings.management.server_delete_confirm'),json_encode(['inline_keyboard'=>[
-            [['text'=>\achbotMessage('labels.confirm_yes'),'callback_data'=>$confirmation],
-             ['text'=>\achbotMessage('bot.bot.addserver_name.button.f47dddc181'),'callback_data'=>str_replace('yesDeleteServer','cancelDeleteServer',$confirmation)]]
+            [\achbotInlineButton(\achbotMessage('labels.confirm_yes'),$confirmation),
+             \achbotInlineButton(\achbotMessage('bot.bot.addserver_name.button.f47dddc181'),str_replace('yesDeleteServer','cancelDeleteServer',$confirmation))]
         ]],JSON_UNESCAPED_UNICODE));
     } catch (Throwable $error) {
         error_log('achbot_server_delete_warning_deferred');
@@ -1516,14 +1500,18 @@ if($data == "managePanel" and (($from_id == $admin || $userInfo['isAdmin'] == tr
         if ($closed===null) return;
         $panelEditorClosed = !in_array($closed['step'],['','none','broadcastBrowse'],true);
     }
-    if ($panelEditorClosed)
-        \AchBot\Telegram\Conversation\removeReplyKeyboard(achbotMessage('legacy_messages.operation_canceled'),(int)$from_id);
+    if ($panelEditorClosed) {
+        // Only a confirmed financial cancellation has a dedicated status
+        // in the panel itself. Its cleanup names the parent instead.
+        $cleanup=$walletPanelCancellation?achbotMessage('labels.back_to_admin'):achbotMessage('legacy_messages.operation_canceled');
+        \AchBot\Telegram\Conversation\removeReplyKeyboard($cleanup,(int)$from_id);
+    }
     $msg = \achbotMessage('bot.bot.manage_panel.msg.5db5d59c90', ['first_name' => $first_name]);
     if ($walletPanelOutcome === 'canceled') {
-        $msg .= \achbotMessage('bot.bot.manage_panel.msg.7d8f330c92');
+        $msg=\achbotCompose($msg, \achbotMessage('bot.bot.manage_panel.msg.7d8f330c92'));
     } elseif ($walletPanelCancellation) {
         // Stale/ambiguous database state is NOT proof of cancellation.
-        $msg .= \achbotMessage('bot.bot.manage_panel.msg.19a94a73a2');
+        $msg=\achbotCompose($msg, \achbotMessage('bot.bot.manage_panel.msg.19a94a73a2'));
     }
     editText($message_id, $msg, getAdminKeys());
 }
@@ -1537,10 +1525,10 @@ if($data == 'reciveApplications') {
     while($file =  $respd->fetch_assoc()){
         $link = $file['link'];
         $title = $file['title'];
-        $keyboard[] = ['text' => "$title", 'url' => $link];
+        $keyboard[] = \AchBot\Telegram\Presentation\Authored::button($title,[])+['url' => $link];
     }
     $helpChannelUrl=\AchBot\Presentation\Text\configuredDestination($botState,'helpChannel');
-    if ($helpChannelUrl!=='') $keyboard[]=['text'=>achbotMessage('instance_content.help_button'),'url'=>$helpChannelUrl];
+    if ($helpChannelUrl!=='') $keyboard[]=achbotInlineButton(achbotMessage('instance_content.help_button'),$helpChannelUrl,url:true);
     $keyboard[] = ['text'=>\achbotMessage('legacy_buttons.back_to_main'),'callback_data'=>"mainMenu"];
     $keyboard = array_chunk($keyboard,1);
     if (($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true) {
@@ -1558,14 +1546,12 @@ if ($text===\achbotMessage('legacy_buttons.cancel') &&
     $closed=\AchBot\Telegram\Conversation\transitionEditor($connection,(int)$from_id,$userInfo,update:$update);
     if ($closed===null) return;
     $abandoned=\AchBot\Telegram\Conversation\abandonedEditorPresentation($closed,(int)$from_id);
-    $home=achbotCurrentMessage('start_message');
-    if ($abandoned!=='inline') {
+    if ($abandoned==='idle') {
         $idleText=(\AchBot\Telegram\Presentation\policy()['rich_home_enabled']??false)===true
             ?achbotMessage('instance_content.default_start'):achbotCurrentMessage('reached_main_menu');
-        \AchBot\Telegram\Conversation\removeReplyKeyboard($abandoned==='idle'
-            ?$idleText:achbotMessage('legacy_messages.operation_canceled'));
+        \AchBot\Telegram\Conversation\removeReplyKeyboard($idleText,(int)$from_id);
     }
-    \AchBot\Presentation\Home\present($home,getMainKeys(),(int)$from_id,compact:true,abandoned:$abandoned);
+    \AchBot\Presentation\Home\navigate((int)$from_id,$abandoned,ordinary:achbotCurrentMessage('start_message'));
     return;
 }
 

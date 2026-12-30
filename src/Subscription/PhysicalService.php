@@ -1095,8 +1095,8 @@ function achbotPhysicalStageServiceChangeLocked(mysqli $db,string $kind,string $
         $params+=['actor_role'=>achbotMessage($adminActor?'subscription.service_change_report.admin':'subscription.service_change_report.customer'),
             'plan_id'=>$id,'plan_title'=>$subject['plan_title']];
     }
-    $text=($kind==='server'?achbotMessageHtml('subscription.service_change_report.server',$params):achbotMessageHtml('subscription.service_change_report.plan',$params))."\n".
-        achbotMessageHtml('operational_reports.source_reference',['reference'=>$reference]);
+    $text=\achbotCompose(($kind==='server'?achbotMessageHtml('subscription.service_change_report.server',$params):achbotMessageHtml('subscription.service_change_report.plan',$params)), "\n",
+        achbotMessageHtml('operational_reports.source_reference',['reference'=>$reference]));
     achbotOperationalReportStageLocked($db,$reference,(int)$subject['userid'],
         $adminActor?$actorId:0,'orders',$text);
 }

@@ -497,7 +497,7 @@ function achbotPromoGuideCheckView(mysqli $db,array $e): array {
     $pages=achbotPromotionRichPreviewPages($sections);
     $page=min($n['after']??0,count($pages)-1);$blocks=$pages[$page];$rows=[];
     if (count($pages)>1) {
-        $blocks[]=\AchBot\Presentation\AdminRich\paragraph(achbotMessage('phone_admin.page',['page'=>$page+1,'pages'=>count($pages)]));
+        $blocks[]=\AchBot\Presentation\AdminRich\catalogParagraph(achbotMessage('phone_admin.page',['page'=>$page+1,'pages'=>count($pages)]));
         if ($page>0) $rows[]=achbotPromoGuideRow($e,'‹ '.achbotMessage('payment.promotions.first'),'checkpage_'.($page-1));
         if ($page+1<count($pages)) $rows[]=achbotPromoGuideRow($e,achbotMessage('payment.promotions.next').' ›','checkpage_'.($page+1));
     }
@@ -607,8 +607,9 @@ function achbotPromoGuideCommercialFieldAction(array $d,string $field): string {
         'days'=>achbotMessage('payment.coupons.days')
     };
 }
-function achbotPromoGuideCommercialCopyValue(array $d,string $field): string {
-    return $d['config'][$field==='publictitle'?'public_title':'public_description']??achbotMessage('payment.campaigns.copy_unset');
+function achbotPromoGuideCommercialCopyValue(array $d,string $field): string|array {
+    $value=$d['config'][$field==='publictitle'?'public_title':'public_description']??achbotMessage('payment.campaigns.copy_unset');
+    return achbotPromotionDisplayField($d,$field,$value);
 }
 function achbotPromoGuideCommercialAllLabel(string $field): string {
     return match($field) {
@@ -734,10 +735,11 @@ function achbotPromoGuideView(mysqli $db,array $e): array {
         $heading=match($d['mode']){'segment'=>achbotMessage('payment.promotions.groups'),'coupon'=>achbotMessage('payment.promotions.coupons'),'gift'=>achbotMessage('payment.promotions.wallet_gifts'),'topup'=>achbotMessage('payment.promotions.wallet_topups'),'reward'=>achbotMessage('payment.promotions.service_rewards'),default=>achbotMessage('payment.promotions.campaigns')};
         if ($campaign) $heading=achbotMessage($d['id']===null?'payment.campaigns.new_title':'payment.campaigns.edit_title');
         if ($coupon) $heading=achbotMessage($d['id']===null?'payment.coupons.new_title':'payment.coupons.edit_title');
-        $rich=[\AchBot\Presentation\AdminRich\heading($heading.' — '.($d['title']?:achbotMessage('payment.promotions.draft_untitled')),1),
-            \AchBot\Presentation\AdminRich\paragraph(achbotMessage(($coupon||$campaign)&&$d['id']===null?($coupon?'payment.coupons.creation_status':'payment.campaigns.activation_status'):'payment.promotions.guide_draft_status')),
+        $name=$d['title']?:achbotMessage('payment.promotions.draft_untitled');
+        $rich=[\AchBot\Presentation\AdminRich\heading($commercial?achbotPromotionDisplayField($d,'title',$name,\achbotCompose($heading,' — ')):\achbotCompose($heading,' — ').$name,1),
+            \AchBot\Presentation\AdminRich\catalogParagraph(achbotMessage(($coupon||$campaign)&&$d['id']===null?($coupon?'payment.coupons.creation_status':'payment.campaigns.activation_status'):'payment.promotions.guide_draft_status')),
             \AchBot\Presentation\AdminRich\paragraph($title)];
-        if (!empty($d['stage_only'])) $rich[]=\AchBot\Presentation\AdminRich\paragraph(achbotMessage('payment.campaigns.stage_only_note'));
+        if (!empty($d['stage_only'])) $rich[]=\AchBot\Presentation\AdminRich\catalogParagraph(achbotMessage('payment.campaigns.stage_only_note'));
         if (!empty($d['copy_new'])) foreach (achbotPromotionCopyReviewLines($d,time()) as $line)
             $rich[]=\AchBot\Presentation\AdminRich\paragraph($line);
         if ($d['mode']!=='segment' && $d['id']!==null) {
@@ -767,7 +769,7 @@ function achbotPromoGuideView(mysqli $db,array $e): array {
             }
             $rich[]= \AchBot\Presentation\AdminRich\heading($sections['benefits'][0]);
             if ($facts) $rich[]=\AchBot\Presentation\AdminRich\facts($facts,'right');
-            if (!$configured) $rich[]=\AchBot\Presentation\AdminRich\paragraph(achbotMessage('payment.promotions.benefit_missing'));
+            if (!$configured) $rich[]=\AchBot\Presentation\AdminRich\catalogParagraph(achbotMessage('payment.promotions.benefit_missing'));
             if ($d['id']===null&&isset($sections['code'])) $rich[]=\AchBot\Presentation\AdminRich\paragraph($fields['code'].': '.$d['code']);
             $scopeFacts=[];
             foreach (['segments','routes','subject','transaction','servers','categories','plans'] as $f) {
@@ -778,7 +780,7 @@ function achbotPromoGuideView(mysqli $db,array $e): array {
             }
             if ($scopeFacts) $rich[]=\AchBot\Presentation\AdminRich\facts($scopeFacts,'right');
             if ($wallet&&achbotPromoGuideWalletRequired($db,$d)!==['kind'=>'everyone'])
-                $rich[]=\AchBot\Presentation\AdminRich\paragraph(achbotMessage('payment.promotions.wallet_retained_conditions'));
+                $rich[]=\AchBot\Presentation\AdminRich\catalogParagraph(achbotMessage('payment.promotions.wallet_retained_conditions'));
             $schedule=[];
             foreach (['start','end'] as $f) $schedule[]=[$fields[$f],achbotPromoGuideValue($db,$d,$f)];
             // Explicit quotas and stacking remain visible when authored,
@@ -801,7 +803,7 @@ function achbotPromoGuideView(mysqli $db,array $e): array {
         }
         if ($campaign && !empty($e['commercial_session'])) {
             $rich[]=\AchBot\Presentation\AdminRich\heading(achbotMessage('payment.campaigns.stages'));
-            $rich[]=\AchBot\Presentation\AdminRich\paragraph(achbotMessage('payment.campaigns.stage_count',['count'=>count($d['stages']??[])]));
+            $rich[]=\AchBot\Presentation\AdminRich\catalogParagraph(achbotMessage('payment.campaigns.stage_count',['count'=>count($d['stages']??[])]));
             $rows[]=achbotPromoGuideRow($e,achbotMessage('payment.campaigns.stages'),'section_stages');
         }
         $title=\AchBot\Presentation\AdminRich\document($rich);

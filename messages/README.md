@@ -36,7 +36,12 @@ achbotMessages('legacy_messages');
 achbotMessageTopics(); // Logical sections; independent of physical filenames.
 ```
 
-Substitution is explicit and one-pass. Missing/extra parameters and unknown keys are programming errors. Existing callers retain escaping and dynamic expressions. `achbotMessageHtml` escapes every supplied value and is suitable only when all parameters are untrusted; already escaped display values use `achbotMessage` to avoid double escaping. The loader performs no automatic emoji, digit or customer-content rewrite.
+Substitution is explicit and one-pass. Missing/extra parameters and unknown keys are programming errors. Existing callers retain escaping and dynamic expressions. `achbotMessageHtml` escapes every supplied value and is suitable only when all parameters are untrusted; already escaped display values use `achbotMessage` to avoid double escaping. The loader never rewrites stored text. With catalog decoration enabled it
+records the positions of template glyphs before substitution. Compose
+rendered fragments with `achbotCompose` and use `achbotInlineButton` for
+a bot-owned control. Supply user data as literal parameters. Use the
+[managed display helpers](../docs/TELEGRAM-PRESENTATION.md#operator-choices-and-delayed-delivery)
+for operator copy, keeping explicit selections and native fallback.
 
 Wording approval is recorded in the reviewed source diff and Owner decisions,
 not in a second catalog of text hashes. CI classifies declarative value-only

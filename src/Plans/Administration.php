@@ -7,6 +7,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
 use AchBot\Telegram\Presentation\Authored;
 
 require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
+require_once __DIR__.'/../Telegram/Presentation.php';
 
 require_once __DIR__.'/../Admin/Access.php';
 require_once __DIR__.'/../Admin/IntentSafety.php';
@@ -25,7 +26,7 @@ if($data == 'backplan' and achbotAdminCanFor($connection,(int)$from_id,(int)$adm
     while($cat = $res->fetch_assoc()){
         $id = $cat['id'];
         $title = $cat['title'];
-        $keyboard[] = ['text' => "$title", 'callback_data' => "plansList$id"];
+        $keyboard[] = Authored::label('server',(int)$id,$title)+['callback_data' => "plansList$id"];
     }
     $keyboard = array_chunk($keyboard,2);
     $keyboard[] = [['text'=>\achbotMessage('plans.administration.backplan.button.9708693ebe'),'callback_data'=>"wizwizch"]];
@@ -98,7 +99,7 @@ if(preg_match('/plansList(\d+)/', $data,$match) && achbotAdminCanFor($connection
         $sid=(int)$match[1];
         editText($message_id,\achbotMessage('plans.administration.edit_custom_plan.alert.1633521d7d'),json_encode(['inline_keyboard'=>[
             [['text'=>\achbotMessage('admin_settings.management.add_plan'),'callback_data'=>'newPlanForServer'.$sid]],
-            [['text'=>\achbotMessage('legacy_buttons.back_button'),'callback_data'=>'showServerSettings'.$sid.'_0']]
+            [\achbotInlineButton(\achbotMessage('legacy_buttons.back_button'),'showServerSettings'.$sid.'_0')]
         ]],JSON_UNESCAPED_UNICODE));
         exit;
     }else {
@@ -148,13 +149,14 @@ if(preg_match('/^wizwizplanacclist(\d+)/',$data,$match) and achbotAdminCanFor($c
         $remark = $order['remark'];
         $date = jdate('Y-m-d H:i', $date);
         $uname = $ures['name'];
-        $sold = \achbotMessage('plans.administration.edit_custom_plan.sold.caead5bf3e').$uname. " ($date)";
-        $txt = \achbotMessage('plans.administration.edit_custom_plan.sold_remark.908883cc30', ['sold' => $sold, 'remark' => $remark]);
+        $txt = \achbotCompose(\achbotMessage('plans.administration.edit_custom_plan.sold.caead5bf3e'),
+            \achbotMessage('plans.administration.edit_custom_plan.sold_remark.908883cc30',
+                ['sold' => $uname." ($date)", 'remark' => $remark]));
         $server=getServerConfigById((int)$order['server_id']);
         $presentation=achbotOrderPresentation($connection,$order,$server,$botState);
-        $txt .= "\n".$presentation['config_html']."\n".$presentation['subscription_html'].
-            $presentation['backup_html']."\n".$presentation['notice_html'];
-        $txt .= \achbotMessageHtml('plans.administration.edit_custom_plan.channel_lock.5d72dee564', ['channelLock' => $channelLock]);
+        $txt=\achbotCompose($txt, "\n", $presentation['config_html'], "\n", $presentation['subscription_html'],
+            $presentation['backup_html'], "\n", $presentation['notice_html']);
+        $txt=\achbotCompose($txt, \achbotMessageHtml('plans.administration.edit_custom_plan.channel_lock.5d72dee564', ['channelLock' => $channelLock]));
         sendMessage($txt, null, "HTML");
     }
 }
@@ -179,10 +181,8 @@ if(preg_match('/^wizwizplandelete([1-9][0-9]*)$/D',(string)$data,$match) &&
         $confirmation=achbotAdminIntentIssue($connection,(int)$from_id,(int)$admin,
             'plan',$planId,$update,(string)$data);
         $keys=json_encode(['inline_keyboard'=>[
-            [['text'=>\achbotMessage('admin_settings.config.get_plan_details_keys.button.c3a5bc0cbd'),
-              'callback_data'=>$confirmation]],
-            [['text'=>\achbotMessage('legacy_buttons.back_button'),'callback_data'=>
-              str_replace('confirmDeletePlan','cancelDeletePlan',$confirmation)]]
+            [\achbotInlineButton(\achbotMessage('admin_settings.config.get_plan_details_keys.button.c3a5bc0cbd'),$confirmation)],
+            [\achbotInlineButton(\achbotMessage('legacy_buttons.back_button'),str_replace('confirmDeletePlan','cancelDeletePlan',$confirmation))]
         ]],JSON_UNESCAPED_UNICODE);
         editText($message_id,\achbotMessage('admin_settings.management.plan_delete_confirm'),$keys,'HTML');
     } catch (Throwable $error) {

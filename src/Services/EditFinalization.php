@@ -32,8 +32,7 @@ function achbotServiceEditCustomerPacketLocked(mysqli $db,array $op,array $quote
     require_once __DIR__.'/../Finance/ServiceReports.php';
     $q=$quote['request'];$kind=$op['kind'];$mode='HTML';
     require_once __DIR__.'/../Telegram/Markup.php';
-    $rows=[[['text'=>achbotMessage('renewal.extensions.view_subscription_details'),
-        'callback_data'=>'orderDetails'.$q['order_id'].'_open']]];
+    $rows=[[achbotInlineButton(achbotMessage('renewal.extensions.view_subscription_details'),'orderDetails'.$q['order_id'].'_open')]];
     if ($op['command_kind']==='automatic_renewal') {
         $text=achbotMessageHtml('renewal.automatic_renewal.success_customer',
             achbotServiceAutoRenewNoticeValues($db,$op,$quote));
@@ -61,9 +60,9 @@ function achbotServiceEditCustomerPacketLocked(mysqli $db,array $op,array $quote
         };
     }
     if ($kind==='ADD_TIME' && $q['volume']>0)
-        $text.="\n".achbotMessage('renewal.extensions.cross_bonus_volume',['volume'=>$q['volume']]);
+        $text=\achbotCompose($text, "\n", achbotMessage('renewal.extensions.cross_bonus_volume',['volume'=>$q['volume']]));
     if ($kind==='ADD_VOLUME' && $q['days']>0)
-        $text.="\n".achbotMessage('renewal.extensions.cross_bonus_days',['days'=>$q['days']]);
+        $text=\achbotCompose($text, "\n", achbotMessage('renewal.extensions.cross_bonus_days',['days'=>$q['days']]));
     return ['kind'=>'text','text'=>$text,'mode'=>$mode,'uid'=>(int)$op['userid'],
         'keys'=>\AchBot\Telegram\Markup\inlineKeyboard($rows)];
 }

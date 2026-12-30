@@ -101,7 +101,7 @@ if(preg_match('/\AcreateAccCategory([1-9][0-9]*)_([1-9][0-9]*)\z/D',$data,$match
             $name = $file['title'];
             $keyboard[] = Authored::label('plan',(int)$id,$name)+['callback_data' => "createAccPlan{$id}"];
         }
-        $keyboard[] = ['text' => \achbotMessage('legacy_buttons.back_to_main'), 'callback_data' => "createAccServer$sid"];
+        $keyboard[] = \achbotInlineButton(\achbotMessage('legacy_buttons.back_to_main'),"createAccServer$sid");
         $keyboard = array_chunk($keyboard,1);
         editText($message_id, \achbotMessage('legacy_messages.buy_sub_select_plan'), json_encode(['inline_keyboard'=>$keyboard]));
     }
@@ -233,8 +233,8 @@ if (
             'plan'=>(string)($plan['title']??$fidFromStep),
             'days'=>$days,'volume'=>$volume]);
         if ($deliveryReview)
-            $base.="\n".achbotMessage('bulk_reporting.delivery_needs_review',
-                ['count'=>count($deliveryReview)]);
+            $base=\achbotCompose($base, "\n", achbotMessage('bulk_reporting.delivery_needs_review',
+                ['count'=>count($deliveryReview)]));
         $report=achbotBulkReportBuild($base,$proof,true);
         return ['proof'=>$proof,'text'=>$report['summary'],'pages'=>$report['pages']];
     };
@@ -287,8 +287,8 @@ if (
                 $date,0,true);
             achbotLinkNonPaymentAccountEffect($connection,$effectId,$orderId);
             $deliveryId=achbotNonpaidDeliveryInsertLocked($connection,$effectId,$orderId,$delivery['packet']);
-            $line=achbotMessageHtml('bulk_reporting.continuation',['page'=>$i,'reference'=>$bulkSource]).
-                "\n".$i.'. <code>'.htmlspecialchars($remark,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</code> (#'.$orderId.')';
+            $line=\achbotCompose(achbotMessageHtml('bulk_reporting.continuation',['page'=>$i,'reference'=>$bulkSource]),
+                "\n", $i, '. <code>', htmlspecialchars($remark,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'), '</code> (#', $orderId, ')');
             achbotOperationalReportStageLocked($connection,$bulkSource,$uid,$uid,'operations',
                 $line,null,[],'operational_report_p'.$i);
             if ($connection->commit()!==true)

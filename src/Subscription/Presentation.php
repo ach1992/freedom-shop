@@ -291,7 +291,7 @@ function present(string $provider, array $native, array $botState, array $option
     if ($backups !== []) {
         $backups = array_values(array_unique($backups));
         if ($context==='view') $result['visible_backups']=$backups;
-        $result['backup_html'] = \achbotMessage($context === 'delivery' ? 'subscription.presentation.present.text.3ff0456031' : 'subscription.presentation.view_backup_heading') . codeLinks($backups);
+        $result['backup_html'] = \achbotCompose(\achbotMessage($context === 'delivery' ? 'subscription.presentation.present.text.3ff0456031' : 'subscription.presentation.view_backup_heading'), codeLinks($backups));
     }
     if ($result['selection_missing']) $result['reason'] = 'selection_missing';
     elseif ($result['missing_links']) $result['reason'] = 'links_unavailable';
@@ -332,12 +332,12 @@ function fitMessage(array &$presentation, callable $compose): string {
 function messageParts(string $html, int $limit = 4096): array {
     if (preg_match('//u',$html)!==1) throw new \UnexpectedValueException('display_text_invalid');
     if (textLength($html) <= $limit) return [$html];
-    preg_match_all('~<tg-emoji emoji-id="[0-9]+">[^<]*</tg-emoji>|<pre\b[^>]*>.*?</pre>|<code\b[^>]*>.*?</code>|<[^>]*>|&(?:\#[0-9]+|\#x[0-9a-f]+|[a-z][a-z0-9]+);|.~isu', $html, $matches);
+    preg_match_all('~<tg-emoji emoji-id="[0-9]+">[^<]*</tg-emoji>|<pre\b[^>]*>.*?</pre>|<code\b[^>]*>.*?</code>|<[^>]*>|&(?:\#[0-9]+|\#x[0-9a-f]+|[a-z][a-z0-9]+);|\X~isu', $html, $matches);
     $tokens = [];
     foreach ($matches[0] as $token) {
         if (textLength($token) > $limit) {
             // Only an oversized custom template block can reach this branch.
-            preg_match_all('~<[^>]*>|&(?:\#[0-9]+|\#x[0-9a-f]+|[a-z][a-z0-9]+);|.~isu', $token, $inside);
+            preg_match_all('~<[^>]*>|&(?:\#[0-9]+|\#x[0-9a-f]+|[a-z][a-z0-9]+);|\X~isu', $token, $inside);
             array_push($tokens, ...$inside[0]);
         } else $tokens[] = $token;
     }
@@ -364,13 +364,13 @@ function messageParts(string $html, int $limit = 4096): array {
 
 function configMessage($template, $enableText, $remark, $configLinks, $subLink, $backupSection, bool $hideConfigs = false): string {
     if ($hideConfigs || $configLinks === '') {
-        $template = str_replace(\achbotMessage('subscription.presentation.config_message.text.2953f9a4ad'), '', $template);
+        $template = CatalogOffsets::replace($template,[\achbotMessage('subscription.presentation.config_message.text.2953f9a4ad')=>'']);
         if ($hideConfigs) $configLinks = '';
     }
     $msg = CatalogOffsets::replace($template, [
         'STATE' => escape($enableText), 'NAME' => escape($remark),
         'CONNECT-LINK' => $configLinks, 'SUB-LINK' => $subLink,
-    ]);
+    ],['STATE']);
     return CatalogOffsets::join('',[$msg,$backupSection]);
 }
 

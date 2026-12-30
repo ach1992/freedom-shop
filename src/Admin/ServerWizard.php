@@ -43,20 +43,22 @@ function achbotManagementChoices(array $d,array $selected,string $action='pick')
     $rows=[];$choices=$d['choices']??[];
     $page=max(0,(int)($d['page']??0));$size=8;
     foreach (array_slice($choices,$page*$size,$size,true) as $index=>$choice) {
-        $rows[]=[['text'=>(in_array($choice['id'],$selected,true)?achbotManagementText('selected'):'').mb_substr($choice['name'],0,80),
-            'callback_data'=>achbotManagementButton($d,$action,(string)$index)]];
+        $name=mb_substr($choice['name'],0,80);
+        $callback=achbotManagementButton($d,$action,(string)$index);
+        $rows[]=[in_array($choice['id'],$selected,true)
+            ?achbotInlineButton(achbotManagementText('selected').$name,$callback)
+            :['text'=>$name,'callback_data'=>$callback]];
     }
     $nav=[];
-    if ($page>0) $nav[]=['text'=>achbotManagementText('previous_page'),'callback_data'=>achbotManagementButton($d,'page',(string)($page-1))];
-    if (($page+1)*$size<count($choices)) $nav[]=['text'=>achbotManagementText('next_page'),'callback_data'=>achbotManagementButton($d,'page',(string)($page+1))];
+    if ($page>0) $nav[]=achbotInlineButton(achbotManagementText('previous_page'),achbotManagementButton($d,'page',(string)($page-1)));
+    if (($page+1)*$size<count($choices)) $nav[]=achbotInlineButton(achbotManagementText('next_page'),achbotManagementButton($d,'page',(string)($page+1)));
     if ($nav) $rows[]=$nav;
     return $rows;
 }
 function achbotServerWizardView(mysqli $db,array $d): array {
     $v=$d['values'];$stage=$d['stage'];$keys=[];
     if ($stage==='provider') {
-        foreach (['pasarguard'] as $type) $keys[]=[[
-            'text'=>achbotManagementText($type),'callback_data'=>achbotManagementButton($d,'provider',$type)]];
+        foreach (['pasarguard'] as $type) $keys[]=[achbotInlineButton(achbotManagementText($type),achbotManagementButton($d,'provider',$type))];
     } elseif ($stage==='url' && $v['provider']==='pasarguard') {
         // Saved connections are an optional shortcut INSIDE add-server, not a separate catalog.
         try {
@@ -68,26 +70,23 @@ function achbotServerWizardView(mysqli $db,array $d): array {
             $total=count($connections);
             if ($page>0 && $page*$size>=$total) $page=max(0,intdiv(max(0,$total-1),$size));
             foreach (array_slice($connections,$page*$size,$size) as $p)
-                $keys[]=[['text'=>achbotManagementText('reuse_connection',['name'=>$p['name']]),
-                    'callback_data'=>achbotManagementButton($d,'panel',(string)$p['id'])]];
+                $keys[]=[achbotInlineButton(achbotManagementText('reuse_connection',['name'=>$p['name']]),achbotManagementButton($d,'panel',(string)$p['id']))];
             $nav=[];
-            if ($page>0) $nav[]=['text'=>achbotManagementText('previous_page'),
-                'callback_data'=>achbotManagementButton($d,'page',(string)($page-1))];
-            if (($page+1)*$size<$total) $nav[]=['text'=>achbotManagementText('next_page'),
-                'callback_data'=>achbotManagementButton($d,'page',(string)($page+1))];
+            if ($page>0) $nav[]=achbotInlineButton(achbotManagementText('previous_page'),achbotManagementButton($d,'page',(string)($page-1)));
+            if (($page+1)*$size<$total) $nav[]=achbotInlineButton(achbotManagementText('next_page'),achbotManagementButton($d,'page',(string)($page+1)));
             if ($nav) $keys[]=$nav;
         } catch (Throwable $ignored) {}
     } elseif ($stage==='panelgroup') {
         foreach (achbotPanelGroups($db) as $g) $keys[]=[[
             'text'=>$g['name'],'callback_data'=>achbotManagementButton($d,'group',(string)$g['id'])]];
-        $keys[]=[['text'=>achbotManagementText('no_shared_group'),'callback_data'=>achbotManagementButton($d,'group','0')]];
+        $keys[]=[achbotInlineButton(achbotManagementText('no_shared_group'),achbotManagementButton($d,'group','0'))];
     } elseif ($stage==='review') {
         $body=achbotManagementText('server_review',[
             'title'=>\AchBot\Telegram\Presentation\Authored::html($v['title'],$d['emoji']['title']??[]),'provider'=>achbotManagementText($v['provider']),
             'capacity'=>(string)$v['capacity'],'remark'=>achbotManagementEscape($v['remark']),
             'flag'=>\AchBot\Telegram\Presentation\Authored::html($v['flag'],$d['emoji']['flag']??[]),'url'=>achbotManagementEscape($v['url']),
             'access'=>achbotManagementEscape($v['panel_group_name']??achbotManagementText('no_shared_group'))]);
-        $keys[]=[['text'=>achbotManagementText('confirm_server'),'callback_data'=>achbotManagementButton($d,'save')]];
+        $keys[]=[achbotInlineButton(achbotManagementText('confirm_server'),achbotManagementButton($d,'save'))];
         return [$body,$keys];
     }
     return [achbotManagementText('server_'.$stage),$keys];

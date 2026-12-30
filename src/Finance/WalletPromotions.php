@@ -412,14 +412,14 @@ function achbotWalletTopupMethodOffersText(array $pay,array $available,?string $
         }
     }
     if (!$lines) return '';
-    return achbotMessageHtml('wallet_promotion.topup_method_offers')."\n".implode("\n",$lines)."\n".achbotMessage('wallet_promotion.topup_terms');
+    return \achbotCompose(achbotMessageHtml('wallet_promotion.topup_method_offers'), "\n", \AchBot\Telegram\Presentation\CatalogOffsets::join("\n",$lines), "\n", achbotMessage('wallet_promotion.topup_terms'));
 }
 function achbotWalletTopupQuoteText(array $pay,?array &$fact=null): string {
     $fact=achbotWalletTopupDraftFact($pay);
     if ($fact===null) return '';
-    return achbotMessageHtml('wallet_promotion.topup_quote',[
+    return \achbotCompose(achbotMessageHtml('wallet_promotion.topup_quote',[
         'principal'=>number_format($fact['principal']),'bonus'=>number_format($fact['bonus']),
-        'total'=>number_format($fact['principal']+$fact['bonus'])])."\n".achbotMessage('wallet_promotion.topup_terms');
+        'total'=>number_format($fact['principal']+$fact['bonus'])]), "\n", achbotMessage('wallet_promotion.topup_terms'));
 }
 
 /* The caller verifies the original paid receipt in the same transaction.

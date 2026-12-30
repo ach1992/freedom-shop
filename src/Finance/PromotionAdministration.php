@@ -359,12 +359,12 @@ function achbotPromotionSegmentDependencies(mysqli $db,int $id,int $now): array 
             if (!is_array($config)||!$uses($config)) continue;
             if ($r['rule_mode']==='campaign') $campaignUses[(int)$r['id']]=true;
             $state=achbotPromotionAdminStatus($r,$now);
-            $refs[]=['id'=>(int)$r['id'],'kind'=>$r['rule_mode'],'title'=>$r['title']??$r['hash_id'],'state'=>$state,
+            $refs[]=['id'=>(int)$r['id'],'kind'=>$r['rule_mode'],'title'=>$r['title']??$r['hash_id'],'literal_title'=>!isset($r['title']),'state'=>$state,
                 'future'=>!in_array($state,['ended','archived'],true)];
         }
     } finally {$q->close();}
     require_once __DIR__.'/../Broadcast/CampaignStages.php';
-    $q=achbotProviderStatement($db,"SELECT a.id,a.state,a.campaign_id,s.title,
+    $q=achbotProviderStatement($db,"SELECT a.id,a.state,a.campaign_id,s.id AS template_id,s.title,
         JSON_VALUE(s.audience_snapshot,'$.id') AS group_id,
         IF(JSON_VALUE(s.audience_snapshot,'$.kind')='campaign_stage',s.audience_snapshot,NULL) AS audience_snapshot
         FROM broadcast_automations a JOIN send_list s ON s.id=a.template_job_id
@@ -396,7 +396,7 @@ function achbotPromotionSegmentDependencies(mysqli $db,int $id,int $now): array 
                     ($source['group']==='campaign' || achbotCampaignStageHasKind($source['conditions'],'campaign_eligible'))))) $found=true;
             }
             if ($found) {
-                $ref=['id'=>(int)$r['id'],'kind'=>'automation','title'=>(string)$r['title'],'state'=>$r['state'],'future'=>$future];
+                $ref=['id'=>(int)$r['id'],'kind'=>'automation','template_id'=>(int)$r['template_id'],'title'=>(string)$r['title'],'state'=>$r['state'],'future'=>$future];
                 if ($linked) $ref['campaign_id']=(int)$r['campaign_id'];
                 $refs[]=$ref;
             }

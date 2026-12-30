@@ -2,7 +2,7 @@
 declare(strict_types=1);
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
 use AchBot\Telegram\Presentation\Authored;
-require_once __DIR__.'/../../Telegram/Authored.php';
+require_once __DIR__.'/../../Telegram/Presentation.php';
 require_once __DIR__.'/../../Purchase/TrialOffers.php';
 require_once __DIR__.'/../../Purchase/TrialOfferPreview.php';
 require_once __DIR__.'/../../Purchase/TrialOfferReports.php';
@@ -387,7 +387,7 @@ function achbotTrialAdminRoute(array $cached,?array $state,bool $callback,string
         }
         $parent=$state['trial_return']??null;
         $view=$parent===null?achbotTrialAdminList($connection,0):achbotTrialAdminParentView($connection,$parent,$now);
-        if (is_string($view[0])) $view[0]=achbotMessage('payment.customer_groups.draft_saved')."\n\n".$view[0];
+        if (is_string($view[0])) $view[0]=\achbotCompose(achbotMessage('payment.customer_groups.draft_saved'), "\n\n", $view[0]);
         if (!achbotPromotionEditorTransition($cached,$parent,static fn(mysqli $db)=>
             achbotPromotionWorkingSaveLocked($db,(int)$from_id,(int)$admin,$working),
             !empty($parent['broadcast_session'])?'broadcastCompose':'promoEdit'))

@@ -84,7 +84,7 @@ function guides(array $rows,string $support,bool $hasChannel=false): ?array {
         if (count($row)!==1 || !is_string($url) || $url==='' || Text\destinationUrl($url)!==$url ||
             !is_string($title) || trim($title)==='') return null;
         $blocks[]=['type'=>'buttons','buttons'=>[['text'=>$hasChannel && $index===array_key_last($rows)
-            ?new RichLabel($title):$title,'url'=>$url]]];
+            ?new RichLabel($title):\AchBot\Telegram\Presentation\Authored::rich($title,[]),'url'=>$url]]];
     }
     if ($support!=='') $blocks[]=Layout\line([new RichLabel(\achbotMessage('customer_views.support')),$support]);
     return [$blocks,json_encode(['inline_keyboard'=>[$back]],JSON_THROW_ON_ERROR)];

@@ -445,9 +445,13 @@ sys.stdout.buffer.write(raw)
         # Isolated negative controls: mutate only a throwaway test copy,
         # never checked-in runtime. Verify the assertions detect both bypasses.
         copied=work/'mutation-source'
-        (copied/'src/Backup').mkdir(parents=True)
         shutil.copytree(ROOT/'messages',copied/'messages')
-        shutil.copy2(ROOT/'src/Backup/Multipart.php',copied/'src/Backup/Multipart.php')
+        # Keep the real multipart caption path in both mutation controls.
+        for relative in ('Backup/Multipart.php', 'Telegram/Presentation.php', 'Telegram/Response.php',
+                         'Telegram/Authored.php', 'Presentation/Text.php'):
+            target=copied/'src'/relative
+            target.parent.mkdir(parents=True,exist_ok=True)
+            shutil.copy2(ROOT/'src'/relative,target)
         module=copied/'src/Backup/Database.php'
         original=(ROOT/'src/Backup/Database.php').read_text()
         for name,gate,dump,mode in (

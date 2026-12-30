@@ -138,7 +138,7 @@ function achbotMainMenuForContext($connection,$userInfo,$from_id,$admin,$botStat
         if (($botState['supportButtonState']??'off')==='on')
             $support[]=['text'=>achbotMessage('instance_content.support_button'),'callback_data'=>'supportSection'];
         if ($cooperationUrl!=='')
-            $support[]=['text'=>achbotMessage('admin_settings.config.get_main_keys.button.b7d6aa7173'),'url'=>$cooperationUrl];
+            $support[]=achbotInlineButton(achbotMessage('admin_settings.config.get_main_keys.button.b7d6aa7173'),$cooperationUrl,url:true);
         if ($support) $mainKeys[]=$support;
     }
 

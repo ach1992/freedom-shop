@@ -194,8 +194,8 @@ function achbotOrderWarningPresentation(array $order): array {
         $label=\achbotMessage('admin_settings.management.warning_unknown');
         $detail=$label;
     }
-    return ['label'=>$label,'detail'=>$detail."\n\n".
-        \achbotMessage('admin_settings.management.warning_explanation')];
+    return ['label'=>$label,'detail'=>\achbotCompose($detail, "\n\n",
+        \achbotMessage('admin_settings.management.warning_explanation'))];
 }
 
 function showOrderManagementPanel($order, $msgId = null,string $notice=''){
@@ -214,10 +214,10 @@ function showOrderManagementPanel($order, $msgId = null,string $notice=''){
         [["text" => \achbotMessage('admin_settings.management.local_expiry'), "callback_data" => "changeExpireDate_{$order['id']}"]],
         [
             ["text" => \achbotMessage('subscription.order_management.show_order_management_panel.button.8824464622'), "callback_data" => "changeServerId_{$order['id']}"],
-            ["text" => \achbotMessage('admin_settings.management.local_plan'), "callback_data" => "changeFileId_{$order['id']}_{$order['server_id']}"]
+            \achbotInlineButton(\achbotMessage('admin_settings.management.local_plan'),"changeFileId_{$order['id']}_{$order['server_id']}")
         ],
-		[["text" => \achbotMessage('subscription.order_management.show_order_management_panel.button.72e5322e9a', ['agentStatus' => $agentStatus]), "callback_data" => "toggleOrderAgent_{$order['id']}_".((int)$order['agent_bought']===1?0:1)]],
-        [["text"=>$warning['label'],"callback_data"=>"orderWarningStatus_{$order['id']}"]],
+		[\achbotInlineButton(\achbotMessage('subscription.order_management.show_order_management_panel.button.72e5322e9a', ['agentStatus' => $agentStatus]),"toggleOrderAgent_{$order['id']}_".((int)$order['agent_bought']===1?0:1))],
+        [\achbotInlineButton($warning['label'],"orderWarningStatus_{$order['id']}")],
 		[["text" => \achbotMessage('subscription.order_management.show_order_management_panel.button.bf169ddbf3'), "callback_data" => "quickUserOrderDetails_{$order['id']}"]],
         [["text" => \achbotMessage('labels.back_to_admin'), "callback_data" => "managePanel"]],
     ];
@@ -262,18 +262,18 @@ function showOrderManagementPanel($order, $msgId = null,string $notice=''){
     $orderId=(int)$order['id'];$stmt->bind_param('i',$orderId);$stmt->execute();$context=$stmt->get_result()->fetch_assoc()??[];$stmt->close();
     $escape=static fn($v)=>htmlspecialchars((string)$v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
     $msg = \achbotMessage('subscription.order_management.show_order_management_panel.msg.4292e04017', ['order_userid' => $order['userid'], 'order_remark' => $escape($order['remark'])]);
-    $msg.=\achbotMessage('admin_settings.management.order_context',[
+    $msg=\achbotCompose($msg, \achbotMessage('admin_settings.management.order_context',[
         'order_id'=>(string)$orderId,
-        'server'=>$escape($context['server_title']??$order['server_id']),
-        'plan'=>$escape($context['plan_title']??$order['fileid']),
+        'server'=>\AchBot\Telegram\Presentation\Authored::html((string)($context['server_title']??$order['server_id']),\AchBot\Telegram\Presentation\Authored::get('server',(int)$order['server_id'])),
+        'plan'=>\AchBot\Telegram\Presentation\Authored::html((string)($context['plan_title']??$order['fileid']),\AchBot\Telegram\Presentation\Authored::get('plan',(int)$order['fileid'])),
         'recorded_expiry'=>\AchBot\Presentation\Text\serviceExpiryLabel(
             $order['expire_date'],static fn(int $timestamp)=>jdate('Y-m-d H:i',$timestamp,'','Asia/Tehran','en'),
             \achbotMessage('subscription.account_deletion.no_dont_delete.text.5e6ee5eaa1'),
             \achbotMessage('admin_settings.config.get_bot_report_keys.text.f07a81a062'),
             achbotSupportsProviderType($provider))
-    ]);
+    ]));
 
-    if ($notice!=='') $msg.="\n\n".$notice;
+    if ($notice!=='') $msg=\achbotCompose($msg, "\n\n", $notice);
 
     if ($msgId) {
         editText($msgId, $msg, json_encode(['inline_keyboard' => $keyboard]), "html");
@@ -465,7 +465,7 @@ if (preg_match('/^changeServerId_(\d+)$/D', (string)($data ?? ''), $match)) {
     }
     $keyboard = [];
     foreach ($targets as $server) {
-        $keyboard[] = [['text'=>$server['title'],
+        $keyboard[] = [\AchBot\Telegram\Presentation\Authored::label('server',(int)$server['id'],$server['title'])+[
             'callback_data'=>'selectServerId_' . $id . '_' . (int)$server['id']]];
     }
     $keyboard[] = [['text'=>\achbotMessage('legacy_buttons.back_button'), 'callback_data'=>'returnToPanel_' . $id]];
@@ -513,7 +513,7 @@ if (preg_match('/^changeFileId_(\\d+)_(\\d+)$/', (string) ($data ?? ''), $match)
     $result = $stmt->get_result();
     $keyboard = [];
     while ($row = $result->fetch_assoc()) {
-        $keyboard[] = [["text" => $row['title'], "callback_data" => "selectFileId_{$id}_{$row['id']}"]];
+        $keyboard[] = [\AchBot\Telegram\Presentation\Authored::label('plan',(int)$row['id'],$row['title'])+["callback_data" => "selectFileId_{$id}_{$row['id']}"]];
     }
     $stmt->close();
     $keyboard[] = [["text" => \achbotMessage('legacy_buttons.back_button'), "callback_data" => "returnToPanel_$id"]];

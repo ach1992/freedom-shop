@@ -136,6 +136,7 @@ function achbotAutomationApplyEditLocked(mysqli $db,int $actor,array $facts,int 
         WHERE id=?',[$actor,$facts['owner'],bin2hex(random_bytes(16)),$approval,$config['mode'],$config['start_at'],
         $config['period_seconds'],$config['grace_seconds'],$config['cooldown_seconds'],$next,$rule['state']==='active'?'active':'paused',$id]);
     if ($db->affected_rows!==1 || $db->warning_count!==0) throw new RuntimeException('automation_edit_rule');
+    achbotBroadcastCopyTitleIcons($db,(int)$draft['id'],$templateId,true);
     // The stage is consumed, never a dispatch, and has no recipient or
     // financial evidence. Its rule's effective template remains the owner.
     achbotBroadcastQuery($db,'DELETE FROM send_list WHERE id=? AND state=0 AND edit_automation_id=?',[(int)$draft['id'],$id]);
@@ -257,6 +258,7 @@ function achbotAutomationOccurrenceLocked(mysqli $db,array $rule,array $job,int 
         $job['target_group'],$resolved===null?$job['audience_snapshot']:achbotBroadcastSnapshotJson($snapshot),(int)$rule['actor'],$purpose,$id,$slot,(int)$rule['actor_row_id'],$job['tracking_seconds'],$job['attribution_seconds'],$job['button_definition'],$job['copy_origin'],achbotAutomationStoredConfig(achbotAutomationRuleConfig($rule),achbotAutomationStartOnActivation($job))]);
     $dispatch=(int)$db->insert_id;
     if ($dispatch<=0 || $db->affected_rows!==1 || $db->warning_count!==0) throw new RuntimeException('automation_occurrence_insert');
+    achbotBroadcastCopyTitleIcons($db,(int)$job['id'],$dispatch);
     $observations=$resolved===null?null:['matched'=>0,'excluded'=>0,'unknown'=>0];
     $n=achbotBroadcastFreezeRecipientsLocked($db,$dispatch,$snapshot,$purpose,$now,$condition?$id:null,$cooldown,$observations);
     if ($observations!==null) {

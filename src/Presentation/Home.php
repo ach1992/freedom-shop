@@ -87,25 +87,57 @@ function document(string $html,string $keys,int $actor,bool $compact=false,strin
     return $wire===$rich || Rich\fits(...Rich\cost($wire['blocks']))?$rich:null;
 }
 
-/** Only disposable Home screens use this path. Preserve the existing
- * exact-target replacement semantics and never replay an uncertain send. */
-function present(string $html,string $keys,int $actor,?int $edit=null,bool $compact=false,string $abandoned='idle'): void {
+/** Return to the current webhook actor's own menu, never a notification
+ * recipient's. The domain owner has already committed any cancellation.
+ * "reply" owns one keyboard removal; "notified" leaves it to the separate
+ * receipt recovery notice. Neither repeats the notice in the menu. */
+function navigate(int $actor,string $abandoned='idle',?int $edit=null,
+    bool $retireRejectedControls=false,?string $ordinary=null): bool {
+    if ($actor<=0 || $actor!==(int)($GLOBALS['from_id']??0)) return false;
+    if ($abandoned==='reply')
+        Conversation\removeReplyKeyboard(\achbotMessage('legacy_messages.operation_canceled'),$actor);
+    $home=(Presentation\policy()['rich_home_enabled']??false)===true
+        ?\achbotCurrentMessage('start_message'):($ordinary??\achbotCurrentMessage('reached_main_menu'));
+    return present($home,\getMainKeys(),$actor,$edit,true,$abandoned,$retireRejectedControls);
+}
+
+/** Some financial editors own a specific, already approved completion
+ * notice. Keep that single removal separate from the optional Home.
+ * Presentation failure must not report a committed decision as uncertain. */
+function afterCancellation(int $actor,string $notice): void {
+    Conversation\removeReplyKeyboard($notice,$actor);
+    if ((Presentation\policy()['rich_home_enabled']??false)!==true) return;
+    try {
+        if (navigate($actor,'notified')) return;
+    } catch (\Throwable $ignored) {}
+    error_log('achbot_cancel_home_unconfirmed actor='.$actor);
+}
+
+/** Only disposable Home screens use this path. Preserve exact-target
+ * replacement and acknowledgement semantics for checkout and notifications. */
+function present(string $html,string $keys,int $actor,?int $edit=null,bool $compact=false,
+    string $abandoned='idle',bool $retireRejectedControls=false): bool {
     $rich=document($html,$keys,$actor,$compact,$abandoned);
     if ($rich!==null) {
         if ($edit!==null) {
-            $report=Conversation\replaceTransientResult($actor,$edit,$rich,null);
+            $report=Conversation\replaceTransientResult($actor,$edit,$rich,null,$retireRejectedControls);
+            // Target-specific failure already took the single replacement
+            // path. Its send may be unknown, so never retry as ordinary.
             $outcome=$report['edit_outcome'];
-            if (($outcome['reason']??null)!==null) return;
+            if (($outcome['reason']??null)!==null) return $report['message_id']!==null;
         } else {
             $outcome=Response\deliveryOutcome(\sendMessage($rich,null,'HTML',$actor));
         }
-        if ($outcome['result']!=='rejected' || !in_array($outcome['code'],[400,404],true)) return;
+        if ($outcome['result']!=='rejected' || !in_array($outcome['code'],[400,404],true))
+            return $outcome['result']==='acknowledged';
     }
     if ((Presentation\policy()['rich_home_enabled']??false)===true)
         $html=HomeIntro\ordinary($html,$actor,$compact,$abandoned);
-    if ($abandoned==='inline') $html=\achbotMessage('legacy_messages.operation_canceled')."\n\n".$html;
-    if ($edit!==null) Conversation\replaceTransient($actor,$edit,$html,$keys);
-    else \sendMessage($html,$keys,'HTML',$actor);
+    if ($abandoned==='inline') $html=Presentation\CatalogOffsets::join("\n\n",[
+        \achbotMessage('legacy_messages.operation_canceled'),$html]);
+    if ($edit!==null)
+        return Conversation\replaceTransient($actor,$edit,$html,$keys,$retireRejectedControls)!==null;
+    return Response\isSuccessful(\sendMessage($html,$keys,'HTML',$actor));
 }
 
 /** Classify the surface before validating it. A malformed identity must

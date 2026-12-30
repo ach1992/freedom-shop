@@ -42,7 +42,7 @@ function achbotCommercialPreviewFacts(mysqli $db,int $actor,int $primary,array $
     } else $facts=achbotPromotionWorkingFacts($db,$actor,$primary,$e,$action,$now,$measure);
     if (!$measure) $facts['count']=$facts['count_available']?($e['preview']['count']??null):null;
     $sections=!empty($e['draft']['stage_only'])?
-        [['heading'=>achbotMessage('payment.campaigns.stages').' — '.$facts['candidate']['title'],
+        [['heading'=>\achbotCompose(achbotMessage('payment.campaigns.stages'), ' — ', $facts['candidate']['title']),
             'lines'=>[achbotMessage('payment.campaigns.stage_only_note')]]]:
         achbotPromotionPreviewSections($db,$e['draft'],$facts['candidate'],$facts,$now,
             $resume?achbotPromotionStatusLabel(achbotPromotionAdminStatus($facts['candidate'],$now)):
@@ -254,6 +254,10 @@ function achbotCommercialRoute(array $cached,?array $e,bool $callback,string $da
     if ($callback && $screen==='home' && $action==='preview') {
         if (empty($e['draft']['stage_only']) && !achbotPromotionHasConfiguredBenefit($e['draft']['amount'],$e['draft']['config']))
             throw new InvalidArgumentException(match($e['draft']['mode']){'coupon'=>'coupon_no_benefit','campaign'=>'campaign_no_benefit',default=>'wallet_no_benefit'});
+        if (!empty($e['draft']['stages']) && empty($e['resume']) && \AchBot\Telegram\Presentation\Authored::automatic()) {
+            $records=$e['draft']['id']===null?[]:achbotCampaignStageRecords($connection,$e['draft']['id']);
+            achbotBroadcastPreviewResolve($e,$records);
+        }
         $p=achbotCommercialPreviewSnapshot($connection,$actor,$primary,$e,$now,true);
         if ($p['token']!==null) foreach ($p['stage_jobs'] as $job) if (!achbotBroadcastPresentContent($job,$actor))
             throw new DomainException('broadcast_preview_content_unconfirmed');
@@ -267,6 +271,7 @@ function achbotCommercialRoute(array $cached,?array $e,bool $callback,string $da
         if ($action==='confirm') {achbotCommercialConfirm($cached,$e,$now);return true;}
         if ($action!=='preview_back') throw new DomainException('promotion_editor_stale');
         if (!empty($e['resume'])) {achbotCommercialExit($cached,$e,false,$now);return true;}
+        if (isset($e['preview_original'])) achbotBroadcastPreviewRestore($e);
         unset($e['preview']);$e['guide']=['screen'=>'home'];
         achbotCommercialShow($cached,$e,true,$now);return true;
     }

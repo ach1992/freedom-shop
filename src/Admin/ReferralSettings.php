@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
+use AchBot\Telegram\Presentation\Authored;
+use AchBot\Telegram\Presentation\CatalogOffsets;
+
 require_once __DIR__.'/Access.php';
 require_once __DIR__.'/../Telegram/Conversation.php';
 require_once __DIR__.'/../Presentation/Text.php';
@@ -59,7 +62,7 @@ function achbotReferralSettingKeys(string $amount): string {
     return json_encode(['inline_keyboard'=>[
         [['text'=>achbotMessage('bot.bot.invite_setting.button.e5798de28e'),'callback_data'=>'inviteBanner']],
         [['text'=>$amount,'callback_data'=>'editInviteAmount'],
-         ['text'=>achbotMessage('bot.bot.invite_setting.button.0854688c71'),'callback_data'=>'wizwizch']],
+         achbotInlineButton(achbotMessage('bot.bot.invite_setting.button.0854688c71'),'wizwizch')],
         [['text'=>achbotMessage('legacy_buttons.back_button'),'callback_data'=>'botSettings']]
     ]],JSON_THROW_ON_ERROR);
 }
@@ -122,12 +125,12 @@ function achbotReferralSettingsRoute(mysqli $db,int $actor,$update,array $cached
                 $keys=achbotReferralBannerKeys();
                 if (($banner['type']??null)==='photo') {
                     try {delMessage($source->message_id,$actor);} catch(Throwable $ignored){}
-                    $res=sendPhoto($banner['file_id'],$banner['caption'],$keys,'HTML',$actor);
+                    $res=sendPhoto($banner['file_id'],Authored::template($banner['caption']),$keys,'HTML',$actor);
                     if (($res->ok??null)===false)
                         sendMessage(achbotMessage('bot.bot.invite_banner.message.e5b34cbee4'),$keys,'HTML',$actor);
                 } else {
                     \AchBot\Telegram\Conversation\replaceTransient($actor,$source->message_id,
-                        achbotMessage('bot.bot.invite_banner.message.379af3c42e').($banner['text']??''),$keys);
+                        CatalogOffsets::appendLiteral(achbotMessage('bot.bot.invite_banner.message.379af3c42e'),Authored::template(($banner['text']??''))),$keys);
                 }
             }
             return true;
@@ -162,8 +165,8 @@ function achbotReferralSettingsRoute(mysqli $db,int $actor,$update,array $cached
             \AchBot\Telegram\Conversation\removeReplyKeyboard(achbotMessage('legacy_messages.saved_successfuly'),$actor);
             $keys=achbotReferralBannerKeys();
             if ($banner['type']==='text')
-                sendMessage(achbotMessage('bot.bot.invite_banner.message.379af3c42e').$banner['text'],$keys,'HTML',$actor);
-            else sendPhoto($banner['file_id'],$banner['caption'],$keys,'HTML',$actor);
+                sendMessage(CatalogOffsets::appendLiteral(achbotMessage('bot.bot.invite_banner.message.379af3c42e'),Authored::template($banner['text'])),$keys,'HTML',$actor);
+            else sendPhoto($banner['file_id'],Authored::template($banner['caption']),$keys,'HTML',$actor);
         }
     } catch(Throwable $e) {
         error_log('achbot_referral_settings_route_deferred actor='.$actor.' class='.get_class($e));

@@ -80,7 +80,7 @@ if (preg_match('/^attentionDelivery([CS])_([1-9][0-9]{0,17})_([1-9][0-9]{0,8})(?
                 'user'=>$d['user_id'],'payment'=>$payId,'ordinal'=>$d['ordinal'].'.'.$part]);
             $callback='attentionDeliveryS_'.$id.'_'.$part.'_'.$token;
             if (strlen($callback)>64) throw new RuntimeException('delivery_callback_limit');
-            $rows[]=[['text'=>achbotMessage('automatic_gateway_review.redrive_send'),'callback_data'=>$callback]];
+            $rows[]=[achbotInlineButton(achbotMessage('automatic_gateway_review.redrive_send'),$callback)];
         } elseif ($reviewAction[1]==='S' && hash_equals($token,(string)($reviewAction[4]??''))) {
             answerCallbackQuery($callbackId,achbotMessage('automatic_gateway_review.checking'));
             $status=achbotServiceDeliveryDispatch($connection,$id,$actor,$part,$token);
@@ -91,7 +91,7 @@ if (preg_match('/^attentionDelivery([CS])_([1-9][0-9]{0,17})_([1-9][0-9]{0,8})(?
                 default=>'automatic_gateway_review.redrive_stale',
             });
         } else throw new RuntimeException('delivery_review_stale');
-        $rows[]=[['text'=>achbotMessage('automatic_gateway_review.redrive_cancel'),'callback_data'=>$back]];
+        $rows[]=[achbotInlineButton(achbotMessage('automatic_gateway_review.redrive_cancel'),$back)];
         $keys=json_encode(['inline_keyboard'=>$rows],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
         \AchBot\Telegram\Conversation\replaceTransient($actor,(int)$message_id,$body,$keys);
         if ($reviewAction[1]==='C') answerCallbackQuery($callbackId);
@@ -137,9 +137,8 @@ if (preg_match('/^attentionReport([CS])_([1-9][0-9]{0,17})(?:_([a-f0-9]{20}))?$/
             $body=$customerNotice?achbotMessageHtml('automatic_gateway_review.redrive_confirm',[
                 'user'=>$r['recipient'],'payment'=>$payId,'ordinal'=>1]):
                 achbotMessageHtml('automatic_gateway_review.wallet_report_confirm',['payment'=>$payId]);
-            $rows[]=[['text'=>$customerNotice?achbotMessage('automatic_gateway_review.redrive_send'):
-                achbotMessage('automatic_gateway_review.wallet_report_send'),
-                'callback_data'=>'attentionReportS_'.$id.'_'.$token]];
+            $rows[]=[achbotInlineButton($customerNotice?achbotMessage('automatic_gateway_review.redrive_send'):
+                achbotMessage('automatic_gateway_review.wallet_report_send'),'attentionReportS_'.$id.'_'.$token)];
         } elseif ($reviewAction[1]==='S' && hash_equals($token,(string)($reviewAction[3]??''))) {
             answerCallbackQuery($callbackId,achbotMessage('automatic_gateway_review.checking'));
             $status=achbotFollowupDispatchOne($connection,$id,$actor,$token);
@@ -156,7 +155,7 @@ if (preg_match('/^attentionReport([CS])_([1-9][0-9]{0,17})(?:_([a-f0-9]{20}))?$/
                 default=>'automatic_gateway_review.wallet_report_hold',
             });
         } else throw new RuntimeException('followup_review_stale');
-        $rows[]=[['text'=>achbotMessage('automatic_gateway_review.redrive_cancel'),'callback_data'=>$back]];
+        $rows[]=[achbotInlineButton(achbotMessage('automatic_gateway_review.redrive_cancel'),$back)];
         $keys=json_encode(['inline_keyboard'=>$rows],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
         \AchBot\Telegram\Conversation\replaceTransient($actor,(int)$message_id,$body,$keys);
         if ($reviewAction[1]==='C') answerCallbackQuery($callbackId);
@@ -243,18 +242,16 @@ if (preg_match('/^attention(?:Inbox(?:_[1-9][0-9]{0,17})?|(?:Open)?Case_[1-9][0-
             foreach ($items as $item) {
                 if ($item['source']==='nonpaid_delivery') {
                     $facts[]=['—',(string)$item['user_id'],achbotMessage('automatic_gateway_review.redrive_action').' | '.$item['provider'],'#'.$item['id']];
-                    $rows[]=[['text'=>achbotMessage('automatic_gateway_review.redrive_action').' | '.$item['provider'],
-                        'callback_data'=>'attentionDeliveryC_'.(int)$item['id'].'_'.(int)$item['price']]];
+                    $rows[]=[achbotInlineButton(achbotMessage('automatic_gateway_review.redrive_action').' | '.$item['provider'],'attentionDeliveryC_'.(int)$item['id'].'_'.(int)$item['price'])];
                     continue;
                 }
                 $service=$item['source']==='service';
                 if (in_array($item['source'],['operational_report','operational_customer'],true)) {
                     $facts[]=['—','—',achbotMessage($item['source']==='operational_customer'?
                         'automatic_gateway_review.redrive_action':'automatic_gateway_review.wallet_report_action').' | '.$item['provider'],'#'.$item['id']];
-                    $rows[]=[['text'=>($item['source']==='operational_customer'?
+                    $rows[]=[achbotInlineButton(($item['source']==='operational_customer'?
                         achbotMessage('automatic_gateway_review.redrive_action'):
-                        achbotMessage('automatic_gateway_review.wallet_report_action')).' | '.$item['provider'],
-                        'callback_data'=>'attentionReportC_'.(int)$item['id']]];
+                        achbotMessage('automatic_gateway_review.wallet_report_action')).' | '.$item['provider'],'attentionReportC_'.(int)$item['id'])];
                     continue;
                 }
                 $walletReport=$item['source']==='wallet_report';
@@ -263,7 +260,7 @@ if (preg_match('/^attention(?:Inbox(?:_[1-9][0-9]{0,17})?|(?:Open)?Case_[1-9][0-
                 $facts[]=[number_format((int)$item['price']),(string)$item['user_id'],$kind,'#'.$item['id']];
                 $label=($service?'⚙️ ':'💳 ').number_format((int)$item['price']).' '.
                     achbotMessage('labels.currency_toman').' | '.(int)$item['user_id'].' | '.$kind;
-                $rows[]=[['text'=>$label,'callback_data'=>($walletReport?'attentionReportC_':($service?'attentionService_':'attentionCase_')).(int)$item['id']]];
+                $rows[]=[achbotInlineButton($label,($walletReport?'attentionReportC_':($service?'attentionService_':'attentionCase_')).(int)$item['id'])];
             }
             if ($more && $items) $rows[]=[['text'=>achbotMessage('automatic_gateway_review.older'),
                 'callback_data'=>'attentionInbox_'.(int)end($items)['case_cursor']]];
@@ -272,10 +269,10 @@ if (preg_match('/^attention(?:Inbox(?:_[1-9][0-9]{0,17})?|(?:Open)?Case_[1-9][0-
             $rows[]=[['text'=>achbotMessage('labels.back_to_admin'),
                 'callback_data'=>'managePanel']];
             $body=achbotMessage('automatic_gateway_review.title');
-            if (!$items) $body.="\n".achbotMessage('automatic_gateway_review.empty');
+            if (!$items) $body=\achbotCompose($body, "\n", achbotMessage('automatic_gateway_review.empty'));
             else $body=Rich\document([Rich\heading($body,1),
                 Rich\table([Rich\label('amount'),Rich\label('customer_id'),Rich\label('type'),Rich\label('id')],$facts),
-                Rich\paragraph(Rich\label('case_table_note'))]);
+                Rich\catalogParagraph(Rich\label('case_table_note'))]);
         } else {
             $payId=(int)$case[1];
             answerCallbackQuery($callbackId);

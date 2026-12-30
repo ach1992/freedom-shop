@@ -5,6 +5,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     exit;
 }
 require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
+require_once __DIR__.'/../Telegram/Presentation.php';
 
 $campaignTrial=null;
 if (preg_match('/\AbcTrial_([1-9][0-9]*)_(0|[1-9][0-9]*)\z/D',(string)$data,$parts)) {
@@ -51,8 +52,8 @@ if ($data==="getTestAccount" || $campaignTrial!==null) {
     alert(achbotMessage('legacy_messages.receving_information'));
     $keyboard=[];
     foreach ($plans as $row) {
-        $keyboard[]=[['text'=>$row['category_title'].' '.$row['title'],
-            'callback_data'=>$campaignTrial===null?'freeTrial'.$row['id'].'_normal':
+        $keyboard[]=[\AchBot\Telegram\Presentation\Authored::label('category',(int)$row['catid'],$row['category_title'],'',' '.$row['title'])+
+            ['callback_data'=>$campaignTrial===null?'freeTrial'.$row['id'].'_normal':
                 'bcTrialPlan_'.$parts[1].'_'.$message_id.'_'.$row['id']]];
     }
     $keyboard[]=[['text'=>achbotMessage('legacy_buttons.back_to_main'),'callback_data'=>'navHome']];

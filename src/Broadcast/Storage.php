@@ -19,6 +19,27 @@ require_once __DIR__.'/../Presentation/Text.php';
 require_once __DIR__.'/Attribution.php';
 require_once __DIR__.'/Buttons.php';
 require_once __DIR__.'/Content.php';
+require_once __DIR__.'/../Telegram/Presentation.php';
+
+use AchBot\Telegram\Presentation\Authored;
+
+/** Preserve the title's binding independently of its row number and of
+ * the reviewed recipient payload. Only the original literal owns offsets. */
+function achbotBroadcastTitleIcons(array $job): array {
+    return $job['title_emoji']??Authored::get('broadcast',(int)($job['id']??0));
+}
+function achbotBroadcastRichTitle(array $job,string $prefix='',?string $visible=null): string|array {
+    return Authored::display((string)$job['title'],achbotBroadcastTitleIcons($job),$prefix,visible:$visible);
+}
+
+/** Transfer only the selected title at the same transaction boundary as
+ * the corresponding template edit or occurrence. Read one row in Cron. */
+function achbotBroadcastCopyTitleIcons(mysqli $db,int $from,int $to,bool $move=false): void {
+    $row=achbotBroadcastQuery($db,'SELECT value FROM setting WHERE type=?',["emoji:broadcast:$from:title"])->fetch_assoc();
+    $meta=$row?json_decode($row['value'],true,8,JSON_THROW_ON_ERROR):[];
+    if ($move || $meta) Authored::store($db,'broadcast',$to,'title',$meta);
+    if ($move && $meta) Authored::store($db,'broadcast',$from,'title',[]);
+}
 
 /** Keep the installed broadcast group meanings; only the shared fact
  * compiler owns their stored-order and agent predicates. */
@@ -411,8 +432,8 @@ function achbotBroadcastOutcomeText(array $report): string {
         'deferred'=>number_format($c['deferred']),'rejected'=>number_format($c['rejected']),
         'unknown'=>number_format($c['unknown']),'skipped'=>number_format($c['skipped']),
         'cancelled'=>number_format($c['cancelled'])]);
-    if ($report['total']===null) $text.="\n".achbotMessage('broadcast.routes.outcome_legacy_note');
-    if (!empty($report['downgraded'])) $text.="\n".achbotMessage('broadcast.routes.outcome_downgraded',['count'=>number_format($report['downgraded'])]);
+    if ($report['total']===null) $text=\achbotCompose($text, "\n", achbotMessage('broadcast.routes.outcome_legacy_note'));
+    if (!empty($report['downgraded'])) $text=\achbotCompose($text, "\n", achbotMessage('broadcast.routes.outcome_downgraded',['count'=>number_format($report['downgraded'])]));
     return $text;
 }
 /** Native staff report from the same authoritative outcome snapshot.
@@ -428,7 +449,7 @@ function achbotBroadcastOutcomeBlocks(array $report): array {
     $blocks=[\AchBot\Presentation\AdminRich\heading($label('delivery')),
         \AchBot\Presentation\AdminRich\facts($facts,'right'),
         \AchBot\Presentation\AdminRich\paragraph($label('delivery_note'))];
-    if ($report['total']===null) $blocks[]=\AchBot\Presentation\AdminRich\paragraph(achbotMessage('broadcast.routes.outcome_legacy_note'));
+    if ($report['total']===null) $blocks[]=\AchBot\Presentation\AdminRich\catalogParagraph(achbotMessage('broadcast.routes.outcome_legacy_note'));
     if (!empty($report['downgraded'])) $blocks[]=\AchBot\Presentation\AdminRich\paragraph(
         achbotMessage('broadcast.routes.outcome_downgraded',['count'=>number_format($report['downgraded'])]));
     return $blocks;

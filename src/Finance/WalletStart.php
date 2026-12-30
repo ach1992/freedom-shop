@@ -180,9 +180,9 @@ function achbotWalletTopupSelectorProjection(mysqli $db,array $pay,string $botUr
     $keyboard=achbotCheckoutPaymentKeyboard('topup',$hash,$amount,array_keys($options),$botUrl,$needed,$selected);
     $body=achbotWalletTopupQuoteText($pay,$fact)?:achbotMessageHtml('wallet.wallet_start.selector_amount',['amount'=>number_format($amount)]);
     $offers=achbotWalletTopupMethodOffersText($pay,$options,$selected,null,$rows);
-    if ($offers!=='') $body.="\n\n".$offers;
+    if ($offers!=='') $body=\achbotCompose($body, "\n\n", $offers);
     $prompt=achbotMessage($keyboard?'payment.select_method':'payment.no_available_method');
-    $body.="\n\n".$prompt;
+    $body=\achbotCompose($body, "\n\n", $prompt);
     $rich=\AchBot\Presentation\Payment\selector($amount,$fact,$rows,$prompt);
     if ($selected===null) $keyboard[]=[['text'=>achbotMessage('legacy_buttons.cancel'),'callback_data'=>'dc_'.$hash]];
     return [$body,$keyboard];

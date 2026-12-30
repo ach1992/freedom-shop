@@ -152,7 +152,7 @@ function achbotPromotionEvaluationView(array $e,?array $result=null): array {
     $n=$e['guide'];$r=$n['request'];$screen=$n['screen'];$rows=[];
     $add=static function(string $label,string $action)use(&$rows,$e):void{$rows[]=achbotPromoGuideRow($e,$label,$action);};
     $blocks=[Rich\heading(achbotMessage('payment.promotions.evaluation_title'),1),
-        Rich\paragraph(achbotMessage('payment.promotions.evaluation_help'))];
+        Rich\catalogParagraph(achbotMessage('payment.promotions.evaluation_help'))];
     $routes=achbotPromoGuideRoutes();$route=$r['route']??null;
     if ($screen==='eval_route') {
         foreach ($routes as $key=>$label) $add($label,'eval_route_'.$key);
@@ -171,7 +171,7 @@ function achbotPromotionEvaluationView(array $e,?array $result=null): array {
             achbotMessage('payment.promotions.evaluation_input',['field'=>$fields[$f]]));
         $add(achbotMessage('payment.customer_groups.back'),'eval_form');
     } elseif ($screen==='eval_result'&&$result!==null) {
-        $blocks[]=Rich\paragraph(achbotMessage('payment.promotions.evaluation_at',['at'=>(new DateTimeImmutable('@'.$result['observed_at']))->setTimezone(new DateTimeZone('Asia/Tehran'))->format('Y-m-d H:i:s')]));
+        $blocks[]=Rich\catalogParagraph(achbotMessage('payment.promotions.evaluation_at',['at'=>(new DateTimeImmutable('@'.$result['observed_at']))->setTimezone(new DateTimeZone('Asia/Tehran'))->format('Y-m-d H:i:s')]));
         // Keep the request identity visible next to the comparison.
         // Do not expose the private coupon code or provider identifiers.
         $context=[achbotMessage('payment.promotions.routes').': '.$routes[$route]];
@@ -190,7 +190,7 @@ function achbotPromotionEvaluationView(array $e,?array $result=null): array {
                 $labels=array_map(static fn(string $field):string=>achbotMessage(match($field){
                     'price'=>'payment.promotions.money','days'=>'payment.promotions.days','volume'=>'payment.promotions.volume',
                     'reward'=>'payment.promotions.reward_amount'}),$outcome['capped_fields']);
-                $blocks[]=Rich\paragraph(achbotMessage('payment.promotions.evaluation_capped',['fields'=>implode(achbotMessage('payment.promotions.guide_separator'),$labels)]));
+                $blocks[]=Rich\catalogParagraph(achbotMessage('payment.promotions.evaluation_capped',['fields'=>implode(achbotMessage('payment.promotions.guide_separator'),$labels)]));
             }
         }
         $add(achbotMessage('payment.promotions.evaluation_again'),'eval_form');

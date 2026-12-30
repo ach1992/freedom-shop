@@ -97,14 +97,13 @@ if (preg_match('/\A(pm_([bg])|rs|rv|rc|dc)_([A-Za-z0-9_-]{1,50})\z/D',$action,$m
             $done=achbotPayUxWithLease($connection,(int)$pay['id'],static function() use ($connection,$pay,$actor,$message_id,$update,$receipt,$receiptStep,$hash): bool {
                 $ref=achbotPayUxSelectorRef($connection,(int)$pay['id'],$actor,(int)$message_id,$update);
                 if (!$ref || !achbotPayUxCancelDraft($connection,$ref,$hash)) return false;
-                $body=achbotMessage('legacy_messages.operation_canceled')."\n\n".achbotCurrentMessage('reached_main_menu');
-                $presented=\AchBot\Telegram\Conversation\replaceTransient($actor,(int)$message_id,$body,getMainKeys(),
+                $presented=\AchBot\Presentation\Home\navigate($actor,'inline',(int)$message_id,
                     \AchBot\Telegram\Conversation\verifiedCallback($update,$actor,(int)$message_id));
                 if (($receipt['hash']??null)===$hash && achbotReceiptStepChange($connection,$actor,$receiptStep,'none',$update) &&
                     $receipt['prompt']>0 && $receipt['prompt']!==(int)$message_id)
                     delMessage($receipt['prompt'],$actor);
                 achbotPayUxSyncMessages($connection,(int)$pay['id']);
-                if ($presented===null) alert(achbotMessage('payment.checkout.draft_cancelled'),true);
+                if (!$presented) alert(achbotMessage('payment.checkout.draft_cancelled'),true);
                 else answerCallbackQuery((string)($GLOBALS['callbackId']??''));
                 return true;
             },false);
@@ -186,9 +185,9 @@ if ($isMenu || $isPick) {
             foreach ($options as $tag=>$option)
                 $keyboard[]=[achbotPhoneCheckoutButton($tag,$hashId,(string)$GLOBALS['botUrl'],$needed)];
             $keyboard[]=[['text'=>achbotMessage('labels.home'),'callback_data'=>'dc_'.$hashId]];
-            $body=achbotMessage('manual_payment.manual_crypto.message.d05b7cfc7d').
-                achbotMessage('manual_payment.manual_crypto.text.0a49531de8').
-                achbotMessage('manual_payment.manual_crypto.text.ee4ae4b0c7');
+            $body=\achbotCompose(achbotMessage('manual_payment.manual_crypto.message.d05b7cfc7d'),
+                achbotMessage('manual_payment.manual_crypto.text.0a49531de8'),
+                achbotMessage('manual_payment.manual_crypto.text.ee4ae4b0c7'));
             $wallet=$pay['type']==='INCREASE_WALLET';
             if ($wallet) {
                 require_once __DIR__.'/../WalletPromotions.php';
@@ -198,7 +197,7 @@ if ($isMenu || $isPick) {
                 $offers=achbotServicePaymentOffersText($pay,$available,null,array_keys($options),methodRows:$rows);
             }
             $rich=\AchBot\Presentation\Payment\networks($body,$wallet,$rows);
-            if ($offers!=='') $body.="\n\n".$offers;
+            if ($offers!=='') $body=\achbotCompose($body, "\n\n", $offers);
             $keys=json_encode(['inline_keyboard'=>$keyboard],JSON_UNESCAPED_UNICODE);
             $result=achbotPayUxApplyProjection($connection,$ref,$body,$keys,false,$rich);
             if ($result==='retired' && !achbotPayUxSelectorReplacementPending($connection,$payId,$actor)) {

@@ -53,10 +53,30 @@ function achbotGroupBack(array $e): array {
     return achbotGroupRow($e,achbotMessage('payment.customer_groups.back'),'back');
 }
 function achbotGroupHtml(string $text): string {
-    return htmlspecialchars($text,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
+    return \AchBot\Telegram\Presentation\CatalogOffsets::escape($text);
 }
-function achbotGroupViewText(string $title,array $lines,array $rows): array {
-    $text=$title.($lines?"\n\n".implode("\n",$lines):'');
+function achbotGroupDraftTitleIcons(array $draft): ?array {
+    if (isset($draft['code']) && $draft['code']===$draft['title']) return null;
+    return match($draft['mode']) {
+        'broadcast'=>$draft['title_emoji']??[],
+        'trial'=>$draft['name_emoji']??[],
+        'coupon','campaign','gift','topup','reward'=>$draft['emoji']['title']??
+            \AchBot\Telegram\Presentation\Authored::get('promotion',(int)($draft['id']??0)),
+        default=>[]
+    };
+}
+function achbotGroupViewText(string $title,array $lines,array $rows,array $managed=[]): array {
+    $text=\achbotCompose($title, ($lines?\achbotCompose("\n\n", \AchBot\Telegram\Presentation\CatalogOffsets::join("\n",$lines)):''));
+    // Draft and member headings fit the existing text limit. Escape each
+    // field once and never use a title match to decorate a code or date.
+    if ($managed && mb_strlen($text,'UTF-8')<=4096) {
+        $parts=[];
+        foreach ($lines as $i=>$line) $parts[]=isset($managed[$i])
+            ?\AchBot\Telegram\Presentation\Authored::html($line,$managed[$i]):achbotGroupHtml($line);
+        $html=\achbotCompose(achbotGroupHtml($title),"\n\n",
+            \AchBot\Telegram\Presentation\CatalogOffsets::join("\n",$parts));
+        return [$html,achbotPromotionKeyboard($rows)];
+    }
     return [achbotGroupHtml(achbotPromotionLiteralExcerpt($text,4096)),achbotPromotionKeyboard($rows)];
 }
 function achbotGroupMetrics(): array {
@@ -544,7 +564,7 @@ function achbotPromotionDraftsView(mysqli $db,int $actor,int $primary,string|arr
     if ($more) $rows[]=[achbotPromotionButton(achbotMessage('payment.promotions.next'),'promoDrafts_'.end($items)['draft_key'])];
     if ($after!==null) $rows[]=[achbotPromotionButton(achbotMessage('payment.promotions.first'),'promoDrafts_0')];
     $rows[]=[achbotPromotionButton(achbotMessage('legacy_buttons.back_button'),'promoHome')];
-    return [($notice===null?'':$notice."\n\n").achbotMessage('payment.promotions.drafts'),achbotPromotionKeyboard($rows)];
+    return [\achbotCompose(($notice===null?'':$notice."\n\n"), achbotMessage('payment.promotions.drafts')),achbotPromotionKeyboard($rows)];
 }
 /** Preserve the general promotion draft list's original sort position
  * across a broadcast detail, discard or completed admission. */
@@ -617,7 +637,10 @@ function achbotGroupView(mysqli $db,array $e,int $actor,int $primary,int $now): 
         $lines[]=$children?achbotConditionTreeNegationSummary(achbotPromoGuideGroupMeaning($node['kind']),$node):achbotMessage($nested?'payment.customer_groups.group_empty':'payment.customer_groups.empty_root');
         $offset=$e['page'];
         foreach (array_slice($children,$offset,20,true) as $i=>$child) {
-            $lines[]=\AchBot\Presentation\AdminRich\conditionPrefix(($i+1).'. ').(isset($e['campaign_stage_parent'])?implode(' / ',achbotCampaignStageConditionLabel($child,$e['campaign_stage_parent']['campaign_parent']['draft']['stages']??[])):achbotGroupLeafLabel($child));
+            $label=isset($e['campaign_stage_parent'])?\AchBot\Presentation\AdminRich\joinText(' / ',
+                achbotCampaignStageConditionLabel($child,$e['campaign_stage_parent']['campaign_parent']['draft']['stages']??[]))
+                :achbotGroupLeafLabel($child);
+            $lines[]=\AchBot\Presentation\AdminRich\joinText('',[\AchBot\Presentation\AdminRich\conditionPrefix(($i+1).'. '),$label]);
             $add(achbotMessage('payment.customer_groups.condition_number',['number'=>$i+1]),'condition_'.$i);
         }
         if ($offset>0) $add(achbotMessage('payment.customer_groups.previous_page'),'treepage_'.max(0,$offset-20));
@@ -745,7 +768,7 @@ function achbotGroupView(mysqli $db,array $e,int $actor,int $primary,int $now): 
     } elseif ($screen==='preview') {
         $new=$d['id']===null;$stats=$e['preview']['stats']??null;
         $title=achbotMessage($new?'payment.customer_groups.preview_new':'payment.customer_groups.preview_edit');
-        $lines=[$d['title']];
+        $lines=[\AchBot\Telegram\Presentation\Authored::rich($d['title'],[])];
         if ($stats===null) $lines[]=achbotMessage('payment.customer_groups.count_unavailable');
         else {
             achbotGroupVerifyProjection($db,$e);
@@ -768,6 +791,7 @@ function achbotGroupView(mysqli $db,array $e,int $actor,int $primary,int $now): 
         return achbotGroupRichView($e,achbotGroupDefinitionSections($db,$d['definition'],$title,$lines),$rows);
     } elseif ($screen==='members') {
         $title=achbotMessage('payment.customer_groups.members');$page=achbotGroupMembersPage($db,$e,$now);
+        $managed=[0=>[]];
         $lines=[$d['title'],achbotMessage('payment.customer_groups.members_count',['count'=>achbotGroupNumber($page['count'])])];
         if (!$page['ids']) $lines[]=$page['count']===0 && empty($e['members']['query'])?achbotMessage('payment.customer_groups.members_empty'):achbotMessage('payment.customer_groups.no_customer');
         $found=array_map(static fn($id)=>['id'=>$id],$page['ids']);
@@ -786,13 +810,15 @@ function achbotGroupView(mysqli $db,array $e,int $actor,int $primary,int $now): 
     } elseif ($screen==='draft_search') $title=achbotMessage('payment.customer_groups.search');
     elseif ($screen==='draft_detail'||$screen==='draft_delete') {
         $row=achbotGroupDraftSelected($db,$actor,$primary,$e);$title=achbotMessage(match($d['mode']){'trial'=>'trial_admin.menu','broadcast'=>'broadcast.composer.draft_detail','coupon'=>'payment.coupons.draft_detail','campaign'=>'payment.campaigns.draft_detail','gift'=>'payment.promotions.wallet_gift_drafts','topup'=>'payment.promotions.wallet_topup_drafts','reward'=>'payment.promotions.reward_drafts',default=>'payment.customer_groups.draft_detail'});
-        $lines=[...(in_array($d['mode'],['coupon','gift'],true)?[$row['draft']['code']]:[]),$row['draft']['title'],achbotMessage('payment.customer_groups.draft_type',['type'=>achbotGroupDraftType($row['draft'])]),achbotMessage('payment.customer_groups.draft_time',['time'=>$row['updated_at']])];
+        $hasCode=in_array($d['mode'],['coupon','gift'],true);
+        $managed=[(int)$hasCode=>achbotGroupDraftTitleIcons($row['draft'])];
+        $lines=[...($hasCode?[$row['draft']['code']]:[]),$row['draft']['title'],achbotMessage('payment.customer_groups.draft_type',['type'=>achbotGroupDraftType($row['draft'])]),achbotMessage('payment.customer_groups.draft_time',['time'=>$row['updated_at']])];
         if ($screen==='draft_delete') {$lines[]=achbotMessage($d['mode']==='coupon'?'payment.coupons.draft_delete_confirm':($d['mode']==='campaign'?'payment.campaigns.draft_delete_confirm':'payment.customer_groups.draft_delete_confirm'));$add(achbotMessage('payment.customer_groups.draft_delete_button'),'delete_confirm');}
         else {$add(achbotMessage('payment.customer_groups.draft_resume'),'resume');$add(achbotMessage('payment.customer_groups.draft_delete'),'delete');}
     } else throw new DomainException('promotion_editor_stale');
     $rows[]=achbotGroupBack($e);
     if (in_array($screen,['tree','condition','remove','scope'],true)) return achbotGroupRichView($e,[['heading'=>$title,'lines'=>$lines]],$rows);
-    return achbotGroupViewText($title,$lines,$rows);
+    return achbotGroupViewText($title,$lines,$rows,$managed??[]);
 }
 
 
@@ -806,7 +832,7 @@ function achbotGroupSavedDetailView(mysqli $db,int $id,int $page,?int $capturedC
             error_log('achbot_group_count_deferred class='.get_class($error));$count=null;
         }
     }
-    $lines=[$s['title'],achbotMessage('payment.customer_groups.status',['status'=>achbotPromotionStatusLabel($s['archived']?'archived':'active')]),
+    $lines=[\AchBot\Telegram\Presentation\Authored::rich($s['title'],[]),achbotMessage('payment.customer_groups.status',['status'=>achbotPromotionStatusLabel($s['archived']?'archived':'active')]),
         $count===null?achbotMessage('payment.customer_groups.count_unknown'):
             achbotMessage('payment.customer_groups.members_count',['count'=>achbotGroupNumber($count)]),
         achbotMessage('payment.customer_groups.dynamic')];

@@ -136,16 +136,16 @@ function achbotTicketClose(mysqli $db,int $actor,int $id,bool $staff,array $cach
         $n=$s->affected_rows;$s->close();
         if ($n!==1) throw new RuntimeException('ticket_close_conflict');
         $ref='ticket:'.$id.':close';
-        $body=($staff?'['.achbotTicketEscape($ticket['title']).'] <i>'.achbotTicketEscape($ticket['category'])."</i>\n\n":
-            achbotMessageHtml('support.customer_conversation.user_all_tickets.title_category.f58d7d9818',['title'=>$ticket['title'],'category'=>$ticket['category']])).
-            achbotMessage('support.customer_conversation.user_all_tickets.text.54487cb6cb');
+        $body=\achbotCompose(($staff?'['.achbotTicketEscape($ticket['title']).'] <i>'.achbotTicketEscape($ticket['category'])."</i>\n\n":
+            achbotMessageHtml('support.customer_conversation.user_all_tickets.title_category.f58d7d9818',['title'=>$ticket['title'],'category'=>$ticket['category']])),
+            achbotMessage('support.customer_conversation.user_all_tickets.text.54487cb6cb'));
         achbotTicketStageLocked($db,$ticket,$actor,$ref,achbotTicketPackets($body,achbotTicketRateKeys($id)),false);
         if (!$staff) {
             $keys=achbotTicketKeys([
-                [['text'=>(string)$actor,'callback_data'=>'wizwizch'],['text'=>achbotMessage('labels.telegram_numeric_id'),'callback_data'=>'wizwizch']],
-                [['text'=>(string)$row['name'],'callback_data'=>'wizwizch'],['text'=>achbotMessage('labels.customer_name'),'callback_data'=>'wizwizch']],
+                [['text'=>(string)$actor,'callback_data'=>'wizwizch'],achbotInlineButton(achbotMessage('labels.telegram_numeric_id'),'wizwizch')],
+                [['text'=>(string)$row['name'],'callback_data'=>'wizwizch'],achbotInlineButton(achbotMessage('labels.customer_name'),'wizwizch')],
                 [['text'=>(string)$ticket['title'],'callback_data'=>'wizwizch'],['text'=>achbotMessage('support.customer_conversation.user_all_tickets.button.74190f4bb0'),'callback_data'=>'wizwizch']],
-                [['text'=>(string)$ticket['category'],'callback_data'=>'wizwizch'],['text'=>achbotMessage('support.categories.tickets_category.button.0fc3aac224'),'callback_data'=>'wizwizch']]
+                [['text'=>(string)$ticket['category'],'callback_data'=>'wizwizch'],achbotInlineButton(achbotMessage('support.categories.tickets_category.button.0fc3aac224'),'wizwizch')]
             ]);
             achbotTicketStageLocked($db,$ticket,$actor,$ref,achbotTicketPackets(achbotMessage('support.customer_conversation.user_all_tickets.message.2baf15e3c0'),$keys),true);
         }
@@ -169,7 +169,7 @@ function achbotTicketRate(mysqli $db,int $actor,int $id,int $rate,int $updateId,
         $s=achbotProviderStatement($db,'UPDATE chats SET rate=? WHERE id=? AND state=2','ii',[$rate,$id]);$s->close();
         $body=achbotMessageHtml('support.customer_conversation.user_all_tickets.text.497743bb13',[
             'from_id'=>$actor,'first_name'=>$row['name'],'username'=>$row['username'],'title'=>$ticket['title'],'category'=>$ticket['category'],'rate'=>$rate]);
-        $keys=achbotTicketKeys([[['text'=>achbotMessage('support.customer_conversation.user_all_tickets.button.105e0409bc'),'callback_data'=>'wizwizch']]]);
+        $keys=achbotTicketKeys([[achbotInlineButton(achbotMessage('support.customer_conversation.user_all_tickets.button.105e0409bc'),'wizwizch')]]);
         achbotTicketStageLocked($db,$ticket,$actor,$ref,achbotTicketPackets($body,$keys),true);
         if (!$db->commit()) throw new RuntimeException('ticket_rate_commit_unknown');
         return $ref;

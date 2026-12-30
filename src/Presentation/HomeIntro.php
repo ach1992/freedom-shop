@@ -86,14 +86,16 @@ function compile(string $source): ?array {
 }
 
 /** Only decorate visible copy, never code, destinations or attributes. */
-function labels(string|array $text,array $icons): string|array|P\RichLabel {
+function labels(string|array $text,array $icons,bool $managed=false): string|array|P\RichLabel {
     if (is_string($text)) {
         $parts=[];$start=0;
         preg_match_all(P\DISPLAY_TOKEN,$text,$tokens,PREG_OFFSET_CAPTURE);
         foreach ($tokens[0] as [$token,$offset]) {
-            if (!isset($icons[$token]) || !preg_match('/\A\X\z/u',$token)) continue;
+            $home=isset($icons[$token]);
+            if ((!$home && (!$managed || !isset(P\policy()['premium_emoji_ids'][$token]))) ||
+                !preg_match('/\A\X\z/u',$token)) continue;
             if ($offset>$start) $parts[]=substr($text,$start,$offset-$start);
-            $parts[]=new P\RichLabel($token,true);
+            $parts[]=new P\RichLabel($token,$home);
             $start=$offset+strlen($token);
         }
         if (!$parts) return $text;
@@ -103,7 +105,7 @@ function labels(string|array $text,array $icons): string|array|P\RichLabel {
     if (array_is_list($text)) {
         $out=[];
         foreach ($text as $part) {
-            $value=labels($part,$icons);
+            $value=labels($part,$icons,$managed);
             if (is_array($value) && array_is_list($value)) array_push($out,...$value);
             else $out[]=$value;
         }
@@ -111,7 +113,8 @@ function labels(string|array $text,array $icons): string|array|P\RichLabel {
     }
     if ($text['type']==='custom_emoji')
         return new P\RichLabel($text['alternative_text'],true,customId:$text['custom_emoji_id']);
-    if ($text['type']!=='code') $text['text']=labels($text['text'],$icons);
+    $text['text']=in_array($text['type'],['code','url'],true)
+        ?labels($text['text'],[],false):labels($text['text'],$icons,$managed);
     return $text;
 }
 
@@ -147,9 +150,9 @@ function ordinary(string $source,int $actor,bool $compact,string $abandoned='idl
     // A failed parse cannot safely split a formatted slogan from its details.
     if ($compact) $blocks=array_slice($blocks??[],0,1);
     $body=$blocks===null?$source:fallback($blocks);
-    $body=preg_replace('~</?tg-emoji(?: emoji-id="[0-9]+")?>~u','',$body);
-    return ($body!==''?$body."\n\n":'').
-        \achbotMessage('instance_content.home_identity').' <code>'.$actor.'</code>';
+    $body=P\Authored::template($body);
+    return \achbotCompose($body!==''?$body."\n\n":'',
+        \achbotMessage('instance_content.home_identity'),' <code>',$actor,'</code>');
 }
 
 function introduction(string $source,int $actor,bool $compact,string $abandoned,array $icons): ?array {
@@ -163,7 +166,7 @@ function introduction(string $source,int $actor,bool $compact,string $abandoned,
         if ($blocks===null) return null;
         $parts=[];
         foreach ($blocks as $block) {
-            if ($block['text']!=='') $parts[]=labels($block['text'],$icons);
+            if ($block['text']!=='') $parts[]=labels($block['text'],$icons,P\Authored::automatic());
         }
         if (count($parts)>1) {
             $summary=array_shift($parts);

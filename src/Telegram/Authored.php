@@ -66,12 +66,29 @@ final class Authored {
         }
     }
 
-    private static function spans(string $value,array $meta): iterable {
-        if (!is_array($meta['icons']??null) || ($meta['hash']??null)!==hash('sha256',$value)) return;
-        preg_match_all('/\X/u',$value,$tokens,PREG_OFFSET_CAPTURE);
+    /** Only designated display values can opt in. Automatic choices never
+     * enter the record sidecar, the quote or the source used for matching. */
+    public static function automatic(): bool {
+        $options=policy();
+        return ($options['catalog_emoji_enabled']??false)===true && ($options['premium_emoji_enabled']??false)===true;
+    }
+
+    /** Mark the template itself, before interpolation of any user data.
+     * Existing tags, code, links and explicit emoji are opaque to htmlEmoji. */
+    public static function template(string $html): string {
+        return self::automatic()?htmlEmoji($html,emojiIds(policy())):$html;
+    }
+
+    private static function spans(string $value,array $meta,?string $palette=null): iterable {
+        $explicit=is_array($meta['icons']??null) && ($meta['hash']??null)===hash('sha256',$value)?$meta['icons']:[];
+        $ids=$palette!==null && self::automatic()?(policy()[$palette]??[]):[];
+        if (!$explicit && !$ids) return;
+        preg_match_all(DISPLAY_TOKEN,$value,$tokens,PREG_OFFSET_CAPTURE);
         foreach ($tokens[0] as [$glyph,$at]) {
-            $id=$meta['icons'][$at]??null;
-            if (self::validId($id)) yield [$at,$glyph,$id];
+            $id=$explicit[$at]??null;
+            $chosen=self::validId($id);
+            if (!$chosen) $id=$ids[$glyph]??null;
+            if (self::validId($id) && preg_match('/\A\X\z/u',$glyph)) yield [$at,$glyph,$id,$chosen];
         }
     }
 
@@ -91,12 +108,36 @@ final class Authored {
         return [$value,$bound?['hash'=>hash('sha256',$value),'icons'=>$bound]:[]];
     }
 
-    public static function html(string $value,array $meta,?string $visible=null): string {
+    /** Project only a managed field, never a reference number, financial
+     * amount or condition attached to it. Clip against the original binding. */
+    public static function display(string $value,array $meta,string $prefix='',string $suffix='',?string $visible=null): string|array {
+        $visible??=$value;
+        if ($visible!==$value) {
+            $end=str_ends_with($visible,'…')?substr($visible,0,-strlen('…')):$visible;
+            if (!str_starts_with($value,$end)) return $prefix.$visible.$suffix;
+            $meta=self::clip($value,$meta,$visible,strlen($end));
+        }
+        $rich=self::rich($visible,$meta);
+        if (is_string($rich)) return $prefix.$rich.$suffix;
+        if ($prefix!=='') array_unshift($rich,RichLabel::catalog($prefix));
+        if ($suffix!=='') $rich[]=$suffix;
+        return $rich;
+    }
+
+    /** Translate explicit offsets to a truncated display-only prefix. */
+    private static function clip(string $source,array $meta,string $visible,int $bytes): array {
+        $icons=[];
+        foreach (self::spans($source,$meta) as [$at,$glyph,$id])
+            if ($at+strlen($glyph)<=$bytes) $icons[$at]=$id;
+        return $icons?['hash'=>hash('sha256',$visible),'icons'=>$icons]:[];
+    }
+
+    public static function html(string $value,array $meta,?string $visible=null,bool $automatic=true): string {
         $visible??=$value;
         $prefix=$visible!==$value && str_ends_with($visible,'…')?substr($visible,0,-strlen('…')):$visible;
         if (!str_starts_with($value,$prefix)) return htmlspecialchars($visible,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
         $out='';$start=0;
-        foreach (self::spans($value,$meta) as [$at,$glyph,$id]) {
+        foreach (self::spans($value,$meta,$automatic?'premium_emoji_ids':null) as [$at,$glyph,$id]) {
             if ($at+strlen($glyph)>strlen($prefix)) break;
             $out.=htmlspecialchars(substr($value,$start,$at-$start),ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8')
                 .'<tg-emoji emoji-id="'.$id.'">'.htmlspecialchars($glyph,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</tg-emoji>';
@@ -105,16 +146,19 @@ final class Authored {
         return $out.htmlspecialchars(substr($visible,$start),ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
     }
 
+    /** Ticket values can include customer input. Only replay saved selections. */
     public static function fields(array $values,array $maps): array {
-        foreach ($values as $key=>$value) $values[$key]=self::html((string)$value,$maps[$key]??[]);
+        foreach ($values as $key=>$value) $values[$key]=self::html((string)$value,$maps[$key]??[],automatic:false);
         return $values;
     }
 
-    public static function rich(string $value,array $meta): string|array {
+    public static function rich(string $value,array $meta,bool $automatic=true): string|array {
         $parts=[];$start=0;
-        foreach (self::spans($value,$meta) as [$at,$glyph,$id]) {
+        foreach (self::spans($value,$meta,$automatic?'premium_emoji_ids':null) as [$at,$glyph,$id,$chosen]) {
             if ($at>$start) $parts[]=substr($value,$start,$at-$start);
-            $parts[]=new RichLabel($glyph,true,customId:$id);
+            $pack=policy()['rich_label_icons'][$glyph]??null;
+            $alt=!$chosen && ($pack['id']??null)===$id?($pack['emoji']??null):null;
+            $parts[]=new RichLabel($glyph,true,customId:$id,alternative:is_string($alt)?$alt:null);
             $start=$at+strlen($glyph);
         }
         if (!$parts) return $value;
@@ -124,9 +168,9 @@ final class Authored {
 
     /** Telegram Inline supports one leading icon only. Retain the original
      * label through queueing and owner lookup, including icon-only labels. */
-    public static function button(string $text,array $meta,?string $source=null): array {
+    public static function button(string $text,array $meta,?string $source=null,bool $automatic=true): array {
         $button=['text'=>$text];
-        foreach (self::spans($source??$text,$meta) as [$at,$glyph,$id]) {
+        foreach (self::spans($source??$text,$meta,$automatic?'inline_emoji_ids':null) as [$at,$glyph,$id]) {
             if ($at===0 && str_starts_with($text,$glyph) && trim(substr($text,strlen($glyph)))!=='')
                 $button['_ach_icon']=[$glyph,$id];
             break;
@@ -136,17 +180,20 @@ final class Authored {
 
     public static function label(string $kind,int $id,string $name,string $prefix='',string $suffix=''): array {
         $label=$prefix.$name.$suffix;
-        if ($kind==='server' && $prefix!=='') {
-            $button=self::button($label,self::get($kind,$id,'flag'),rtrim($prefix));
-            if (isset($button['_ach_icon'])) return $button;
-        }
-        $button=self::button($name.$suffix,self::get($kind,$id),$name);
-        if ($prefix!=='' && isset($button['_ach_icon'])) $button['_ach_icon'][]=$prefix;
+        $meta=self::get($kind,$id);
+        if ($prefix==='') return self::button($label,$meta,$name);
+        $flag=$kind==='server'?self::get($kind,$id,'flag'):[];
+        $button=self::button($label,$flag,rtrim($prefix),false);
+        if (isset($button['_ach_icon'])) return $button;
+        // A generated plan prefix must not displace the operator's selection.
+        $button=self::button($name.$suffix,$meta,$name,false);
+        if (isset($button['_ach_icon'])) $button['_ach_icon'][]=$prefix;
+        else return self::button($label,[]);
         $button['text']=$label;
         return $button;
     }
 
-    public static function project(array $payload,bool $premium,bool $managed): array {
+    public static function project(array $payload,bool $premium,bool $managed,array $inline=[]): array {
         $markup=$payload['reply_markup']??null;
         $json=is_string($markup);
         if ($json && str_contains($markup,'"_ach_icon"')) $markup=json_decode($markup,true);
@@ -157,12 +204,19 @@ final class Authored {
                 foreach ($row as &$button) {
                     if (!is_array($button) || !isset($button['_ach_icon'])) continue;
                     $icon=$button['_ach_icon'];unset($button['_ach_icon']);$changed=true;
-                    if (!$premium || !is_array($icon) || !self::validId($icon[1]??null) ||
+                    if (!$premium || isset($button['icon_custom_emoji_id']) || !is_array($icon)) continue;
+                    // A one-element hint is source-owned, with no stored pack ID.
+                    // Only a current, verified Outline mapping may resolve it.
+                    $automatic=count($icon)===1;
+                    if ($automatic && is_string($icon[0]??null))
+                        $icon[1]=$inline[$icon[0]]??null;
+                    if (!self::validId($icon[1]??null) ||
                         !is_string($icon[0]??null) || !preg_match('/\A\X\z/u',$icon[0]) ||
                         !is_string($button['text']??null) || !is_string($icon[2]??'')) continue;
                     $prefix=$icon[2]??'';
-                    if (!str_starts_with($button['text'],$prefix.$icon[0])) continue;
-                    $label=$prefix.ltrim(substr($button['text'],strlen($prefix.$icon[0])));
+                    $source=$automatic?ltrim($button['text'],' '):$button['text'];
+                    if (!str_starts_with($source,$prefix.$icon[0])) continue;
+                    $label=$prefix.ltrim(substr($source,strlen($prefix.$icon[0])));
                     if ($label!=='') {
                         $button['text']=$label;
                         $button['icon_custom_emoji_id']=$icon[1];

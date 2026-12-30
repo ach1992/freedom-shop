@@ -765,8 +765,8 @@ function achbotPayUxState(array $pay, ?array $attempt, ?int $clock=null): string
 /** Customer/order references must originate in an authenticated persisted pay row. */
 function achbotPayUxReference(array $pay): string {
     $hash=htmlspecialchars((string)($pay['hash_id']??''),ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
-    return \achbotMessage('payment.payment_lifecycle.pay_ux_reference.label.edb6e627ea').$hash."</code>\n".
-        \achbotMessage('payment.payment_lifecycle.pay_ux_reference.text.d031212b3c').(int)($pay['user_id']??0)."</code>\n";
+    return \achbotCompose(\achbotMessage('payment.payment_lifecycle.pay_ux_reference.label.edb6e627ea'), $hash, "</code>\n",
+        \achbotMessage('payment.payment_lifecycle.pay_ux_reference.text.d031212b3c'), (int)($pay['user_id']??0), "</code>\n");
 }
 
 /** Read-only reference lookup: the hash is a locator, never authentication. */
@@ -850,13 +850,13 @@ function achbotPayUxStatusText(array $pay, ?array $attempt,?array &$rich=null): 
     if ($hosted) $next=achbotMessage('payment.payment_lifecycle.hosted_awaiting_next');
     if ($attempt!==null && (str_starts_with($state,'receipt_') || $state==='needs_review') &&
         in_array($pay['state']??null,['expired','service_superseded'],true))
-        $next.="\n".achbotMessage('payment.payment_lifecycle.pay_ux_status_text.service_superseded_next');
+        $next=\achbotCompose($next, "\n", achbotMessage('payment.payment_lifecycle.pay_ux_status_text.service_superseded_next'));
     $posted=$offer=$invoice=null;
-    $details=achbotMessage('payment.payment_lifecycle.pay_ux_status_text.text.20714482be',['amount'=>$amount]).$safe($next);
+    $details=\achbotCompose(achbotMessage('payment.payment_lifecycle.pay_ux_status_text.text.20714482be',['amount'=>$amount]), $safe($next));
     if ($state==='payment_recorded' && $outcome==='wallet_credited' && isset($pay['projection_wallet_promotion'])) {
         require_once __DIR__.'/WalletPromotions.php';
         $posted=$pay['projection_wallet_promotion'];
-        $details="\n\n".achbotWalletTopupResultText($posted);
+        $details=\achbotCompose("\n\n", achbotWalletTopupResultText($posted));
     } elseif (($pay['type']??null)==='INCREASE_WALLET' && $attempt!==null && $state==='awaiting_payment' &&
         achbotPayUxHostedLinkOpen($pay,$attempt)) {
         require_once __DIR__.'/WalletPromotions.php';
@@ -872,7 +872,7 @@ function achbotPayUxStatusText(array $pay, ?array $attempt,?array &$rich=null): 
             $payable=$invoice[1]==='toman'
                 ?achbotMessageHtml('payment.discounts.card_final',['final'=>number_format((int)$attempt['quote_amount'])])
                 :achbotMessageHtml('wallet_promotion.topup_invoice_price',['amount'=>$invoiceAmount,'currency'=>strtoupper($attempt['quote_currency'])]);
-            $details="\n\n".$quote."\n".$payable."\n\n".$safe($next);
+            $details=\achbotCompose("\n\n", $quote, "\n", $payable, "\n\n", $safe($next));
         }
     }
     $method=$attempt!==null && achbotCreditMethodDefinition((string)($attempt['provider']??''))!==null
@@ -882,9 +882,9 @@ function achbotPayUxStatusText(array $pay, ?array $attempt,?array &$rich=null): 
         ?achbotPayUxDeadlineText($attempt,$local):'';
     if (func_num_args()>2)
         $rich=\AchBot\Presentation\Payment\status($pay,$title,$next,$subject,$method,$local,$hosted,$posted,$offer,$invoice);
-    return "<b>".$safe($title)."</b>\n".achbotPayUxReference($pay)
-        .achbotMessage('payment.payment_lifecycle.pay_ux_status_text.text.d251ffde03').$safe($subject).$details.
-        ($method!==''?achbotMessage('payment.pre_payment.text.c8886e46d5').$safe($method):'').$deadline;
+    return \achbotCompose("<b>", $safe($title), "</b>\n", achbotPayUxReference($pay),
+        achbotMessage('payment.payment_lifecycle.pay_ux_status_text.text.d251ffde03'), $safe($subject), $details,
+        ($method!==''?\achbotCompose(achbotMessage('payment.pre_payment.text.c8886e46d5'), $safe($method)):''), $deadline);
 }
 
 /** Invoice deadline is an absolute time, never a new destination or quote. */
@@ -894,7 +894,7 @@ function achbotPayUxDeadlineText(array $attempt,?string &$local=null): string {
     if ($deadline<=0) return '';
     $date=(new DateTimeImmutable('@'.$deadline))->setTimezone(new DateTimeZone('Asia/Tehran'));
     $local=$date->format('Y-m-d H:i');
-    return "\n<b>".achbotMessageHtml('payment.payment_lifecycle.invoice_deadline',['deadline'=>$local.' (IR)']).'</b>';
+    return \achbotCompose("\n<b>", achbotMessageHtml('payment.payment_lifecycle.invoice_deadline',['deadline'=>$local.' (IR)']), '</b>');
 }
 
 function achbotPayUxStatusKeyboard(string $hash,?array $pay=null,?array $attempt=null): string {
@@ -908,13 +908,13 @@ function achbotPayUxStatusKeyboard(string $hash,?array $pay=null,?array $attempt
             achbotPayUxHostedProvider((string)($attempt['provider']??''));
         if ($hosted && achbotPayUxHostedLinkOpen($pay,$attempt)) {
             $url=achbotPayUxHostedLink((string)$attempt['provider'],$hash,(string)($GLOBALS['botUrl']??''));
-            if ($url!==null) $rows[]=[['text'=>achbotMessage('payment.pre_payment.button.f81a8cfcdd'),'url'=>$url]];
+            if ($url!==null) $rows[]=[achbotInlineButton(achbotMessage('payment.pre_payment.button.f81a8cfcdd'),$url,url:true)];
         }
         $previous=$hosted && in_array(achbotPayUxState($pay,$attempt),['expired','service_superseded','needs_review'],true);
         $rows[] = [['text'=>achbotMessage($previous?'payment.payment_lifecycle.previous_payment_review':
             'payment.payment_lifecycle.pay_ux_status_keyboard.button.9e25b02e86'),'callback_data'=>'ps_'.$hash]];
     }
-    $rows[] = [['text'=>\achbotMessage('labels.home'),'callback_data'=>!$draftClosed && preg_match('/^[A-Za-z0-9_-]{1,50}$/D',$hash)?'ph_'.$hash:'mainMenu']];
+    $rows[] = [\achbotInlineButton(\achbotMessage('labels.home'),!$draftClosed && preg_match('/^[A-Za-z0-9_-]{1,50}$/D',$hash)?'ph_'.$hash:'mainMenu')];
     return json_encode(['inline_keyboard'=>$rows],JSON_UNESCAPED_UNICODE);
 }
 

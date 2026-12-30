@@ -572,12 +572,12 @@ function achbotCatalogueDetailProjection(array $facts,string $mode,string $varia
     $plan=$facts['plan'];$pid=(int)$plan['id'];$cid=(int)$plan['catid'];$sid=(int)$plan['server_id'];$view=$facts['view'];
     $back=$variant==='custom'?"selectCustomPlan{$cid}_{$sid}_{$mode}":"selectCategory{$cid}_{$sid}_{$mode}";
     $continue=$variant==='custom'?"selectCustomePlan{$pid}_{$cid}_{$mode}":"selectPlan{$pid}_{$cid}_{$mode}";
-    $keys=[[['text'=>achbotMessage('purchase.catalogue.continue_button'),'callback_data'=>$continue]]];
+    $keys=[[achbotInlineButton(achbotMessage('purchase.catalogue.continue_button'),$continue)]];
     $nav=[];$prefix="catalogueDetail{$pid}_{$cid}_{$mode}_{$variant}_";
     if ($page>0 && isset($view['pages'][$page-1])) $nav[]=['text'=>achbotMessage('purchase.catalogue.previous_page'),'callback_data'=>$prefix.($page-1)];
     if (isset($view['pages'][$page+1])) $nav[]=['text'=>achbotMessage('purchase.catalogue.next_page'),'callback_data'=>$prefix.($page+1)];
     if ($nav) $keys[]=$nav;
-    $keys[]=[['text'=>achbotMessage('legacy_buttons.back_button'),'callback_data'=>$back]];
+    $keys[]=[achbotInlineButton(achbotMessage('legacy_buttons.back_button'),$back)];
     $body=$view['pages'][$page]??($entry && $page===0?
         achbotPurchaseCardSections([achbotCatalogueContextHtml($plan['server_title'],$plan['category_title'],$plan),
             achbotCatalogueShortcutLabel($facts)]):achbotMessage('purchase.catalogue.details_changed'));
@@ -602,8 +602,8 @@ function achbotCataloguePlanShortcut(mysqli $db,array $user,array $state,int $ac
     foreach (['one'=>'legacy_buttons.agent_one_buy','much'=>'legacy_buttons.agent_much_buy'] as $m=>$label) {
         $f=$m===$mode?$facts:achbotCatalogueDetailFacts($db,$user,$state,$actor,$primary,$pid,$cid,$m,'standard',$now);
         if (!$f) continue;
-        $keys[]=[['text'=>achbotMessage($label),'callback_data'=>$f['view']['pages']?
-            "catalogueDetail{$pid}_{$cid}_{$m}_standard_0":"selectPlan{$pid}_{$cid}_{$m}"]];
+        $keys[]=[achbotInlineButton(achbotMessage($label),$f['view']['pages']?
+            "catalogueDetail{$pid}_{$cid}_{$m}_standard_0":"selectPlan{$pid}_{$cid}_{$m}")];
     }
     $keys[]=[['text'=>achbotMessage('legacy_buttons.back_to_main'),'callback_data'=>'navHome']];
     return [achbotPurchaseCardSections([achbotCatalogueContextHtml($facts['plan']['server_title'],$facts['plan']['category_title'],$facts['plan']),

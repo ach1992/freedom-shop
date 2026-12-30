@@ -49,12 +49,12 @@ function achbotPlanWizardView(mysqli $db,array $d): array {
         if (!$keys) return [achbotManagementText('no_categories'),[]];
     } elseif ($stage==='server') {
         foreach (achbotManagementRows($db,"SELECT i.id,i.title,c.type FROM server_info i JOIN server_config c ON c.id=i.id WHERE i.active=1 AND c.type IN (".achbotProviderSqlTypes().") ORDER BY i.id") as $row)
-            $keys[]=[['text'=>achbotManagementText('server_choice',['title'=>$row['title'],'provider'=>achbotManagementText($row['type'])]),
-                'callback_data'=>achbotManagementButton($d,'server',(string)$row['id'])]];
+            $keys[]=[Authored::button(achbotManagementText('server_choice',['title'=>$row['title'],'provider'=>achbotManagementText($row['type'])]),
+                Authored::get('server',(int)$row['id']),$row['title'])+['callback_data'=>achbotManagementButton($d,'server',(string)$row['id'])]];
         if (!$keys) return [achbotManagementText('no_servers'),[]];
     } elseif ($stage==='targets') {
         $keys=achbotManagementChoices($d,$v['targets']??[]);
-        $keys[]=[['text'=>achbotManagementText('selection_done'),'callback_data'=>achbotManagementButton($d,'done')]];
+        $keys[]=[achbotInlineButton(achbotManagementText('selection_done'),achbotManagementButton($d,'done'))];
         return [achbotManagementText('plan_groups'),$keys];
     } elseif ($stage==='review') {
         $body=achbotManagementText('plan_review',[
@@ -65,7 +65,7 @@ function achbotPlanWizardView(mysqli $db,array $d): array {
             'description'=>Authored::html($v['description'],$d['emoji']['description']??[]),
             'access'=>achbotManagementEscape(
                 achbotManagementSelectionSummary(array_column(array_filter($d['choices'],static fn($c)=>in_array($c['id'],$v['targets']??[],true)),'name')))]);
-        $keys[]=[['text'=>achbotManagementText('confirm_plan'),'callback_data'=>achbotManagementButton($d,'save')]];
+        $keys[]=[achbotInlineButton(achbotManagementText('confirm_plan'),achbotManagementButton($d,'save'))];
         return [$body,$keys];
     }
     return [achbotManagementText('plan_'.$stage),$keys];

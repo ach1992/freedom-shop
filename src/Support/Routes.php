@@ -3,6 +3,7 @@ declare(strict_types=1);
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
 require_once __DIR__.'/QueueAndHistory.php';
 require_once __DIR__.'/Categories.php';
+require_once __DIR__.'/../Presentation/Home.php';
 
 function achbotSupportRoute(mysqli $db,int $actor,$update,array $cached,string $cancelKey,string $removeKeyboard): bool {
     $data=$update->callback_query->data??null;
@@ -23,10 +24,11 @@ function achbotSupportRoute(mysqli $db,int $actor,$update,array $cached,string $
     $cid=$source->message_id;
     try {
         if ($cancel) {
-            if (achbotTicketLeaveStep($db,$actor,$cached)) {
-                sendMessage(achbotMessage('legacy_messages.operation_canceled'),$removeKeyboard,'HTML',$actor);
-                sendMessage(achbotCurrentMessage('reached_main_menu'),getMainKeys(),'HTML',$actor);
-            }
+            // The last component is the same message floor enforced by
+            // the title, body, reply and category input handlers.
+            if ($cid<=(int)substr($step,strrpos($step,'_')+1)) return true;
+            if (achbotTicketLeaveStep($db,$actor,$cached))
+                \AchBot\Presentation\Home\navigate($actor,'reply');
             return true;
         }
         if ($attachment) {achbotTicketAttachment($db,$actor,(int)$picture[1]);return true;}
@@ -55,7 +57,7 @@ function achbotSupportRoute(mysqli $db,int $actor,$update,array $cached,string $
                 if (!$categories) {alert(achbotMessage('support.entry.users_new_ticket.alert.46a8c85d10'));return true;}
                 $buttons=[];
                 foreach ($categories as $category) $buttons[]=\AchBot\Telegram\Presentation\Authored::label('ticket',(int)$category['id'],$category['value'])+['callback_data'=>'supportCat'.$category['id']];
-                $rows=array_chunk($buttons,2);$rows[]=[['text'=>achbotMessage('legacy_buttons.back_button'),'callback_data'=>'navHome']];
+                $rows=array_chunk($buttons,2);$rows[]=[['text'=>achbotMessage('legacy_buttons.back_button'),'callback_data'=>'supportSection']];
                 \AchBot\Telegram\Conversation\replaceTransient($actor,$cid,achbotMessage('support.entry.users_new_ticket.message.adca0ba3c2'),achbotTicketKeys($rows));
             } elseif (preg_match('/^supportCat([1-9][0-9]*)$/D',$data,$m)) {
                 if (!achbotTicketBeginStep($db,$actor,$cached,'newTicket',(int)$m[1],$cid,$update)) {alert(achbotMessage('support.entry.users_new_ticket.alert.46a8c85d10'));return true;}

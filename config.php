@@ -698,7 +698,7 @@ function getRejectedAgentList(){
     
     if($list->num_rows>0){
         $keys = array();
-        $keys[] = [['text'=>\achbotMessage('admin_settings.config.get_rejected_agent_list.button.df8e33a61a'),'callback_data'=>"wizwizch"],['text'=>\achbotMessage('labels.customer_name'),'callback_data'=>'wizwizch'],['text'=>\achbotMessage('labels.telegram_numeric_id'),'callback_data'=>"wizwizch"]];
+        $keys[] = [\achbotInlineButton(\achbotMessage('admin_settings.config.get_rejected_agent_list.button.df8e33a61a'),"wizwizch"),\achbotInlineButton(\achbotMessage('labels.customer_name'),'wizwizch'),\achbotInlineButton(\achbotMessage('labels.telegram_numeric_id'),"wizwizch")];
         while($row = $list->fetch_assoc()){
             $userId = $row['userid'];
             
@@ -739,7 +739,7 @@ function getAgentDetails($userId){
     foreach ($income as [$row, $renderLabel]) {
         $keys[] = [
             ['text'=>"(" . $row['count'] . ") " . number_format($row['total']),'callback_data'=>'wizwizch'],
-            ['text'=>$renderLabel(),'callback_data'=>'wizwizch'],
+            achbotInlineButton($renderLabel(),'wizwizch'),
         ];
     }
     $keys[] = [['text' => \achbotMessage('legacy_buttons.back_button'), 'callback_data' => "agentsList"]];
@@ -791,7 +791,7 @@ function getAgentsList($offset = 0){
     $keys = array();
     if($agentList->num_rows == 0 && $offset == 0) return null;
     
-    $keys[] = [['text'=>\achbotMessage('labels.delete'),'callback_data'=>"wizwizch"],['text'=>\achbotMessage('admin_settings.config.get_agents_list.button.9f7ae9d87f'),'callback_data'=>"wizwizch"],['text'=>\achbotMessage('admin_settings.config.get_agents_list.button.83a20e2f87'),'callback_data'=>"wizwizch"],['text'=>\achbotMessage('admin_settings.config.get_agents_list.button.1882d627a1'),'callback_data'=>"wizwizch"],['text'=>\achbotMessage('labels.telegram_numeric_id'),'callback_data'=>"wizwizch"]];
+    $keys[] = [\achbotInlineButton(\achbotMessage('labels.delete'),"wizwizch"),\achbotInlineButton(\achbotMessage('admin_settings.config.get_agents_list.button.9f7ae9d87f'),"wizwizch"),\achbotInlineButton(\achbotMessage('admin_settings.config.get_agents_list.button.83a20e2f87'),"wizwizch"),\achbotInlineButton(\achbotMessage('admin_settings.config.get_agents_list.button.1882d627a1'),"wizwizch"),\achbotInlineButton(\achbotMessage('labels.telegram_numeric_id'),"wizwizch")];
     if($agentList->num_rows > 0){
         while($row = $agentList->fetch_assoc()){
             $userId = $row['userid'];
@@ -828,12 +828,11 @@ function getPanelGroupKeys(int $serverId) {
     foreach (achbotPanelGroups($connection) as $group) {
         $id = (int)$group['id'];
         $cb = "setServerPanelGroup_{$serverId}_{$id}";
-        $keys[] = [['text'=>\achbotMessage('admin_settings.config.get_panel_group_keys.button.62b58eccfe') . $group['name'], 'callback_data'=>$cb]];
+        $keys[] = [\achbotInlineButton(\achbotMessage('admin_settings.config.get_panel_group_keys.button.62b58eccfe') . $group['name'],$cb)];
     }
     $none = "setServerPanelGroup_{$serverId}_0";
-    $keys[] = [['text'=>\achbotMessage('admin_settings.config.get_panel_group_keys.button.9bdffdaedc'), 'callback_data'=>$none]];
-    $keys[] = [['text'=>\achbotMessage('legacy_buttons.back_button'),
-                'callback_data'=>"showServerSettings{$serverId}_0"]];
+    $keys[] = [\achbotInlineButton(\achbotMessage('admin_settings.config.get_panel_group_keys.button.9bdffdaedc'),$none)];
+    $keys[] = [\achbotInlineButton(\achbotMessage('legacy_buttons.back_button'),"showServerSettings{$serverId}_0")];
     return json_encode(['inline_keyboard'=>$keys], JSON_UNESCAPED_UNICODE);
 }
 function getPanelGroupsManagementKeys() {
@@ -841,8 +840,8 @@ function getPanelGroupsManagementKeys() {
     foreach (achbotPanelGroups($connection) as $group) {
         $id = (int)$group['id'];
         $keys[] = [
-            ['text'=>\achbotMessage('admin_settings.config.get_panel_group_keys.button.62b58eccfe') . $group['name'], 'callback_data'=>'wizwizch'],
-            ['text'=>\achbotMessage('admin_settings.config.get_panel_groups_management_keys.button.eb25cfbc94'), 'callback_data'=>"deletePanelGroup_$id"],
+            \achbotInlineButton(\achbotMessage('admin_settings.config.get_panel_group_keys.button.62b58eccfe') . $group['name'],'wizwizch'),
+            \achbotInlineButton(\achbotMessage('admin_settings.config.get_panel_groups_management_keys.button.eb25cfbc94'),"deletePanelGroup_$id"),
         ];
     }
     if (!$keys) $keys[] = [['text'=>\achbotMessage('admin_settings.config.get_panel_groups_management_keys.button.d376787114'), 'callback_data'=>'wizwizch']];
@@ -858,10 +857,10 @@ function getServerConfigKeys($serverId,$offset = 0){
     $stmt=$connection->prepare("SELECT * FROM server_config WHERE id=?");
     $stmt->bind_param('i',$serverId);$stmt->execute();
     $config=$stmt->get_result()->fetch_assoc();$stmt->close();
-    $back=[['text'=>\achbotMessage('legacy_buttons.back_button'),'callback_data'=>'nextServerPage'.$offset]];
+    $back=[\achbotInlineButton(\achbotMessage('legacy_buttons.back_button'),'nextServerPage'.$offset)];
     if (!$info || !achbotSupportsPanel($config['type']??null)) {
         return json_encode(['inline_keyboard'=>[
-            [['text'=>\achbotMessage('admin_settings.config.get_server_config_keys.button.a726d3f27d'),'callback_data'=>'wizwizch']],$back
+            [\achbotInlineButton(\achbotMessage('admin_settings.config.get_server_config_keys.button.a726d3f27d'),'wizwizch')],$back
         ]],JSON_UNESCAPED_UNICODE);
     }
     require_once __DIR__.'/src/Panel/ProviderAdmin.php';
@@ -880,9 +879,9 @@ function getServerListKeys($offset = 0){
 
 
     $keys = array();
-    $keys[] = [['text'=>\achbotMessage('labels.status'),'callback_data'=>"wizwizch"],['text'=>\achbotMessage('admin_settings.config.get_server_list_keys.button.6badcac8c1'),'callback_data'=>"wizwizch"],['text'=>\achbotMessage('admin_settings.config.get_server_list_keys.button.b55501074d'),'callback_data'=>"wizwizch"],['text'=>\achbotMessage('admin_settings.config.get_server_list_keys.button.0b29754285'),'callback_data'=>"wizwizch"]];
+    $keys[] = [\achbotInlineButton(\achbotMessage('labels.status'),"wizwizch"),\achbotInlineButton(\achbotMessage('admin_settings.config.get_server_list_keys.button.6badcac8c1'),"wizwizch"),['text'=>\achbotMessage('admin_settings.config.get_server_list_keys.button.b55501074d'),'callback_data'=>"wizwizch"],\achbotInlineButton(\achbotMessage('admin_settings.config.get_server_list_keys.button.0b29754285'),"wizwizch")];
     if($cats->num_rows == 0){
-        $keys[] = [['text'=>\achbotMessage('admin_settings.config.get_server_list_keys.button.5a370aba9d'),'callback_data'=>"wizwizch"]];
+        $keys[] = [\achbotInlineButton(\achbotMessage('admin_settings.config.get_server_list_keys.button.5a370aba9d'),"wizwizch")];
     }else {
         while($cty = $cats->fetch_assoc()){
             $id = $cty['id'];
@@ -902,7 +901,7 @@ function getServerListKeys($offset = 0){
             $stmt->close(); 
             $serverType = achbotSupportsPanel($serverTypeInfo['type'] ?? null)
                 ? achbotProviderLabel($serverTypeInfo['type']??'') : \achbotMessage('admin_settings.config.get_server_list_keys.text.3d978ef5e3');
-            $keys[] = [['text'=>$state,'callback_data'=>'toggleServerState' . $id . "_" . $offset],['text'=>\achbotMessage('admin_settings.config.get_agents_list.button.bee87e34d1'),'callback_data'=>"showServerSettings" . $id . "_" . $offset],['text'=>$serverType??" ",'callback_data'=>"wizwizch"],\AchBot\Telegram\Presentation\Authored::label('server',(int)$id,$cname)+['callback_data'=>"showServerSettings" . $id . "_" . $offset]];
+            $keys[] = [achbotInlineButton($state,'toggleServerState' . $id . "_" . $offset),['text'=>\achbotMessage('admin_settings.config.get_agents_list.button.bee87e34d1'),'callback_data'=>"showServerSettings" . $id . "_" . $offset],['text'=>$serverType??" ",'callback_data'=>"wizwizch"],\AchBot\Telegram\Presentation\Authored::label('server',(int)$id,$cname)+['callback_data'=>"showServerSettings" . $id . "_" . $offset]];
         } 
     }
     if($offset == 0 && $cats->num_rows >= $limit){
@@ -933,9 +932,9 @@ function getCategoriesKeys($offset = 0){
 
 
     $keys = array();
-    $keys[] = [['text'=>\achbotMessage('labels.delete'),'callback_data'=>"wizwizch"],['text'=>\achbotMessage('admin_settings.config.get_categories_keys.button.47ccdcb5f1'),'callback_data'=>"wizwizch"]];
+    $keys[] = [\achbotInlineButton(\achbotMessage('labels.delete'),"wizwizch"),\achbotInlineButton(\achbotMessage('admin_settings.config.get_categories_keys.button.47ccdcb5f1'),"wizwizch")];
     if($cats->num_rows == 0){
-        $keys[] = [['text'=>\achbotMessage('admin_settings.config.get_categories_keys.button.fba2c6927b'),'callback_data'=>"wizwizch"]];
+        $keys[] = [\achbotInlineButton(\achbotMessage('admin_settings.config.get_categories_keys.button.fba2c6927b'),"wizwizch")];
     }else {
         while($cty = $cats->fetch_assoc()){
             $id = $cty['id'];
@@ -967,8 +966,7 @@ function achbotPaymentPolicyKeyboard(): string {
     $states=is_array($botState??null)?$botState:[];
     foreach (achbotPaymentPolicyFields() as $key=>$field) {
         $value=achbotPaymentPolicyValue($key,$states[$key]??null)!==null?$states[$key]:$field['default'];
-        $rows[]=[['text'=>$field['label'].': '.$value,
-                 'callback_data'=>'editPaymentPolicy_'.$key]];
+        $rows[]=[achbotInlineButton($field['label'].': '.$value,'editPaymentPolicy_'.$key)];
     }
     $rows[]=[['text'=>\achbotMessage('admin_settings.config.payment_policy_keyboard.button.264663a645'),'callback_data'=>'gateWays_Channels']];
     return json_encode(['inline_keyboard'=>$rows],JSON_UNESCAPED_UNICODE);
@@ -1012,7 +1010,7 @@ function getGateWaysKeys(){
         $value=trim((string)($paymentKeys[$field]??''));
         $label=achbotManualUsdtWalletValid($value,$network) ? $value : \achbotMessage('payment_settings.payment_key_admin.payment_key_admin_merchant_label.text.9fec3d676e');
         $cryptoRows[]=[
-            ['text'=>$label,'callback_data'=>'changePaymentKeys'.$field],
+            achbotInlineButton($label,'changePaymentKeys'.$field),
             ['text'=>\achbotMessage('admin_settings.config.get_gate_ways_keys.button.e1971f4d7a').$network,'callback_data'=>'wizwizch']
         ];
     }
@@ -1020,29 +1018,26 @@ function getGateWaysKeys(){
     foreach (['cooperationUrl','helpChannel','lockChannelJoinUrl'] as $field) {
         $set=\AchBot\Presentation\Text\configuredDestination($botState,$field,$field==='cooperationUrl')!=='';
         $destinationRows[]=[
-            ['text'=>\achbotMessage($set?'payment_settings.payment_key_admin.payment_key_admin_merchant_label.text.ad271ae97c':
-                'payment_settings.payment_key_admin.payment_key_admin_merchant_label.text.9fec3d676e'),'callback_data'=>'ic|e|'.$field],
-            ['text'=>achbotInstanceLabel($field),'callback_data'=>'wizwizch']
+            \achbotInlineButton(\achbotMessage($set?'payment_settings.payment_key_admin.payment_key_admin_merchant_label.text.ad271ae97c':
+                'payment_settings.payment_key_admin.payment_key_admin_merchant_label.text.9fec3d676e'),'ic|e|'.$field),
+            achbotInlineButton(achbotInstanceLabel($field),'wizwizch')
         ];
     }
     $trxWallet=trim((string)($paymentKeys['manualTrxWallet']??''));
     $cryptoRows[]=[
-        ['text'=>achbotManualTronAddressValid($trxWallet) ? $trxWallet : \achbotMessage('payment_settings.payment_key_admin.payment_key_admin_merchant_label.text.9fec3d676e'),
-         'callback_data'=>'changePaymentKeysmanualTrxWallet'],
+        achbotInlineButton(achbotManualTronAddressValid($trxWallet) ? $trxWallet : \achbotMessage('payment_settings.payment_key_admin.payment_key_admin_merchant_label.text.9fec3d676e'),'changePaymentKeysmanualTrxWallet'),
         ['text'=>\achbotMessage('admin_settings.config.get_gate_ways_keys.button.99a296169c'),'callback_data'=>'wizwizch']
     ];
     $rate=achbotUsdtRate($paymentKeys);
     $rateRows=[[
-        ['text'=>$rate!==null ? number_format($rate).\achbotMessage('labels.currency_toman_suffix') :
-            \achbotMessage('admin_settings.config.get_gate_ways_keys.text.8da09df26e'),
-         'callback_data'=>'changePaymentKeysmanualUsdtRateToman'],
+        achbotInlineButton($rate!==null ? number_format($rate).\achbotMessage('labels.currency_toman_suffix') :
+            \achbotMessage('admin_settings.config.get_gate_ways_keys.text.8da09df26e'),'changePaymentKeysmanualUsdtRateToman'),
         ['text'=>\achbotMessage('admin_settings.config.get_gate_ways_keys.text.f87b607b2d'),'callback_data'=>'wizwizch']
     ]];
     $cryptoRows[]=[
-        ['text'=>(!empty($paymentKeys['manualTrxRateToman']) ?
-            number_format((int)$paymentKeys['manualTrxRateToman']).\achbotMessage('labels.currency_toman_suffix') : \achbotMessage('payment_settings.payment_key_admin.payment_key_admin_merchant_label.text.9fec3d676e')),
-         'callback_data'=>'changePaymentKeysmanualTrxRateToman'],
-        ['text'=>\achbotMessage('admin_settings.config.get_gate_ways_keys.button.2f0a69097a'),'callback_data'=>'wizwizch']
+        achbotInlineButton((!empty($paymentKeys['manualTrxRateToman']) ?
+            number_format((int)$paymentKeys['manualTrxRateToman']).\achbotMessage('labels.currency_toman_suffix') : \achbotMessage('payment_settings.payment_key_admin.payment_key_admin_merchant_label.text.9fec3d676e')),'changePaymentKeysmanualTrxRateToman'),
+        \achbotInlineButton(\achbotMessage('admin_settings.config.get_gate_ways_keys.button.2f0a69097a'),'wizwizch')
     ];
     return json_encode(['inline_keyboard'=>[
         [
@@ -1054,72 +1049,72 @@ function getGateWaysKeys(){
             ['text'=>\achbotMessage('admin_settings.config.get_gate_ways_keys.button.b4ed07bc66'),'callback_data'=>"wizwizch"]
         ],
         [
-            ['text'=>$giftSellerStatus,'callback_data'=>"changePaymentKeysgiftCardUrl"],
-            ['text'=>\achbotMessage('admin_settings.config.get_gate_ways_keys.button.ae176aeaf4'),'callback_data'=>"wizwizch"]
+            achbotInlineButton($giftSellerStatus,"changePaymentKeysgiftCardUrl"),
+            \achbotInlineButton(\achbotMessage('admin_settings.config.get_gate_ways_keys.button.ae176aeaf4'),"wizwizch")
         ],
         [
-            ['text'=>achbotPaymentKeyAdminMerchantLabel($paymentKeys,'nowpayment'),'callback_data'=>"changePaymentKeysnowpayment"],
-            ['text'=>\achbotMessage('admin_settings.config.get_gate_ways_keys.button.480677fee4'),'callback_data'=>"wizwizch"]
+            achbotInlineButton(achbotPaymentKeyAdminMerchantLabel($paymentKeys,'nowpayment'),"changePaymentKeysnowpayment"),
+            \achbotInlineButton(\achbotMessage('admin_settings.config.get_gate_ways_keys.button.480677fee4'),"wizwizch")
         ],
         [
-            ['text'=>achbotPaymentKeyAdminMerchantLabel($paymentKeys,'zarinpal'),'callback_data'=>"changePaymentKeyszarinpal"],
-            ['text'=>\achbotMessage('admin_settings.config.get_gate_ways_keys.button.fd8662735a'),'callback_data'=>"wizwizch"]
+            achbotInlineButton(achbotPaymentKeyAdminMerchantLabel($paymentKeys,'zarinpal'),"changePaymentKeyszarinpal"),
+            \achbotInlineButton(\achbotMessage('admin_settings.config.get_gate_ways_keys.button.fd8662735a'),"wizwizch")
         ],
         [
-            ['text'=>achbotPaymentKeyAdminMerchantLabel($paymentKeys,'nextpay'),'callback_data'=>"changePaymentKeysnextpay"],
-            ['text'=>\achbotMessage('admin_settings.config.get_gate_ways_keys.button.02de54ccc3'),'callback_data'=>"wizwizch"]
+            achbotInlineButton(achbotPaymentKeyAdminMerchantLabel($paymentKeys,'nextpay'),"changePaymentKeysnextpay"),
+            \achbotInlineButton(\achbotMessage('admin_settings.config.get_gate_ways_keys.button.02de54ccc3'),"wizwizch")
         ],
         ...$rateRows,
         ...$cryptoRows,
         [
-            ['text'=>$giftCardState,'callback_data'=>"changeGateWaysgiftCardState"],
-            ['text'=>\achbotMessage('admin_settings.config.get_gate_ways_keys.button.d71108ddb3'),'callback_data'=>"wizwizch"]
+            achbotInlineButton($giftCardState,"changeGateWaysgiftCardState"),
+            \achbotInlineButton(\achbotMessage('admin_settings.config.get_gate_ways_keys.button.d71108ddb3'),"wizwizch")
         ],
         ...achbotPaymentApiAdminRows('gift_card',$paymentKeys,$botState),
         [
-            ['text'=>$manualUsdtState,'callback_data'=>"changeGateWaysmanualUsdtState"],
-            ['text'=>\achbotMessage('admin_settings.config.get_gate_ways_keys.button.986ea8b25b'),'callback_data'=>"wizwizch"]
+            achbotInlineButton($manualUsdtState,"changeGateWaysmanualUsdtState"),
+            \achbotInlineButton(\achbotMessage('admin_settings.config.get_gate_ways_keys.button.986ea8b25b'),"wizwizch")
         ],
         [
-            ['text'=>$cartToCartState,'callback_data'=>"changeGateWayscartToCartState"],
-            ['text'=>\achbotMessage('admin_settings.config.get_gate_ways_keys.button.04029e7ea7'),'callback_data'=>"wizwizch"]
+            achbotInlineButton($cartToCartState,"changeGateWayscartToCartState"),
+            \achbotInlineButton(\achbotMessage('admin_settings.config.get_gate_ways_keys.button.04029e7ea7'),"wizwizch")
         ],
         ...achbotPaymentApiAdminRows('bank_transfer',$paymentKeys,$botState),
         [
-            ['text'=>$nextpay,'callback_data'=>"changeGateWaysnextpay"],
-            ['text'=>\achbotMessage('admin_settings.config.get_gate_ways_keys.button.26003a476f'),'callback_data'=>"wizwizch"]
+            achbotInlineButton($nextpay,"changeGateWaysnextpay"),
+            \achbotInlineButton(\achbotMessage('admin_settings.config.get_gate_ways_keys.button.26003a476f'),"wizwizch")
         ],
         [
-            ['text'=>$zarinpal,'callback_data'=>"changeGateWayszarinpal"],
-            ['text'=>\achbotMessage('admin_settings.config.get_gate_ways_keys.button.c0199d5243'),'callback_data'=>"wizwizch"]
+            achbotInlineButton($zarinpal,"changeGateWayszarinpal"),
+            \achbotInlineButton(\achbotMessage('admin_settings.config.get_gate_ways_keys.button.c0199d5243'),"wizwizch")
         ],
         [
-            ['text'=>$nowPaymentWallet,'callback_data'=>"changeGateWaysnowPaymentWallet"],
-            ['text'=>\achbotMessage('admin_settings.config.get_gate_ways_keys.button.6e3e91d426'),'callback_data'=>"wizwizch"]
+            achbotInlineButton($nowPaymentWallet,"changeGateWaysnowPaymentWallet"),
+            \achbotInlineButton(\achbotMessage('admin_settings.config.get_gate_ways_keys.button.6e3e91d426'),"wizwizch")
         ],
         [
-            ['text'=>$nowPaymentOther,'callback_data'=>"changeGateWaysnowPaymentOther"],
-            ['text'=>\achbotMessage('admin_settings.config.get_gate_ways_keys.button.a0c8498d77'),'callback_data'=>"wizwizch"]
+            achbotInlineButton($nowPaymentOther,"changeGateWaysnowPaymentOther"),
+            \achbotInlineButton(\achbotMessage('admin_settings.config.get_gate_ways_keys.button.a0c8498d77'),"wizwizch")
         ],
         [
-            ['text'=>$walletState,'callback_data'=>"changeGateWayswalletState"],
-            ['text'=>\achbotMessage('admin_settings.config.get_gate_ways_keys.button.6295c35212'),'callback_data'=>"wizwizch"]
+            achbotInlineButton($walletState,"changeGateWayswalletState"),
+            \achbotInlineButton(\achbotMessage('admin_settings.config.get_gate_ways_keys.button.6295c35212'),"wizwizch")
         ],
         [
             ['text'=>number_format(achbotInviteReward($connection)).\achbotMessage('labels.currency_toman_suffix'),'callback_data'=>'changePaymentKeysinviteReward'],
-            ['text'=>\achbotMessage('admin_settings.invite_reward_label'),'callback_data'=>'wizwizch']
+            \achbotInlineButton(\achbotMessage('admin_settings.invite_reward_label'),'wizwizch')
         ],
 		[
 			['text'=>$supportID, 'callback_data' => 'editSupportID'],
-			['text'=>\achbotMessage('admin_settings.config.get_gate_ways_keys.button.179f3c4369'),'callback_data'=>'wizwizch']
+			\achbotInlineButton(\achbotMessage('admin_settings.config.get_gate_ways_keys.button.179f3c4369'),'wizwizch')
 		],
         [
-            ['text'=>$rewaredChannel,'callback_data'=>'editRewardChannel'],
-            ['text'=>\achbotMessage('admin_settings.config.get_gate_ways_keys.button.536c328504'),'callback_data'=>'wizwizch']
+            achbotInlineButton($rewaredChannel,'editRewardChannel'),
+            \achbotInlineButton(\achbotMessage('admin_settings.config.get_gate_ways_keys.button.536c328504'),'wizwizch')
 		],
         [
             ['text'=>$lockChannel,'callback_data'=>'editLockChannel'],
-            ['text'=>\achbotMessage('admin_settings.config.get_gate_ways_keys.button.ea01411739'),'callback_data'=>'wizwizch']
+            \achbotInlineButton(\achbotMessage('admin_settings.config.get_gate_ways_keys.button.ea01411739'),'wizwizch')
 		],
         ...$destinationRows,
         [['text'=>\achbotMessage('admin_settings.config.get_gate_ways_keys.button.fff77fef22'),
@@ -1131,7 +1126,7 @@ function getBotSettingKeys(){
     global $connection;
     if (!achbotAdminCan('bot_settings'))
         return json_encode(['inline_keyboard'=>[[['text'=>achbotMessage('legacy_buttons.back_button'),'callback_data'=>'managePanel']]]],JSON_UNESCAPED_UNICODE);
-    $storageRow=[['text'=>achbotMessage('broadcast.routes.cleanup_menu'),'callback_data'=>'st|home']];
+    $storageRow=[achbotInlineButton(achbotMessage('broadcast.routes.cleanup_menu'),'st|home')];
 
     $stmt = $connection->prepare("SELECT * FROM `setting` WHERE `type` = 'BOT_STATES'");
     $stmt->execute();
@@ -1158,25 +1153,25 @@ function getBotSettingKeys(){
         $label=$field==='agencyPlanDiscount'?
             ($on?\achbotMessage('legacy_buttons.plan_discount'):\achbotMessage('legacy_buttons.server_discount')):
             ($on?\achbotMessage('legacy_buttons.on'):\achbotMessage('legacy_buttons.off'));
-        $toggles[]=[['text'=>$label,'callback_data'=>'changeBot'.$field],
-            ['text'=>\achbotMessage($definition['label']),'callback_data'=>'wizwizch']];
+        $toggles[]=[achbotInlineButton($label,'changeBot'.$field),
+            \achbotInlineButton(\achbotMessage($definition['label']),'wizwizch')];
         if ($field==='renewAutoState')
-            $toggles[]=[['text'=>achbotMessage('admin_settings.auto_renew.menu'),'callback_data'=>'ar|m']];
+            $toggles[]=[achbotInlineButton(achbotMessage('admin_settings.auto_renew.menu'),'ar|m')];
     }
     return json_encode(['inline_keyboard'=>[
         $storageRow,
-        [['text'=>achbotMessage('instance_content.settings_button'),'callback_data'=>'ic|m']],
+        [achbotInlineButton(achbotMessage('instance_content.settings_button'),'ic|m')],
         [
             ['text'=>\achbotMessage('admin_settings.config.get_bot_setting_keys.button.f386be17f5'),'callback_data'=>"inviteSetting"]
             ],
         ...$toggles,
         [
-            ['text'=>$remarkType,'callback_data'=>"changeConfigRemarkType"],
+            achbotInlineButton($remarkType,"changeConfigRemarkType"),
             ['text'=>\achbotMessage('admin_settings.config.get_bot_setting_keys.button.8855cd3ee5'),'callback_data'=>"wizwizch"]
         ],
         [
             ['text'=>$rewaredTime,'callback_data'=>'editRewaredTime'],
-            ['text'=>\achbotMessage('admin_settings.config.get_bot_setting_keys.button.2d0dc535a6'), 'callback_data'=>'wizwizch']
+            \achbotInlineButton(\achbotMessage('admin_settings.config.get_bot_setting_keys.button.2d0dc535a6'),'wizwizch')
             ],
         [['text'=>\achbotMessage('legacy_buttons.back_button'),'callback_data'=>"managePanel"]]
         ]]);
@@ -1225,7 +1220,7 @@ function getBotReportKeys($data = null, string|array|null &$reportBody=null, int
             sendMessage($body,null,'HTML',$from_id);
     };
     // Keep report facts and actionable destinations independent of rendering.
-    $fact=static fn($label,$value)=>[(string)$label,(string)$value];
+    $fact=static fn($label,$value)=>[$label,(string)$value];
     $heading=static fn($label,bool $collapsed=false,bool $plainMetrics=false)=>
         ['heading'=>$label,'collapsed'=>$collapsed,'plain_metrics'=>$plainMetrics];
     $render=static function(array $lines,array $actions) use($data,$page,&$reportBody): string {
@@ -1237,10 +1232,10 @@ function getBotReportKeys($data = null, string|array|null &$reportBody=null, int
     // منوی اصلی آمار
     if ($data == null || $data == 'show_stats_menu') {
         return json_encode(['inline_keyboard' => [
-            [['text' => \achbotMessage('admin_settings.config.get_bot_report_keys.button.6d1fec5b8b'), 'callback_data' => 'stats_users']],
-            [['text' => \achbotMessage('labels.admin_subscription_stats'), 'callback_data' => 'stats_orders']],
-            [['text' => \achbotMessage('labels.admin_sales_stats'), 'callback_data' => 'stats_sales']],
-            [['text' => \achbotMessage('admin_settings.statistics_exclusions.menu'), 'callback_data' => 'stats_exclusions']],
+            [\achbotInlineButton(\achbotMessage('admin_settings.config.get_bot_report_keys.button.6d1fec5b8b'),'stats_users')],
+            [\achbotInlineButton(\achbotMessage('labels.admin_subscription_stats'),'stats_orders')],
+            [\achbotInlineButton(\achbotMessage('labels.admin_sales_stats'),'stats_sales')],
+            [\achbotInlineButton(\achbotMessage('admin_settings.statistics_exclusions.menu'),'stats_exclusions')],
             [['text' => \achbotMessage('labels.back_to_admin'), 'callback_data' => 'managePanel']]
         ]]);
     }
@@ -1345,9 +1340,9 @@ function getBotReportKeys($data = null, string|array|null &$reportBody=null, int
             $fact(\achbotMessage('admin_settings.config.get_bot_report_keys.button.b1030d4034'),"$newMonth"),
             $fact(\achbotMessage('admin_settings.config.get_bot_report_keys.button.93735d95b2'),"$new3Month"),
         ],[
-            [['text' => \achbotMessage('admin_settings.config.get_bot_report_keys.button.f4b4f9e83b'), 'callback_data' => 'top_50_wallet']],
-            [['text' => \achbotMessage('admin_settings.config.get_bot_report_keys.button.e484192c7b'), 'callback_data' => 'top_50_orders']],
-            [['text' => \achbotMessage('admin_settings.config.get_bot_report_keys.button.7893f23dd9'), 'callback_data' => 'top_50_users_pays']],
+            [\achbotInlineButton(\achbotMessage('admin_settings.config.get_bot_report_keys.button.f4b4f9e83b'),'top_50_wallet')],
+            [\achbotInlineButton(\achbotMessage('admin_settings.config.get_bot_report_keys.button.e484192c7b'),'top_50_orders')],
+            [\achbotInlineButton(\achbotMessage('admin_settings.config.get_bot_report_keys.button.7893f23dd9'),'top_50_users_pays')],
             [['text' => \achbotMessage('admin_settings.config.get_bot_report_keys.button.493393af17'), 'callback_data' => 'agent_users_list']],
             [['text' => \achbotMessage('admin_settings.config.get_bot_report_keys.button.c79b329841'), 'callback_data' => 'show_stats_menu']]
         ]);
@@ -1409,7 +1404,7 @@ function getBotReportKeys($data = null, string|array|null &$reportBody=null, int
             LEFT JOIN orders_list o ON o.server_id=s.id AND ".achbotStatisticsScope('o.userid',$excluded)." GROUP BY s.id,s.title ORDER BY s.id")->fetch_all(MYSQLI_ASSOC);
         $serverFacts=[];
         foreach ($servers as $server) {
-            $serverFacts[]=$fact($server['title'].' (#'.$server['id'].')',
+            $serverFacts[]=$fact(\AchBot\Presentation\Statistics\namedMetric('server',(int)$server['id'],$server['title']),
                 achbotMessage('admin_settings.config.get_bot_report_keys.button.e6e825f918',['serverSubscriptions'=>$server['subscriptions']]));
         }
         return $render([
@@ -1429,7 +1424,7 @@ function getBotReportKeys($data = null, string|array|null &$reportBody=null, int
             $heading(\achbotMessage('admin_settings.config.get_bot_report_keys.button.90081b08bc'),true),
             ...$serverFacts
         ],[
-            [['text' => \achbotMessage('admin_settings.config.get_bot_report_keys.button.6a2304367f'), 'callback_data' => 'plan_sales']],
+            [\achbotInlineButton(\achbotMessage('admin_settings.config.get_bot_report_keys.button.6a2304367f'),'plan_sales')],
             [['text' => \achbotMessage('admin_settings.config.get_bot_report_keys.button.c79b329841'), 'callback_data' => 'show_stats_menu']]
         ]);
 
@@ -1521,9 +1516,9 @@ function getBotReportKeys($data = null, string|array|null &$reportBody=null, int
 
         $money=static fn($v)=>number_format($v).achbotMessage('labels.currency_toman_suffix');
         $serverFacts=static function(array $totals) use($servers,$money,$fact): array {
-            return array_map(static fn($server)=>$fact($server['title'].' (#'.$server['id'].')',$money($totals[$server['id']]??0)),$servers);
+            return array_map(static fn($server)=>$fact(\AchBot\Presentation\Statistics\namedMetric('server',(int)$server['id'],$server['title']),$money($totals[$server['id']]??0)),$servers);
         };
-        $planFacts=static fn($plans)=>array_map(static fn($plan)=>$fact($getPlanTitle($plan['plan_id']).' (#'.$plan['plan_id'].')',$money($plan['total'])),$plans);
+        $planFacts=static fn($plans)=>array_map(static fn($plan)=>$fact(\AchBot\Presentation\Statistics\namedMetric('plan',(int)$plan['plan_id'],$getPlanTitle($plan['plan_id'])),$money($plan['total'])),$plans);
         return $render([
             $fact(\achbotMessage('admin_settings.config.get_plan_title.button.878127aca8'),number_format($salesTotal) . \achbotMessage('labels.currency_toman_suffix')),
             $fact(achbotMessage('admin_settings.config.sales_operation_count'),number_format($t['operation_count'])),
@@ -1554,11 +1549,11 @@ function getBotReportKeys($data = null, string|array|null &$reportBody=null, int
             $heading(achbotMessage('admin_settings.config.get_plan_title.button.a2b1f547e5'),true),
             ...$planFacts($topPlansMonth),
         ],[
-            [['text' => \achbotMessage('admin_settings.config.get_plan_title.button.214362e879'), 'callback_data' => 'top_50_pays']],
-            [['text' => \achbotMessage('admin_settings.config.get_plan_title.button.e5784b9b3b'), 'callback_data' => 'top_50_pays_month']],
-            [['text' => \achbotMessage('admin_settings.config.get_plan_title.button.69efb97897'), 'callback_data' => 'top_50_pays_week']],
-            [['text' => \achbotMessage('admin_settings.config.get_plan_title.button.4b6a5b2ff6'), 'callback_data' => 'top_50_pays_24h']],
-            [['text' => \achbotMessage('admin_settings.config.get_plan_title.button.fc75a7a82f'), 'callback_data' => 'custom_sales_date']],
+            [\achbotInlineButton(\achbotMessage('admin_settings.config.get_plan_title.button.214362e879'),'top_50_pays')],
+            [\achbotInlineButton(\achbotMessage('admin_settings.config.get_plan_title.button.e5784b9b3b'),'top_50_pays_month')],
+            [\achbotInlineButton(\achbotMessage('admin_settings.config.get_plan_title.button.69efb97897'),'top_50_pays_week')],
+            [\achbotInlineButton(\achbotMessage('admin_settings.config.get_plan_title.button.4b6a5b2ff6'),'top_50_pays_24h')],
+            [\achbotInlineButton(\achbotMessage('admin_settings.config.get_plan_title.button.fc75a7a82f'),'custom_sales_date')],
             [['text' => \achbotMessage('admin_settings.config.get_bot_report_keys.button.c79b329841'), 'callback_data' => 'show_stats_menu']]
         ]);
     }
@@ -1664,8 +1659,8 @@ function calculateSalesBetweenDates($startDate, $endDate,?array $editor=null): b
 
     if ($editor!==null && !\AchBot\Telegram\Conversation\transitionEditor($connection,(int)$editor['userid'],$editor)) return false;
     sendMessage(
-        \achbotMessage('admin_settings.config.calculate_sales_between_dates.message.020a3bcea9') . date("Y-m-d", $startTimestamp) . \achbotMessage('admin_settings.config.calculate_sales_between_dates.message.bd8ed16d1e') . date("Y-m-d", $endTimestamp) . \achbotMessage('admin_settings.config.calculate_sales_between_dates.message.28ec14e2c0') . number_format($totalSales) . \achbotMessage('admin_settings.config.calculate_sales_between_dates.text.9944ee4dd6') .
-        \achbotMessage('admin_settings.config.calculate_sales_between_dates.text.dd92eb2ae0') . number_format($totalPayments) . "</b>",
+        \achbotCompose(\achbotMessage('admin_settings.config.calculate_sales_between_dates.message.020a3bcea9'), date("Y-m-d", $startTimestamp), \achbotMessage('admin_settings.config.calculate_sales_between_dates.message.bd8ed16d1e'), date("Y-m-d", $endTimestamp), \achbotMessage('admin_settings.config.calculate_sales_between_dates.message.28ec14e2c0'), number_format($totalSales), \achbotMessage('admin_settings.config.calculate_sales_between_dates.text.9944ee4dd6'),
+        \achbotMessage('admin_settings.config.calculate_sales_between_dates.text.dd92eb2ae0'), number_format($totalPayments), "</b>"),
         $removeKeyboard,
         "HTML"
     );
@@ -1677,7 +1672,7 @@ function calculateSalesBetweenDates($startDate, $endDate,?array $editor=null): b
 function achbotAdminRoleKeys(int $target): string {
     $rows=[];
     foreach (['manager','operator','support'] as $level)
-        $rows[]=[['text'=>achbotAdminLevelLabel($level),'callback_data'=>'adminAssign|'.$target.'|'.$level]];
+        $rows[]=[achbotInlineButton(achbotAdminLevelLabel($level),'adminAssign|'.$target.'|'.$level)];
     $rows[]=[['text'=>\achbotMessage('legacy_buttons.back_button'),'callback_data'=>'adminsList']];
     return json_encode(['inline_keyboard'=>$rows],JSON_UNESCAPED_UNICODE);
 }
@@ -1691,12 +1686,11 @@ function getAdminsKeys(){
         $label=achbotAdminLevelLabel($level);
         $keys[]=[
             ['text'=>achbotMessage('admin_settings.config.get_agents_list.button.2b2966a54e'),'callback_data'=>'delAdmin'.$target],
-            ['text'=>$label,'callback_data'=>'adminRole|'.$target],
+            achbotInlineButton($label,'adminRole|'.$target),
             ['text'=>(string)($user['name']?:$target),'callback_data'=>'adminRole|'.$target],
         ];
         $notify=achbotAdminNotifyEnabled($connection,$target,(int)$admin);
-        $keys[]=[['text'=>$notify?achbotMessage('admin.roles.notifications_on'):achbotMessage('admin.roles.notifications_off'),
-            'callback_data'=>'adminNotify|'.$target.'|'.($notify?'off':'on')]];
+        $keys[]=[achbotInlineButton($notify?achbotMessage('admin.roles.notifications_on'):achbotMessage('admin.roles.notifications_off'),'adminNotify|'.$target.'|'.($notify?'off':'on'))];
     }
     $keys[]=[['text'=>achbotMessage('admin_settings.config.get_admins_keys.button.bc56086ddd'),'callback_data'=>'addNewAdmin']];
     $keys[]=[['text'=>\achbotMessage('legacy_buttons.back_button'),'callback_data'=>'managePanel']];
@@ -1835,85 +1829,85 @@ function getUserInfoKeys($userId) {
         return [
             'inline_keyboard' => [
                 [
-                    ['text'=>($maskedPhone??achbotMessage('phone_assurance.status_none')).($maskedPhone===null?'':' — '.achbotMessage(achbotPhoneIdentitySatisfies($userInfos,'mobile')?'phone_assurance.status_verified':'phone_assurance.status_unknown')),'callback_data'=>'wizwizch'],
+                    achbotInlineButton(($maskedPhone??achbotMessage('phone_assurance.status_none')).($maskedPhone===null?'':' — '.achbotMessage(achbotPhoneIdentitySatisfies($userInfos,'mobile')?'phone_assurance.status_verified':'phone_assurance.status_unknown')),'wizwizch'),
                     ['text'=>achbotMessage('phone_admin.phone_label'),'callback_data'=>'wizwizch']
                 ],
                 [ 
                     $userUserName !== ''
                         ? ['text' => $userUserName, 'url' => "https://t.me/$userUserName"]
-                        : ['text' => trim(\achbotMessage('telegram.update_bindings.text.32f665d21c')), 'callback_data' => "wizwizch"],
-                    ['text' => \achbotMessage('admin_settings.config.get_user_info_keys.button.173fec6019'), 'callback_data' => "wizwizch"]
+                        : achbotInlineButton(trim(\achbotMessage('telegram.update_bindings.text.32f665d21c')),"wizwizch"),
+                    \achbotInlineButton(\achbotMessage('admin_settings.config.get_user_info_keys.button.173fec6019'),"wizwizch")
                 ], 
                 [ 
                     ['text' => $fullName ?: " ", 'callback_data' => "wizwizch"], 
-                    ['text' => \achbotMessage('admin_settings.config.get_user_info_keys.button.69c1e5b1fe'), 'callback_data' => "wizwizch"]
+                    \achbotInlineButton(\achbotMessage('admin_settings.config.get_user_info_keys.button.69c1e5b1fe'),"wizwizch")
                 ], 
                 [ 
                     ['text' => $boughtService, 'callback_data' => "wizwizch"], 
-                    ['text' => \achbotMessage('admin_settings.config.get_user_info_keys.button.f2d07fafb5'), 'callback_data' => "wizwizch"]
+                    \achbotInlineButton(\achbotMessage('admin_settings.config.get_user_info_keys.button.f2d07fafb5'),"wizwizch")
                 ], 
                 [ 
                     ['text' => $countWeek, 'callback_data' => "wizwizch"], 
-                    ['text' => \achbotMessage('admin_settings.config.get_user_info_keys.button.a07470ed6e'), 'callback_data' => "wizwizch"]
+                    \achbotInlineButton(\achbotMessage('admin_settings.config.get_user_info_keys.button.a07470ed6e'),"wizwizch")
                 ], 
                 [ 
                     ['text' => $countMonth, 'callback_data' => "wizwizch"], 
-                    ['text' => \achbotMessage('admin_settings.config.get_user_info_keys.button.37886dfbc2'), 'callback_data' => "wizwizch"]
+                    \achbotInlineButton(\achbotMessage('admin_settings.config.get_user_info_keys.button.37886dfbc2'),"wizwizch")
                 ], 
                 [ 
                     ['text' => $countThreeMonths, 'callback_data' => "wizwizch"], 
-                    ['text' => \achbotMessage('admin_settings.config.get_user_info_keys.button.e924268a40'), 'callback_data' => "wizwizch"]
+                    \achbotInlineButton(\achbotMessage('admin_settings.config.get_user_info_keys.button.e924268a40'),"wizwizch")
                 ], 
                 [ 
                     ['text' => $countSixMonths, 'callback_data' => "wizwizch"], 
-                    ['text' => \achbotMessage('admin_settings.config.get_user_info_keys.button.653fd00888'), 'callback_data' => "wizwizch"]
+                    \achbotInlineButton(\achbotMessage('admin_settings.config.get_user_info_keys.button.653fd00888'),"wizwizch")
                 ], 
                 [ 
                     ['text' => $totalAmountWithIncreaseFormatted, 'callback_data' => "wizwizch"], 
-                    ['text' => \achbotMessage('admin_settings.config.get_user_info_keys.button.ceb490f817'), 'callback_data' => "wizwizch"]
+                    \achbotInlineButton(\achbotMessage('admin_settings.config.get_user_info_keys.button.ceb490f817'),"wizwizch")
                 ], 
                 [ 
                     ['text' => $approvedPayments, 'callback_data' => "wizwizch"], 
-                    ['text' => \achbotMessage('admin_settings.config.get_user_info_keys.button.3c25eb15a8'), 'callback_data' => "wizwizch"]
+                    \achbotInlineButton(\achbotMessage('admin_settings.config.get_user_info_keys.button.3c25eb15a8'),"wizwizch")
                 ], 
                 [ 
                     ['text' => $totalApprovedPayments, 'callback_data' => "wizwizch"], 
-                    ['text' => \achbotMessage('admin_settings.config.get_user_info_keys.button.513b143e10'), 'callback_data' => "wizwizch"]
+                    \achbotInlineButton(\achbotMessage('admin_settings.config.get_user_info_keys.button.513b143e10'),"wizwizch")
                 ], 
                 [ 
                     ['text' => $totalWeekPayments, 'callback_data' => "wizwizch"], 
-                    ['text' => \achbotMessage('admin_settings.config.get_user_info_keys.button.a07470ed6e'), 'callback_data' => "wizwizch"]
+                    \achbotInlineButton(\achbotMessage('admin_settings.config.get_user_info_keys.button.a07470ed6e'),"wizwizch")
                 ], 
                 [ 
                     ['text' => $totalMonthPayments, 'callback_data' => "wizwizch"], 
-                    ['text' => \achbotMessage('admin_settings.config.get_user_info_keys.button.37886dfbc2'), 'callback_data' => "wizwizch"]
+                    \achbotInlineButton(\achbotMessage('admin_settings.config.get_user_info_keys.button.37886dfbc2'),"wizwizch")
                 ], 
                 [ 
                     ['text' => $totalThreeMonthsPayments, 'callback_data' => "wizwizch"], 
-                    ['text' => \achbotMessage('admin_settings.config.get_user_info_keys.button.e924268a40'), 'callback_data' => "wizwizch"]
+                    \achbotInlineButton(\achbotMessage('admin_settings.config.get_user_info_keys.button.e924268a40'),"wizwizch")
                 ], 
                 [ 
                     ['text' => $totalSixMonthsPayments, 'callback_data' => "wizwizch"], 
-                    ['text' => \achbotMessage('admin_settings.config.get_user_info_keys.button.653fd00888'), 'callback_data' => "wizwizch"]
+                    \achbotInlineButton(\achbotMessage('admin_settings.config.get_user_info_keys.button.653fd00888'),"wizwizch")
                 ], 
                 [ 
                     ['text' => $userWallet, 'callback_data' => "wizwizch"], 
-                    ['text' => \achbotMessage('admin_settings.config.get_user_info_keys.button.88bf6cf5c6'), 'callback_data' => "wizwizch"]
+                    \achbotInlineButton(\achbotMessage('admin_settings.config.get_user_info_keys.button.88bf6cf5c6'),"wizwizch")
                 ],
                 [
-                    ['text' => $agentStatus, 'callback_data' => $canManageAgents ? "toggleUserAgent_{$userId}" : "wizwizch"],
+                    achbotInlineButton($agentStatus,$canManageAgents ? "toggleUserAgent_{$userId}" : "wizwizch"),
                     ['text' => \achbotMessage('admin_settings.config.get_user_info_keys.button.agent_label'), 'callback_data' => "wizwizch"]
                 ],
                 ...($canManageAgents ? [[
                     ['text' => $agentPercent, 'callback_data' => "editAgentDiscountNormal{$userId}_userinfo"],
-                    ['text' => \achbotMessage('admin_settings.user_info.agent_percent'), 'callback_data' => "wizwizch"]
+                    \achbotInlineButton(\achbotMessage('admin_settings.user_info.agent_percent'),"wizwizch")
                 ]] : []),
                 [
-                    ['text' => $banStatus, 'callback_data' => "toggleBan_{$userId}"],
-                    ['text' => \achbotMessage('admin_settings.config.get_user_info_keys.button.05b7dda9cc'), 'callback_data' => "wizwizch"]
+                    achbotInlineButton($banStatus,"toggleBan_{$userId}"),
+                    \achbotInlineButton(\achbotMessage('admin_settings.config.get_user_info_keys.button.05b7dda9cc'),"wizwizch")
                 ],
                 [ 
-                    ['text' => \achbotMessage('legacy_buttons.subscriptions_list'), 'callback_data' => "showUserSubscriptions$userId"]
+                    \achbotInlineButton(\achbotMessage('legacy_buttons.subscriptions_list'),"showUserSubscriptions$userId")
                 ], 
                 [ 
                     ['text' => \achbotMessage('legacy_buttons.back_button'), 'callback_data' => "managePanel"]
@@ -2182,8 +2176,7 @@ function achbotHandleChannelExemption($data, $text, $cached): bool {
     if ($start) {
         sendMessage(achbotMessage($remove?'admin_settings.user_access.remove_prompt':'admin_settings.config.handle_channel_exemption.message.f4395ba7cb'),$cancelKey, 'HTML');
     } elseif ($cancel) {
-        \AchBot\Telegram\Conversation\removeReplyKeyboard(achbotMessage('legacy_messages.operation_canceled'),(int)$from_id);
-        sendMessage(achbotCurrentMessage('start_message'),getMainKeys(),'HTML');
+        \AchBot\Presentation\Home\navigate((int)$from_id,'reply',ordinary:achbotCurrentMessage('start_message'));
     } elseif ($remove) {
         sendMessage(achbotMessage($already?'admin_settings.user_access.removed':'admin_settings.user_access.not_exempt',['targetId'=>$targetId]),$removeKeyboard,'HTML');
     } elseif ($already) {
@@ -2673,7 +2666,7 @@ function getMainMenuButtonsKeys(){
                         \AchBot\Telegram\Presentation\Authored::label('main',(int)$rowId,$title)+['callback_data'=>"wizwizch"]];
         }
     }else{
-        $keys[] = [['text'=>\achbotMessage('admin_settings.config.get_main_menu_buttons_keys.button.e8debfae48'),'callback_data'=>"wizwizch"]];
+        $keys[] = [\achbotInlineButton(\achbotMessage('admin_settings.config.get_main_menu_buttons_keys.button.e8debfae48'),"wizwizch")];
     }
     $keys[] = [['text'=>\achbotMessage('admin_settings.config.get_main_menu_buttons_keys.button.6c3bcb48ce'),'callback_data'=>"addNewMainButton"]];
     $keys[] = [['text'=>\achbotMessage('legacy_buttons.back_button'),'callback_data'=>"managePanel"]];
@@ -2708,22 +2701,21 @@ function getPlanDetailsKeys($planId){
     $revision=achbotAdminPlanStateRevision($connection,$planId);
     $keys=[
         [\AchBot\Telegram\Presentation\Authored::label('plan',(int)$planId,$plan['title'])+['callback_data'=>'wizwizplanname'.$planId],
-         ['text'=>\achbotMessage('admin_settings.config.get_plan_details_keys.button.e1615aff08'),'callback_data'=>'wizwizch']],
+         \achbotInlineButton(\achbotMessage('admin_settings.config.get_plan_details_keys.button.e1615aff08'),'wizwizch')],
         [['text'=>number_format($plan['price']).\achbotMessage('labels.currency_toman_suffix'),'callback_data'=>'wizwizplanrial'.$planId],
-         ['text'=>\achbotMessage('admin_settings.config.get_plan_details_keys.button.433f647c69'),'callback_data'=>'wizwizch']],
-        [['text'=>$dayLabel,'callback_data'=>'planDays'.$planId],
-         ['text'=>$volumeLabel,'callback_data'=>'planVolume'.$planId]],
-        [['text'=>\achbotMessage('admin_settings.config.get_plan_details_keys.button.f2662557fe'),'callback_data'=>'wizwizplaneditdes'.$planId]],
+         \achbotInlineButton(\achbotMessage('admin_settings.config.get_plan_details_keys.button.433f647c69'),'wizwizch')],
+        [achbotInlineButton($dayLabel,'planDays'.$planId),
+         achbotInlineButton($volumeLabel,'planVolume'.$planId)],
+        [\achbotInlineButton(\achbotMessage('admin_settings.config.get_plan_details_keys.button.f2662557fe'),'wizwizplaneditdes'.$planId)],
         [['text'=>$count,'callback_data'=>'wizwizch'],
-         ['text'=>\achbotMessage('admin_settings.config.get_plan_details_keys.button.a3ec946c94'),'callback_data'=>'wizwizch']],
-        [['text'=>\achbotMessage('admin_settings.config.get_plan_details_keys.button.c1c11f088f'),'callback_data'=>'wizwizplanacclist'.$planId]],
-            [['text'=>\achbotMessage('admin_settings.config.get_plan_details_keys.button.6399e067cb'),'callback_data'=>'pgPlanGroups'.$planId]],
-        [['text'=>(int)$plan['active']===1?
+         \achbotInlineButton(\achbotMessage('admin_settings.config.get_plan_details_keys.button.a3ec946c94'),'wizwizch')],
+        [\achbotInlineButton(\achbotMessage('admin_settings.config.get_plan_details_keys.button.c1c11f088f'),'wizwizplanacclist'.$planId)],
+            [\achbotInlineButton(\achbotMessage('admin_settings.config.get_plan_details_keys.button.6399e067cb'),'pgPlanGroups'.$planId)],
+        [achbotInlineButton((int)$plan['active']===1?
             \achbotMessage('admin_settings.management.plan_hide_from_sale'):
-            \achbotMessage('admin_settings.management.plan_offer_for_sale'),
-            'callback_data'=>'setPlanSale'.$planId.'_' . ((int)$plan['active']===1?0:1).'_'.$revision]],
-        [['text'=>\achbotMessage('admin_settings.config.get_plan_details_keys.button.c3a5bc0cbd'),'callback_data'=>'wizwizplandelete'.$planId]],
-        [['text'=>\achbotMessage('legacy_buttons.back_button'),'callback_data'=>'plansList'.$serverId]]
+            \achbotMessage('admin_settings.management.plan_offer_for_sale'),'setPlanSale'.$planId.'_' . ((int)$plan['active']===1?0:1).'_'.$revision)],
+        [\achbotInlineButton(\achbotMessage('admin_settings.config.get_plan_details_keys.button.c3a5bc0cbd'),'wizwizplandelete'.$planId)],
+        [\achbotInlineButton(\achbotMessage('legacy_buttons.back_button'),'plansList'.$serverId)]
     ];
     return json_encode(['inline_keyboard'=>$keys],JSON_UNESCAPED_UNICODE);
 }

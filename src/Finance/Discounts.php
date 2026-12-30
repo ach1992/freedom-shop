@@ -317,12 +317,12 @@ function achbotCouponListView(mysqli $db,int $page,?string $search=null,?string 
     }
     $keys[]=[achbotPromotionButton(achbotMessage('payment.customer_groups.back'),$archived?'discount_codes':'promoHome')];
     $title=achbotMessage($archived?'payment.discounts.admin_archived':'payment.promotions.coupons');
-    if (!$archived) $title.="\n\n".achbotMessage('payment.coupons.list_help');
-    if (!$list) $title.="\n".achbotMessage($search!==null?'payment.coupons.list_no_match':'payment.coupons.list_empty');
-    if ($pages>1) $title.="\n".achbotMessage('payment.discounts.get_discount_code_keys.button.b5534c44c8',['page'=>$page,'totalPages'=>$pages]);
+    if (!$archived) $title=\achbotCompose($title, "\n\n", achbotMessage('payment.coupons.list_help'));
+    if (!$list) $title=\achbotCompose($title, "\n", achbotMessage($search!==null?'payment.coupons.list_no_match':'payment.coupons.list_empty'));
+    if ($pages>1) $title=\achbotCompose($title, "\n", achbotMessage('payment.discounts.get_discount_code_keys.button.b5534c44c8',['page'=>$page,'totalPages'=>$pages]));
     if ($search!==null) {
         $fixed=$title."\n".achbotMessageHtml('payment.promotions.search_results',['query'=>'']);
-        $title.="\n".achbotMessageHtml('payment.promotions.search_results',['query'=>achbotPromotionLiteralExcerpt($search,achbotPromotionMessageRoom($fixed))]);
+        $title=\achbotCompose($title, "\n", achbotMessageHtml('payment.promotions.search_results',['query'=>achbotPromotionLiteralExcerpt($search,achbotPromotionMessageRoom($fixed))]));
     }
     return [$title,achbotPromotionKeyboard($keys)];
 }

@@ -17,11 +17,12 @@ $searchStep=achbotSubscriptionSearchEditor((string)($userInfo['step']??''));
 if (preg_match('/^cancelSearchConfig_([1-9][0-9]*)$/D',(string)$data,$cancelSearch)) {
     $source=\AchBot\Telegram\Conversation\source($update,$searchActor,true);
     if ($source && $searchStep!==null && $searchStep['source']===(int)$cancelSearch[1] &&
-        \AchBot\Telegram\Conversation\transitionEditor($connection,$searchActor,$userInfo)!==null) {
-        // The no-result prompt is disposable. Keyboard removal is independent.
-        sendMessage(achbotMessage('legacy_messages.operation_canceled'),$removeKeyboard,'HTML');
-        \AchBot\Telegram\Conversation\replaceTransient($searchActor,$source->message_id,
-            achbotCurrentMessage('reached_main_menu'),getMainKeys());
+        $source->message_id>$searchStep['source'] &&
+        \AchBot\Telegram\Conversation\verifiedCallback($update,$searchActor,$source->message_id) &&
+        \AchBot\Telegram\Conversation\transitionEditor($connection,$searchActor,$userInfo,update:$update)!==null) {
+        // Only the verified no-result prompt is disposable.
+        require_once __DIR__.'/../Presentation/Home.php';
+        \AchBot\Presentation\Home\navigate($searchActor,'reply',$source->message_id);
     }
     return;
 }
@@ -194,7 +195,7 @@ if (preg_match('/^(updateConfigConnectionLink|changAccountConnectionLink)([1-9][
     if ($result==='shown') {
         $heading=$rotate?achbotMessage('subscription.customer_routes.cancel_search_keyboard.success_message.eb1ae135ff'):
             achbotMessage('subscription.customer_routes.cancel_search_keyboard.success_message.6d1ad0af39');
-        sendMessage($heading."\n\n".achbotMessage('subscription.customer_routes.link_update_advice'),null,'HTML');
+        sendMessage(\achbotCompose($heading, "\n\n", achbotMessage('subscription.customer_routes.link_update_advice')),null,'HTML');
     } elseif ($result==='denied') {
         sendMessage(achbotMessage('subscription.customer_routes.cancel_search_keyboard.alert.724ff90245'),null,'HTML');
     } elseif ($result==='view_unconfirmed') {
@@ -202,9 +203,9 @@ if (preg_match('/^(updateConfigConnectionLink|changAccountConnectionLink)([1-9][
     } elseif ($rotate) {
         sendMessage(achbotMessage('subscription.customer_routes.cancel_search_keyboard.alert.001c06ff23'),null,'HTML');
     } else {
-        sendMessage(achbotMessage('subscription.customer_routes.cancel_search_keyboard.error_message.496a7eede8').
-            achbotMessage('subscription.customer_routes.cancel_search_keyboard.text.fd5bccf56e').
-            achbotMessage('subscription.customer_routes.cancel_search_keyboard.text.0d78481f3e'),null,'HTML');
+        sendMessage(\achbotCompose(achbotMessage('subscription.customer_routes.cancel_search_keyboard.error_message.496a7eede8'),
+            achbotMessage('subscription.customer_routes.cancel_search_keyboard.text.fd5bccf56e'),
+            achbotMessage('subscription.customer_routes.cancel_search_keyboard.text.0d78481f3e')),null,'HTML');
     }
     return;
 }

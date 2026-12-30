@@ -75,6 +75,30 @@ function achbotMessage(string $key, array $values = []): string {
     return $rendered;
 }
 
+/** Concatenate rendered copy and presentation fragments without losing the
+ * positions recorded before substitution. Use message parameters for user data. */
+function achbotCompose(mixed ...$parts): string {
+    if (($GLOBALS['achbotTelegramPresentation']['catalog_emoji_enabled']??false)!==true ||
+        ($GLOBALS['achbotTelegramPresentation']['premium_emoji_enabled']??false)!==true)
+        return implode('', $parts);
+    require_once __DIR__.'/../src/Telegram/Presentation.php';
+    return \AchBot\Telegram\Presentation\CatalogOffsets::join('', $parts);
+}
+
+/** Construct a control whose leading glyph belongs to the bot. Keep its
+ * original text for proof, fallback and delayed delivery. Bare names,
+ * credentials and other literal controls never enter this constructor. */
+function achbotInlineButton(string $text,string $target,bool $url=false): array {
+    $button=['text'=>$text,($url?'url':'callback_data')=>$target];
+    $policy=$GLOBALS['achbotTelegramPresentation']??[];
+    if (($policy['catalog_emoji_enabled']??false)===true && ($policy['premium_emoji_enabled']??false)===true &&
+        preg_match('/\A *(\X)/u',$text,$match) && isset($policy['inline_emoji_ids'][$match[1]]) &&
+        preg_match('/\p{Extended_Pictographic}|\p{Regional_Indicator}|\x{20E3}/u',$match[1]) &&
+        trim(substr($text,strlen($match[0])))!=='')
+        $button['_ach_icon']=[$match[1]];
+    return $button;
+}
+
 /** For new HTML callers whose explicit parameters are entirely untrusted. */
 function achbotMessageHtml(string $key, array $values = []): string {
     foreach ($values as $name => $value) {

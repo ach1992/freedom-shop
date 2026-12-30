@@ -6,6 +6,8 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
 }
 use AchBot\Telegram\Presentation\Authored;
 
+use AchBot\Telegram\Presentation\CatalogOffsets;
+require_once __DIR__.'/../Telegram/Presentation.php';
 require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
 
 
@@ -28,8 +30,7 @@ if(preg_match('/\AselectServer(?<serverId>[1-9][0-9]*)_(?<buyType>none|one|much)
             $keyboard[]=Authored::label('category',(int)$id,$name)+['callback_data'=>"selectCategory{$id}_{$sid}_{$match['buyType']}"];
         alert(\achbotMessage('legacy_messages.receive_categories'));
 
-        $keyboard[] = ['text' => \achbotMessage('legacy_buttons.back_to_main'), 'callback_data' =>
-        ($match['buyType'] == "one"?"agentOneBuy":($match['buyType'] == "much"?"agentMuchBuy":"buySubscription"))];
+        $keyboard[] = \achbotInlineButton(\achbotMessage('legacy_buttons.back_to_main'),($match['buyType'] == "one"?"agentOneBuy":($match['buyType'] == "much"?"agentMuchBuy":"buySubscription")));
         $keyboard = array_chunk($keyboard,1);
         editText($message_id,\achbotMessage('legacy_messages.buy_sub_select_category'), json_encode(['inline_keyboard'=>$keyboard]));
     }
@@ -62,7 +63,7 @@ if(preg_match('/\AselectCategory(?<categoryId>[1-9][0-9]*)_(?<serverId>[1-9][0-9
         if($custom){
 	        $keyboard[] = [['text' => \achbotMessage('legacy_messages.buy_custom_plan'), 'callback_data' => "selectCustomPlan{$call_id}_{$sid}_{$match['buyType']}"]];
         }
-        $keyboard[] = [['text' => \achbotMessage('legacy_buttons.back_to_main'), 'callback_data' => "selectServer{$sid}_{$match['buyType']}"]];
+        $keyboard[] = [\achbotInlineButton(\achbotMessage('legacy_buttons.back_to_main'),"selectServer{$sid}_{$match['buyType']}")];
         $keys=json_encode(['inline_keyboard'=>$keyboard]);
         $body=achbotMessage('legacy_messages.buy_sub_select_plan');
         if (!achbotPayUxNavigateBack($connection,(int)$from_id,(int)$message_id,$body,$keys))
@@ -90,7 +91,7 @@ if(preg_match('/\AselectCustomPlan(?<categoryId>[1-9][0-9]*)_(?<serverId>[1-9][0
             "selectCustomePlan{$id}_{$call_id}_{$match['buyType']}";
         $keyboard[]=[Authored::label('plan',(int)$id,$file['title'],$view['prefix'],$view['suffix'])+['callback_data'=>$callback]];
     }
-    $keyboard[] = [['text' => \achbotMessage('legacy_buttons.back_to_main'), 'callback_data' => "selectServer{$sid}_{$match['buyType']}"]];
+    $keyboard[] = [\achbotInlineButton(\achbotMessage('legacy_buttons.back_to_main'),"selectServer{$sid}_{$match['buyType']}")];
     editText($message_id, \achbotMessage('legacy_messages.select_one_plan_to_edit'), json_encode(['inline_keyboard'=>$keyboard]));
 
 }
@@ -115,7 +116,7 @@ if(preg_match('/\AselectCustomePlan(?<planId>[1-9][0-9]*)_(?<categoryId>[1-9][0-
         !\AchBot\Telegram\Conversation\transitionEditor($connection,(int)$from_id,$userInfo,
             "selectCustomPlanGB".$match[1]."_".$match[2]."_".$match['buyType'],update:$update)) return;
     [$price]=achbotAgencyPrice($userInfo,$botState,(int)$plan['id'],(int)$plan['server_id'],(int)$botState['gbPrice']);
-    $prompt=sendMessage(str_replace("VOLUME-PRICE", $price, \achbotMessage('legacy_messages.customer_custome_plan_volume')),$cancelKey, 'HTML');
+    $prompt=sendMessage(CatalogOffsets::replace(\achbotMessage('legacy_messages.customer_custome_plan_volume'),['VOLUME-PRICE'=>$price]),$cancelKey, 'HTML');
     if (\AchBot\Telegram\Conversation\acknowledgedMessage($prompt,(int)$from_id)!==null)
         try {delMessage();}catch(Throwable $ignored) {}
     return;
@@ -154,7 +155,7 @@ if(isset($update->message->text) && \AchBot\Telegram\Conversation\source($update
         [$price]=achbotAgencyPrice($userInfo,$botState,$id,(int)$plan['server_id'],(int)$botState['dayPrice']);
         if (!\AchBot\Telegram\Conversation\transitionEditor($connection,(int)$from_id,$userInfo,
             "selectCustomPlanDay".$id."_".$match['categoryId']."_".$units."_".$match['buyType'])) return;
-        sendMessage(str_replace("DAY-PRICE", $price, \achbotMessage('legacy_messages.customer_custome_plan_day')), $cancelKey, 'HTML');
+        sendMessage(CatalogOffsets::replace(\achbotMessage('legacy_messages.customer_custome_plan_day'),['DAY-PRICE'=>$price]), $cancelKey, 'HTML');
         return;
     }
     if (!\AchBot\Telegram\Conversation\transitionEditor($connection,(int)$from_id,$userInfo,

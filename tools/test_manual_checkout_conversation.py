@@ -35,6 +35,14 @@ def main():
         sql("""INSERT INTO setting(type,value) VALUES ('BOT_STATES','{"walletState":"on","cartToCartState":"on","sellState":"on"}'),('PAYMENT_KEYS','{"bankAccount":"fixture-bank","holderName":"fixture-holder"}');
         INSERT INTO users(userid,name,username,wallet,date) VALUES (2001,'Fixture <&','fixture',0,'1700000000'),(2002,'Foreign','foreign',0,'1700000000');
         """)
+        def cancelled_home(r,actor,method='send',inline=False):
+            menus=[e for e in r['events'] if e[0] in ('send','edit') and isinstance(e[1],dict) and 'blocks' in e[1]]
+            assert len(menus)==1 and menus[0][0]==method and menus[0][2] is None, r
+            blocks=menus[0][1]['blocks']
+            identity=blocks[int(inline)]['cells'][0][0]['text'][1]['button']
+            assert identity=={'text':str(actor),'copy_text':{'text':str(actor)}},r
+            assert all(b['type']=='buttons' for b in blocks[1+int(inline):]),r
+            assert str(r['events']).count(canceled)==1, r
         # A committed top-up with an ambiguous/mismatched Telegram send
         # is recoverable via a fresh exact customer action, not a new draft.
         now=int(time.time())
@@ -240,7 +248,8 @@ def main():
         r=run('topup',sent_id=220)
         assert ['topup','created'] in r['events'],r
         pid2,h2=sql("SELECT id,hash_id FROM pays WHERE user_id=2001 ORDER BY id DESC LIMIT 1").split('	')
-        r=run(callback='dc_'+h2,message_id=220)
+        r=run(callback='dc_'+h2,message_id=220,rich_home=True)
+        cancelled_home(r,2001,'edit',inline=True)
         assert any(e[0]=='edit' for e in r['events']) and not any(e[0]=='send' for e in r['events']),r
         assert sql(f"SELECT retired_reason FROM payment_message_refs WHERE pay_row_id={pid2} AND message_id=220")=='cancelled'
         r=run(callback='dc_'+h2,message_id=220)
@@ -294,7 +303,7 @@ def main():
         # Once Home owns a selector, even an ambiguous edit cannot make
         # that old reference available to later payment projections.
         p5,h5=draft(250)
-        r=run(actor=2002,callback='dc_'+h5,message_id=250,edit_result=None)
+        r=run(actor=2002,callback='dc_'+h5,message_id=250,edit_result=None,rich_home=True)
         assert sum(e[0]=='edit' for e in r['events'])==1 and not any(e[0]=='send' for e in r['events']),r
         sql(f"UPDATE pays SET draft_expires_at=UNIX_TIMESTAMP()-1 WHERE id={p5}")
         r=run('projection',actor=2002,pay=int(p5))
@@ -403,6 +412,21 @@ def main():
             r=run(actor=actor,callback='pm_b_'+h,message_id=mid)
             assert 'rs_'+h in callbacks(r),r
             return pid,h
+        for i,(op,press) in enumerate([
+                ('shortcut',dict(text='/start')),
+                ('shortcut',dict(callback='evidenceHome')),
+                ('cancel_idle',dict(text=catalog_message('legacy_buttons.cancel'),cancel_keyboard=True)),
+                ('cancel_idle',dict(text=catalog_message('legacy_buttons.cancel').split(' ',1)[1],cancel_keyboard=True))]):
+            actor=3100+i
+            pid,h=new_invoice(actor,800)
+            active=run(actor=actor,callback='rs_'+h,message_id=800,sent_id=801)
+            assert active['user']['step'].startswith('receipt:'),active
+            closed=run(op,actor=actor,message_id=802,rich_home=True,record_delete=True,**press)
+            assert closed['user']['step']=='none' and any(cb.startswith('rv_') for cb in callbacks(closed)),closed
+            cancelled_home(closed,actor)
+            assert all(e[0]!='delete' or e[1]!=802 for e in closed['events']),closed
+            assert sql(f"SELECT state FROM pays WHERE id={pid}")=='pending'
+        cases.append('rich_home_from_receipt_one_recovery_notice_start_back_both_cancel_spellings')
         pid,h=new_invoice(3001,701)
         r=run('shortcut',actor=3001,callback='ph_'+h,message_id=701,sent_id=702,record_delete=True)
         assert r['user']['step']=='none' and ['delete',701,3001] in r['events'] and any(cb.startswith('rv_') for cb in callbacks(r)),r

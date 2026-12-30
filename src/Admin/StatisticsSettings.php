@@ -24,7 +24,7 @@ function achbotStatisticsExclusionView(array $state,int $page=0): array {
     }
     $frame=[
         \AchBot\Presentation\AdminRich\heading(achbotMessage('admin_settings.statistics_exclusions.menu'),1),
-        \AchBot\Presentation\AdminRich\paragraph(achbotMessage('admin_settings.statistics_exclusions.description'))
+        \AchBot\Presentation\AdminRich\catalogParagraph(achbotMessage('admin_settings.statistics_exclusions.description'))
     ];
     $pages=\AchBot\Presentation\AdminRich\textPages([
         ['intro'=>[],'items'=>[['intro'=>[],'lines'=>$lines]]]

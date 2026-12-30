@@ -293,16 +293,16 @@ function achbotManualCaption(mysqli $connection, array $payInfo, string $caption
                     ? $network === 'TRON' && achbotManualTronAddressValid($address)
                     : achbotManualUsdtWalletValid($address, $network);
                 if ($details['quote_currency'] === $asset && $valid) {
-                    $quoteLine = \achbotMessage('manual_payment.receipt_helpers.manual_caption.header.cc6f426145') .
-                        htmlspecialchars((string)$details['quote_amount'], ENT_QUOTES, 'UTF-8') .
-                        ' ' . $asset . \achbotMessage('manual_payment.receipt_helpers.manual_caption.text.1c777cb98d') .
-                        htmlspecialchars($network, ENT_QUOTES, 'UTF-8') . "</b>\n";
+                    $quoteLine = \achbotCompose(\achbotMessage('manual_payment.receipt_helpers.manual_caption.header.cc6f426145'),
+                        htmlspecialchars((string)$details['quote_amount'], ENT_QUOTES, 'UTF-8'),
+                        ' ', $asset, \achbotMessage('manual_payment.receipt_helpers.manual_caption.text.1c777cb98d'),
+                        htmlspecialchars($network, ENT_QUOTES, 'UTF-8'), "</b>\n");
                 }
             } elseif ($intent && $method === 'bank_transfer' &&
                       $details['quote_currency'] === 'toman') {
-                $quoteLine = \achbotMessage('manual_payment.receipt_helpers.manual_caption.header.12c0babe12') .
-                    number_format((int)$details['quote_amount']) .
-                    \achbotMessage('manual_payment.receipt_helpers.manual_caption.text.de6a1a6756');
+                $quoteLine = \achbotCompose(\achbotMessage('manual_payment.receipt_helpers.manual_caption.header.12c0babe12'),
+                    number_format((int)$details['quote_amount']),
+                    \achbotMessage('manual_payment.receipt_helpers.manual_caption.text.de6a1a6756'));
             }
         } catch (Throwable $error) {
             // Missing quote evidence must not fabricate an amount or destination.
@@ -312,12 +312,12 @@ function achbotManualCaption(mysqli $connection, array $payInfo, string $caption
     $priceAt = strpos($caption, 'PRICE');
     if ($priceAt !== false) {
         $lineEnd = strpos($caption, "\n", $priceAt);
-        if ($lineEnd === false) return $caption . "\n" . $quoteLine;
-        return substr($caption, 0, $lineEnd + 1) . $quoteLine .
-            substr($caption, $lineEnd + 1);
+        if ($lineEnd === false) return \achbotCompose($caption, "\n", $quoteLine);
+        return \achbotCompose(CatalogOffsets::slice($caption,0,$lineEnd+1),$quoteLine,
+            CatalogOffsets::slice($caption,$lineEnd+1,strlen($caption)-$lineEnd-1));
     }
     // Preserve direct older callers that supply an already-rendered caption.
-    return $quoteLine . $caption;
+    return \achbotCompose($quoteLine, $caption);
 }
 
 /** The private staff review uses the exact signed v2 /verify observation.
@@ -337,12 +337,12 @@ function achbotManualGiftReviewText(string $caption,string $code,?array $screen=
     $codeKey=$unrecognized
         ? 'manual_payment.api_payment.code_evidence_unrecognized'
         : 'manual_payment.api_payment.code_evidence';
-    return $caption."\n\n".
-        achbotMessageHtml($codeKey,['code'=>$code])."\n".
+    return \achbotCompose($caption, "\n\n",
+        achbotMessageHtml($codeKey,['code'=>$code]), "\n",
         achbotMessageHtml('manual_payment.api_payment.gift_details',[
             'amount'=>$amount,
             'order'=>$screen['order_number']??$missing,
-            'created'=>$screen['created_at']??$missing]);
+            'created'=>$screen['created_at']??$missing]));
 }
 function achbotManualGiftReviewFits(string $caption,string $code,?array $screen=null): bool {
     // Verify the ACTUAL full Telegram message before saving evidence; the
@@ -470,7 +470,7 @@ function achbotManualInvoiceText(array $pay,array $attempt,?array &$rich=null): 
         require_once __DIR__.'/WalletPromotions.php';
         $bonus=achbotWalletTopupQuoteText($pay,$offer);
         $deadline=achbotPayUxDeadlineText($attempt,$local);
-        $bonus=$bonus===''?'':"\n\n".$bonus;
+        $bonus=$bonus===''?'':\achbotCompose("\n\n",$bonus);
         if (in_array($method, ['manual_usdt','manual_trx'], true)) {
             $network = (string)($intent['network'] ?? '');
             $wallet = (string)($intent['wallet'] ?? '');
@@ -512,13 +512,13 @@ function achbotManualInvoiceText(array $pay,array $attempt,?array &$rich=null): 
         $template = \achbotMessage('legacy_messages.'.($method === 'gift_card' ?
             'brw_cart_to_cart_gift' : 'brw_cart_to_cart_detail'));
         $body=CatalogOffsets::replace($template, [
-            'PAYMENT-DEADLINE' => ltrim($deadline,"\n"),
+            'PAYMENT-DEADLINE' => CatalogOffsets::trimmed($deadline,"\n"),
             'PRICE-TOMAN-ROUND' => number_format($priceToman),
             'PRICE-TOMAN' => number_format($amount),
             'PRICE-RIAL' => number_format($amount * 10),
             'ACCOUNT-NUMBER' => htmlspecialchars((string)($intent['account'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
             'HOLDER-NAME' => htmlspecialchars((string)($intent['holder'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
-        ]);
+        ],['PAYMENT-DEADLINE']);
         if ($method==='bank_transfer') $rich=Payment\bank($template,$intent,$amount,$local,$offer);
         elseif ($method==='gift_card') $rich=Payment\gift($body,$priceToman,$local,$offer);
         return CatalogOffsets::join('',[$body,$method==='bank_transfer'?'':$deadline,$bonus]);
@@ -555,7 +555,7 @@ function achbotManualReceiptKeyboard(array $pay,array $attempt): string {
         $intent=achbotManualIntentDecode((string)$attempt['checkout_url'],'gift_card');
         $url=$intent['seller_url']??null;
         if (is_string($url) && achbotManualGiftSellerUrlValid($url))
-            $row[]=['text'=>achbotMessage('telegram.markup.receipt_and_cancel.button.4595a70ab5'),'url'=>$url];
+            $row[]=achbotInlineButton(achbotMessage('telegram.markup.receipt_and_cancel.button.4595a70ab5'),$url,url:true);
     }
     return inlineKeyboard([$row,[['text'=>achbotMessage('legacy_buttons.cancel'),
         'callback_data'=>$action['cancel']]]]);
@@ -637,23 +637,23 @@ function buildAdminKeyboardWithStats(
 
     return inlineKeyboard([
         [
-            ['text' => \achbotMessage('legacy_buttons.decline'), 'callback_data' => $declineCb],
-            ['text' => \achbotMessage('legacy_buttons.approve'), 'callback_data' => $approveCb],
+            \achbotInlineButton(\achbotMessage('legacy_buttons.decline'),$declineCb),
+            \achbotInlineButton(\achbotMessage('legacy_buttons.approve'),$approveCb),
         ],
         [
             ['text' => $approvedCount . \achbotMessage('manual_payment.receipt_helpers.build_admin_keyboard_with_stats.text.839cad204e'), 'callback_data' => "noop_okc_{$hashId}"],
-            ['text' => \achbotMessage('manual_payment.receipt_helpers.build_admin_keyboard_with_stats.button.30b0414601'), 'callback_data' => "noop_ok_{$hashId}"],
+            \achbotInlineButton(\achbotMessage('manual_payment.receipt_helpers.build_admin_keyboard_with_stats.button.30b0414601'),"noop_ok_{$hashId}"),
         ],
         [
             ['text' => $declinedCount . \achbotMessage('manual_payment.receipt_helpers.build_admin_keyboard_with_stats.text.839cad204e'), 'callback_data' => "noop_badc_{$hashId}"],
-            ['text' => \achbotMessage('manual_payment.receipt_helpers.build_admin_keyboard_with_stats.button.c2c33e1499'), 'callback_data' => "noop_bad_{$hashId}"],
+            \achbotInlineButton(\achbotMessage('manual_payment.receipt_helpers.build_admin_keyboard_with_stats.button.c2c33e1499'),"noop_bad_{$hashId}"),
         ],
         [
             ['text' => number_format($approvedSum) . \achbotMessage('labels.currency_toman_suffix'), 'callback_data' => "noop_sumv_{$hashId}"],
 			['text' => \achbotMessage('manual_payment.receipt_helpers.build_admin_keyboard_with_stats.button.e892623fb9'), 'callback_data' => "noop_sum_{$hashId}"],
         ],
         [
-            ['text' => \achbotMessage('manual_payment.receipt_helpers.build_admin_keyboard_with_stats.hash_id.286c7d3faf', ['hashId' => $hashId]), 'callback_data' => "noop_{$hashId}"]
+            \achbotInlineButton(\achbotMessage('manual_payment.receipt_helpers.build_admin_keyboard_with_stats.hash_id.286c7d3faf', ['hashId' => $hashId]),"noop_{$hashId}")
         ],
     ]);
 }

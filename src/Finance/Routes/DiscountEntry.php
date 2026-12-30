@@ -1,6 +1,8 @@
 <?php
 /** One current discount flow for the original owned checkout draft. */
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
+use AchBot\Telegram\Presentation\CatalogOffsets;
+require_once __DIR__.'/../../Telegram/Presentation.php';
 require_once __DIR__.'/../../Purchase/CheckoutPresentation.php';
 require_once __DIR__.'/../Discounts.php';
 require_once __DIR__.'/../../Telegram/Conversation.php';
@@ -90,11 +92,11 @@ if (preg_match('/\AdiscountCheckout_([1-9][0-9]*)\z/D',(string)($userInfo['step'
             'applied'=>!empty($result['conditional'])?achbotMessage('payment.discounts.code_method_offers_applied'):
                 (($result['bonus_days']>0 || $result['bonus_volume']>0)?
                 achbotMessage('payment.discounts.benefit_code_applied'):
-                strtr(achbotMessage('legacy_messages.valid_discount_code'),['AMOUNT'=>$discountText])),
+                CatalogOffsets::replace(achbotMessage('legacy_messages.valid_discount_code'),['AMOUNT'=>$discountText])),
             'discount_not_found'=>achbotMessage('legacy_messages.discount_not_found'),
             'discount_not_for_user'=>achbotMessage('legacy_messages.discount_not_for_user'),
             'discount_not_for_service'=>achbotMessage('legacy_messages.discount_not_for_service'),
-            'discount_min_price'=>strtr(achbotMessage('legacy_messages.discount_min_price'),
+            'discount_min_price'=>CatalogOffsets::replace(achbotMessage('legacy_messages.discount_min_price'),
                 ['MINPRICE'=>number_format($result['minimum']).$unit]),
             'discount_user_limit'=>achbotMessage('legacy_messages.discount_user_limit'),
             'discount_no_monetary_method'=>achbotMessage('payment.discounts.no_monetary_method'),

@@ -73,16 +73,13 @@ function achbotPaymentApiAdminRows(string $method,array $keys,array $states): ar
     $suffix=$sms?'sms':'gift';
     return [
         [
-            ['text'=>($states[$flag]??'off')==='on'
-                ? \achbotMessage('legacy_buttons.on') : \achbotMessage('legacy_buttons.off'),
-             'callback_data'=>'changeGateWays'.$flag],
-            ['text'=>achbotMessage('payment_settings.api.'.$suffix.'_verify'),
-             'callback_data'=>'wizwizch']
+            achbotInlineButton(($states[$flag]??'off')==='on'
+                ? \achbotMessage('legacy_buttons.on') : \achbotMessage('legacy_buttons.off'),'changeGateWays'.$flag),
+            achbotInlineButton(achbotMessage('payment_settings.api.'.$suffix.'_verify'),'wizwizch')
         ],
-        [['text'=>achbotMessage('payment_settings.api.'.$suffix.'_settings').' - '.
+        [achbotInlineButton(achbotMessage('payment_settings.api.'.$suffix.'_settings').' - '.
              achbotMessage(achbotPaymentEvidenceSettingsValid($method,$keys)
-                 ? 'payment_settings.api.configured' : 'payment_settings.api.incomplete'),
-          'callback_data'=>$sms?'changePaymentKeysApiSms':'changePaymentKeysApiGift']]
+                 ? 'payment_settings.api.configured' : 'payment_settings.api.incomplete'),$sms?'changePaymentKeysApiSms':'changePaymentKeysApiGift')]
     ];
 }
 function achbotPaymentApiAdminFieldValue(array $keys,string $field): string {
@@ -114,23 +111,22 @@ function achbotPaymentApiAdminPage(string $method,bool $advanced=false): array {
         achbotMessage('payment_settings.api.no_live_test');
     $rows=[];
     if ($keys===null) {
-        $text.="\n".achbotMessage('payment_settings.api.read_unavailable');
+        $text=\achbotCompose($text, "\n", achbotMessage('payment_settings.api.read_unavailable'));
     } else {
         $urlField=$sms?'smsApiUrl':'giftApiUrl';
         $url=$keys[$urlField]??'';
         if (is_string($url) && $url!=='' &&
             achbotPaymentEvidenceNormalizeSetting($urlField,$url)===$url)
-            $text.="\n\n".achbotMessage('payment_settings.api.field.'.$urlField).
-                "\n<code>".htmlspecialchars($url,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8')."</code>";
-        $text.="\n".achbotMessage(achbotPaymentEvidenceSettingsValid($method,$keys)
-            ? 'payment_settings.api.complete_guidance' : 'payment_settings.api.incomplete_guidance');
+            $text=\achbotCompose($text, "\n\n", achbotMessage('payment_settings.api.field.'.$urlField),
+                "\n<code>", htmlspecialchars($url,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'), "</code>");
+        $text=\achbotCompose($text, "\n", achbotMessage(achbotPaymentEvidenceSettingsValid($method,$keys)
+            ? 'payment_settings.api.complete_guidance' : 'payment_settings.api.incomplete_guidance'));
         foreach (achbotPaymentApiAdminFieldMap() as $field=>$meta) {
             if ($meta!==[$method,$advanced] || !achbotPaymentApiAdminIsField($field)) continue;
             $rows[]=[
                 ['text'=>achbotPaymentApiAdminFieldValue($keys,$field),
                  'callback_data'=>'changePaymentKeys'.$field],
-                ['text'=>achbotMessage('payment_settings.api.field.'.$field),
-                 'callback_data'=>'changePaymentKeys'.$field]
+                achbotInlineButton(achbotMessage('payment_settings.api.field.'.$field),'changePaymentKeys'.$field)
             ];
         }
         if (!$advanced) $rows[]=[[
@@ -138,9 +134,8 @@ function achbotPaymentApiAdminPage(string $method,bool $advanced=false): array {
             'callback_data'=>$sms?'changePaymentKeysApiSmsAdvanced':'changePaymentKeysApiGiftAdvanced'
         ]];
     }
-    $rows[]=[['text'=>achbotMessage('legacy_buttons.back_button'),
-        'callback_data'=>$advanced
-            ? ($sms?'changePaymentKeysApiSms':'changePaymentKeysApiGift') : 'gateWays_Channels']];
+    $rows[]=[achbotInlineButton(achbotMessage('legacy_buttons.back_button'),$advanced
+            ? ($sms?'changePaymentKeysApiSms':'changePaymentKeysApiGift') : 'gateWays_Channels')];
     return ['text'=>$text,'keyboard'=>json_encode(['inline_keyboard'=>$rows],
         JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR)];
 }

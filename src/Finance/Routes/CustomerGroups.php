@@ -54,7 +54,7 @@ function achbotGroupRouteExit(array $cached,array $e,bool $save,int $now): void 
     $next=null;$view=null;$nav=$e['nav']??null;
     if ($save) {
         $view=achbotPromotionListView($connection,'segment',0);
-        $view[0]=achbotMessage('payment.customer_groups.draft_saved')."\n\n".$view[0];
+        $view[0]=\achbotCompose(achbotMessage('payment.customer_groups.draft_saved'), "\n\n", $view[0]);
     } elseif (isset($e['return_draft'])) {
         $next=achbotGroupDraftListState($connection,$actor,$primary,$e['return_draft']);
         $view=achbotGroupView($connection,$next,$actor,$primary,$now);
@@ -115,7 +115,7 @@ function achbotGroupRouteConfirm(array $cached,array $e,int $now): void {
     achbotPromotionEmit(achbotGroupViewText(achbotMessage($e['draft']['id']===null?'payment.customer_groups.created':'payment.customer_groups.updated'),$lines,[
         [achbotPromotionButton(achbotMessage('payment.customer_groups.view'),'promoView_segment_'.$id)],
         [achbotPromotionButton(achbotMessage('payment.customer_groups.back'),'promoBack_'.$nav['token'])]
-    ]),true);
+    ],[0=>[]]),true);
 }
 function achbotGroupRouteDraft(array $cached,array $e,string $action,?string $input,int $now): void {
     global $connection,$from_id,$admin;
@@ -172,7 +172,7 @@ function achbotGroupRouteDraft(array $cached,array $e,string $action,?string $in
             throw new DomainException('promotion_editor_stale');
         $view=$general===null?achbotGroupView($connection,$e,$actor,$primary,$now):
             achbotPromotionDraftsView($connection,$actor,$primary,$e['general_draft_page']['after']);
-        $view[0]=achbotMessage('payment.customer_groups.draft_deleted')."\n\n".$view[0];
+        $view[0]=\achbotCompose(achbotMessage('payment.customer_groups.draft_deleted'), "\n\n", $view[0]);
         achbotPromotionEmit($view,true);return;
     } else throw new DomainException('promotion_editor_stale');
     achbotGroupRouteShow($cached,$e,$input===null,$now);

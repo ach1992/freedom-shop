@@ -8,21 +8,35 @@ use AchBot\Telegram\Presentation\RichLabel;
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
 require_once __DIR__.'/../../messages/loader.php';
 require_once __DIR__.'/Text.php';
+require_once __DIR__.'/../Telegram/Presentation.php';
 
 /** Shared literal, native staff presentation primitives. No business, query
  * or navigation ownership; structured RichText is never interpreted as HTML. */
 function heading(string|array|RichLabel $text,int $size=3): array {
-    return ['type'=>'heading','size'=>$size,'text'=>$text];
+    return ['type'=>'heading','size'=>$size,'text'=>RichLabel::catalog($text)];
 }
 /** Keep arbitrary report names outside the icon-bearing prefix. */
 function reportHeading(string $label,string $suffix): array {
     if (($GLOBALS['achbotTelegramPresentation']['catalog_emoji_enabled']??false)!==true ||
         ($GLOBALS['achbotTelegramPresentation']['premium_emoji_enabled']??false)!==true)
         return heading($label.$suffix,1);
-    require_once __DIR__.'/../Telegram/Presentation.php';
     return heading([new RichLabel($label),$suffix],1);
 }
 function paragraph(string|array|RichLabel $text): array {return ['type'=>'paragraph','text'=>$text];}
+/** Concatenate RichText lists without flattening the selected spans. */
+function joinText(string $separator,array $parts): string|array {
+    if (!array_filter($parts,'is_array')) return implode($separator,$parts);
+    $out=[];
+    foreach ($parts as $part) {
+        if ($out && $separator!=='') $out[]=$separator;
+        if (is_array($part)) array_push($out,...$part);
+        elseif ($part!=='') $out[]=$part;
+    }
+    return $out;
+}
+function catalogParagraph(string|array|RichLabel $text): array {
+    return paragraph(RichLabel::catalog($text));
+}
 function cell(string|array|RichLabel $text,bool $header=false,string $align='center'): array {
     return ['text'=>$text,'align'=>$align,'valign'=>'middle']+($header?['is_header'=>true]:[]);
 }
@@ -33,7 +47,7 @@ function cellValue(mixed $value): string|array|RichLabel {
     return is_array($value) || $value instanceof RichLabel ? $value : (string)$value;
 }
 function table(array $headers,array $rows,array $align=[]): array {
-    $cells=[array_map(static fn($h)=>cell(cellValue($h),true),$headers)];
+    $cells=[array_map(static fn($h)=>cell(RichLabel::catalog(cellValue($h)),true),$headers)];
     foreach ($rows as $row) {
         $line=[];
         foreach (array_values($row) as $i=>$value)
@@ -209,15 +223,15 @@ function label(string $key): string {
 }
 function facts(array $rows,string $labelAlign='center'): array {
     $result=table([label('value'),label('metric')],
-        array_map(static fn($r)=>[$r[1],$r[0]],$rows),['center',$labelAlign]);
+        array_map(static fn($r)=>[$r[1],RichLabel::catalog($r[0])],$rows),['center',$labelAlign]);
     foreach (array_values($rows) as $i=>$r)
         if (isset($r[2])) $result['cells'][$i+1][0]['align']=$r[2];
     return $result;
 }
 function notice(string|array $body,string $text,bool $prepend=true): string|array {
-    if (is_string($body)) return $prepend?$text."\n\n".$body:$body."\n\n".$text;
-    if ($prepend) array_unshift($body['blocks'],paragraph($text));
-    else $body['blocks'][]=paragraph($text);
+    if (is_string($body)) return $prepend?\achbotCompose($text,"\n\n",$body):\achbotCompose($body,"\n\n",$text);
+    if ($prepend) array_unshift($body['blocks'],catalogParagraph($text));
+    else $body['blocks'][]=catalogParagraph($text);
     return $body;
 }
 /** For bot-owned HTML catalog templates only (use escaped substitutions).
@@ -332,6 +346,10 @@ function textPages(array $sections,array $frame=[]): array {
             $lines=$item['lines'];
             if (!$lines) $lines=[''];
             foreach ($lines as $line) {
+                // Read provenance once, before any split. Never look up the
+                // substring on a page: a literal suffix can equal a label.
+                $positions=\AchBot\Telegram\Presentation\CatalogOffsets::read($line);
+                $from=0;
                 do {
                     $intro=array_merge($sectionPlaced?[]:$sectionIntro,$itemPlaced?[]:$itemIntro);
                     [$c,$u]=cost($intro);
@@ -345,10 +363,28 @@ function textPages(array $sections,array $frame=[]): array {
                     if ($room<0 || !fits($chars+$c+min($n,1),$units+$u+1))
                         throw new \LengthException('admin_rich_context_exceeds_native_limit');
                     $part=$n>$room?mb_substr($line,0,$room,'UTF-8'):$line;
+                    $visible=[];
+                    foreach ($positions as $at=>$_) {
+                        if ($at<$from || $at>=$from+strlen($part)) continue;
+                        $relative=$at-$from;
+                        if ($n>$room && preg_match('/\G\X/u',$line,$match,0,$relative)
+                            && $relative+strlen($match[0])>strlen($part)) {
+                            // Carry a whole mapped grapheme to the next page.
+                            if ($relative===0 && !$page) break;
+                            $part=substr($part,0,$relative);
+                            break;
+                        }
+                        $visible[$relative]=true;
+                    }
+                    if ($part==='' && $line!=='') {
+                        $flush();$sectionPlaced=$itemPlaced=false;
+                        continue;
+                    }
                     $append($intro);
                     $sectionPlaced=$itemPlaced=true;
-                    $append([paragraph($part)]);
-                    $line=$n>$room?mb_substr($line,$room,null,'UTF-8'):'';
+                    $append([paragraph($visible?new RichLabel($part,positions:$visible):$part)]);
+                    $from+=strlen($part);
+                    $line=substr($line,strlen($part));
                     if ($line!=='') {$flush();$sectionPlaced=$itemPlaced=false;}
                 } while ($line!=='');
             }

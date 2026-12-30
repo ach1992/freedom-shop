@@ -23,7 +23,7 @@ function achbotStorageHistoryModeLabel(string $mode): string {
     };
 }
 function achbotStorageButton(string $text,string $callback): array {
-    return [['text'=>$text,'callback_data'=>$callback]];
+    return [achbotInlineButton($text,$callback)];
 }
 function achbotStorageEmit(int $actor,?int $message,string|array $body,array $rows): void {
     achbotBroadcastCleanupEmit($actor,$message,$body,$rows);
@@ -67,10 +67,10 @@ function achbotStorageHome(mysqli $db,int $actor,int $primary,int $message): voi
     $body=achbotMessageHtml('storage.home',['automatic'=>$auto]);
     $last=achbotProviderRow($db,"SELECT category,state,requested_at,processed_count,payload_bytes FROM storage_maintenance
         WHERE policy_revision IS NOT NULL ORDER BY id DESC LIMIT 1");
-    $body.="\n\n".($last?achbotMessageHtml('storage.last_auto',['category'=>achbotStorageCategoryLabel($last['category']),
+    $body=\achbotCompose($body, "\n\n", ($last?achbotMessageHtml('storage.last_auto',['category'=>achbotStorageCategoryLabel($last['category']),
         'state'=>achbotStorageState($last['state']),'date'=>achbotStorageDate($last['requested_at']),
         'count'=>number_format((int)$last['processed_count']),'size'=>$last['category']==='broadcast_history'?achbotMessage('storage.history_size_not_measured'):achbotStorageBytes((int)$last['payload_bytes'])]):
-        achbotMessage('storage.no_auto'));
+        achbotMessage('storage.no_auto')));
     achbotStorageEmit($actor,$message,$body,[
         achbotStorageButton(achbotMessage('storage.inventory'),'st|i|0'),achbotStorageButton(achbotMessage('storage.manual'),'st|manual'),
         achbotStorageButton(achbotMessage('storage.policy'),'st|policy'),achbotStorageButton(achbotMessage('storage.history'),'st|h|0'),
@@ -88,19 +88,18 @@ function achbotStorageShowPolicy(mysqli $db,int $actor,int $primary,?int $messag
         $name=$label;$state=achbotMessage($p['automatic'][$key]?'legacy_buttons.on':'legacy_buttons.off');
         $facts[]=[$state,(string)$p['days'][$key],$name];
         $rows[]=[
-            ['text'=>achbotMessage('storage.edit_age',['category'=>$name]),'callback_data'=>'st|e|'.$code.'|'.$revision],
-            ['text'=>($p['automatic'][$key]?achbotMessage('storage.disable_auto'):achbotMessage('storage.enable_auto')),'callback_data'=>'st|t|'.$code.'|'.$revision]
+            achbotInlineButton(achbotMessage('storage.edit_age',['category'=>$name]),'st|e|'.$code.'|'.$revision),
+            achbotInlineButton(($p['automatic'][$key]?achbotMessage('storage.disable_auto'):achbotMessage('storage.enable_auto')),'st|t|'.$code.'|'.$revision)
         ];
     }
     $facts[]=[achbotStorageHistoryModeLabel($p['history']['mode']),(string)$p['history']['days'],achbotMessage('storage.history_auto_title')];
     $blocks[]=Rich\table([Rich\label('automatic'),Rich\label('days'),Rich\label('category')],$facts);
     $modes=[];
     foreach (['off','smart','deep'] as $mode)
-        $modes[]=['text'=>($p['history']['mode']===$mode?'✅ ':'').achbotStorageHistoryModeLabel($mode),
-            'callback_data'=>'st|m|'.$mode.'|'.$revision];
+        $modes[]=achbotInlineButton(($p['history']['mode']===$mode?'✅ ':'').achbotStorageHistoryModeLabel($mode),'st|m|'.$mode.'|'.$revision);
     $rows[]=$modes;
     $rows[]=achbotStorageButton(achbotMessage('storage.edit_age',['category'=>achbotMessage('storage.history_auto_title')]),'st|e|b|'.$revision);
-    $blocks[]=Rich\paragraph(achbotMessage('storage.interval_value',['seconds'=>$p['interval_seconds']]));
+    $blocks[]=Rich\catalogParagraph(achbotMessage('storage.interval_value',['seconds'=>$p['interval_seconds']]));
     $rows[]=achbotStorageButton(achbotMessage('storage.interval'),'st|e|i|'.$revision);
     $rows[]=achbotStorageBack();
     $body=Rich\document($blocks);
@@ -168,7 +167,7 @@ function achbotStorageShowRequest(mysqli $db,int $actor,int $primary,int $messag
     }
     if (in_array($state,['previewing','queued','paused_preview','paused_cleanup'],true)) {
         try {$plan=achbotStorageReadPlan($r);
-            $blocks[]=Rich\paragraph(achbotMessage('storage.phase',['current'=>(int)$r['source_index']+1,'total'=>count($plan)]));
+            $blocks[]=Rich\catalogParagraph(achbotMessage('storage.phase',['current'=>(int)$r['source_index']+1,'total'=>count($plan)]));
         } catch (RuntimeException $e) {/* An unsupported plan keeps its diagnostic and controls. */}
     }
     if ($r['last_reason']!==null) $blocks[]=Rich\paragraph(Rich\catalogLiteral(achbotMessageHtml('storage.reason',['code'=>$r['last_reason']])));
@@ -176,9 +175,9 @@ function achbotStorageShowRequest(mysqli $db,int $actor,int $primary,int $messag
         $advisory=achbotBroadcastCleanupDependencyPage(achbotStorageAdvertisingCleanupDependencies($db,$r),
             $page,'st|r|'.$token.'|');
         array_push($blocks,...$advisory['blocks']);array_push($rows,...$advisory['rows']);
-        $blocks[]=Rich\paragraph(achbotMessage('storage.confirm_note'));
+        $blocks[]=Rich\catalogParagraph(achbotMessage('storage.confirm_note'));
     }
-    elseif (in_array($state,['previewing','queued'],true)) $blocks[]=Rich\paragraph(achbotMessage('storage.running_note'));
+    elseif (in_array($state,['previewing','queued'],true)) $blocks[]=Rich\catalogParagraph(achbotMessage('storage.running_note'));
     $own=$actor===(int)$r['actor'];$stop=$own||achbotStorageAllowed($role);
     $actions=[];
     if ($own && $state==='ready') $actions['c']=achbotMessage('storage.confirm');
@@ -196,7 +195,7 @@ function achbotStorageShowHistory(mysqli $db,int $actor,int $primary,int $messag
     if ($all===null) return;
     $more=count($all)>10;if ($more) array_pop($all);
     $blocks=[Rich\heading(Rich\label('storage_history'),1)];$rows=[];$facts=[];
-    if (!$all) $blocks[]=Rich\paragraph(achbotMessage('storage.history_empty'));
+    if (!$all) $blocks[]=Rich\catalogParagraph(achbotMessage('storage.history_empty'));
     foreach ($all as $r) {
         $facts[]=[Rich\dateTime(achbotStorageDate($r['requested_at'])),achbotStorageState($r['state']),
             achbotStorageCategoryLabel($r['category']),'#'.$r['id']];

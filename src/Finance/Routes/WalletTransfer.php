@@ -9,6 +9,7 @@ require_once __DIR__ . '/../../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
 
 require_once dirname(__DIR__) . '/WalletTransferFlow.php';
 require_once __DIR__.'/../../Presentation/Text.php';
+require_once __DIR__.'/../../Presentation/Home.php';
 
 if (!function_exists('achbotWalletTransferRestart')) {
 function achbotWalletTransferRestart(bool $unavailable = false): void
@@ -276,18 +277,18 @@ if ((str_starts_with($transferStep,'achbotTransferAmount:') ||
         $reason = in_array($e->getMessage(), $knownReasons, true)
             ? $e->getMessage() : 'transfer_database_or_runtime_error';
         $sqlstate = $e instanceof mysqli_sql_exception ? $e->getSqlState() : 'n/a';
-        $adminReport = \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.a_ch_bot_wallet_transfer_failure.2e028e487d')
-            . \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.reference_reference.f5ec5fabf8', ['reference' => $reference])
-            . \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.telegram_update_transfer_update_id.9ccad7d18e', ['transferUpdateId' => $transferUpdateId])
-            . \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.reason_reason.2ef4e18461', ['reason' => $reason])
-            . \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.exception_class.bed555cfab') . htmlspecialchars(get_class($e), ENT_QUOTES, 'UTF-8') . "</code>\n"
-            . \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.s_q_l_s_t_a_t_e.e54fa53e31') . htmlspecialchars((string)$sqlstate, ENT_QUOTES, 'UTF-8') . "</code>\n"
-            . \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.commit_attempted.48f79f5883') . ($commitStarted ? 'yes' : 'no') . "</code>\n"
-            . \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.transaction_outcome_transaction_outcome.e7b94c824a', ['transactionOutcome' => $transactionOutcome])
-            . \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.rollback__a_p_i_rollback_api_not_proof.d4dbeb853e', ['rollbackApi' => $rollbackApi])
-            . \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.sender.3d56306cdd') . (int)$from_id . "</code>\n"
-            . \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.recipient_to_id.5b5f69f5c8', ['to_id' => $to_id])
-            . \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.amount__toman_amount.615f9f4c22', ['amount' => $amount]);
+        $adminReport = \achbotCompose(\achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.a_ch_bot_wallet_transfer_failure.2e028e487d'),
+            \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.reference_reference.f5ec5fabf8', ['reference' => $reference]),
+            \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.telegram_update_transfer_update_id.9ccad7d18e', ['transferUpdateId' => $transferUpdateId]),
+            \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.reason_reason.2ef4e18461', ['reason' => $reason]),
+            \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.exception_class.bed555cfab'), htmlspecialchars(get_class($e), ENT_QUOTES, 'UTF-8'), "</code>\n",
+            \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.s_q_l_s_t_a_t_e.e54fa53e31'), htmlspecialchars((string)$sqlstate, ENT_QUOTES, 'UTF-8'), "</code>\n",
+            \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.commit_attempted.48f79f5883'), ($commitStarted ? 'yes' : 'no'), "</code>\n",
+            \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.transaction_outcome_transaction_outcome.e7b94c824a', ['transactionOutcome' => $transactionOutcome]),
+            \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.rollback__a_p_i_rollback_api_not_proof.d4dbeb853e', ['rollbackApi' => $rollbackApi]),
+            \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.sender.3d56306cdd'), (int)$from_id, "</code>\n",
+            \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.recipient_to_id.5b5f69f5c8', ['to_id' => $to_id]),
+            \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.amount__toman_amount.615f9f4c22', ['amount' => $amount]));
         $reported = false;
         if (isset($admin) && (int)$admin > 0) {
             try {
@@ -304,9 +305,9 @@ if ((str_starts_with($transferStep,'achbotTransferAmount:') ||
                 . "commit_attempted=" . ($commitStarted ? 'yes' : 'no')
                 . " outcome={$transactionOutcome} rollback_api={$rollbackApi}");
         }
-        sendMessage(\achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.message.6924ce253f')
-            . \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.message.f933fbcd9d')
-            . \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.message.e9940862a9', ['reference' => $reference]), null, 'HTML');
+        sendMessage(\achbotCompose(\achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.message.6924ce253f'),
+            \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.message.f933fbcd9d'),
+            \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.message.e9940862a9', ['reference' => $reference])), null, 'HTML');
         exit;
     }
 
@@ -327,16 +328,20 @@ if ((str_starts_with($transferStep,'achbotTransferAmount:') ||
 
         // پیام برای مقصد
         $sendTransferNotice(
-            \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.customer.a5b15e454e') . number_format($amount) . \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.text.ecbce64eed', ['from_id' => $from_id]),
+            \achbotCompose(\achbotMessage('wallet.admin_wallet.admin_wallet_report_result.customer.a5b15e454e'), number_format($amount), \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.text.ecbce64eed', ['from_id' => $from_id])),
             null, null, $to_id, 'recipient'
         );
 
         // پیام برای مبدأ؛ قدم قبلاً در همان تراکنش مصرف شده است.
-        $sendTransferNotice(\achbotMessage('wallet.admin_wallet.admin_wallet_report_result.customer.a5b15e454e') . number_format($amount) .
-            \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.text.8e5e1ee663'),
+        $sendTransferNotice(\achbotCompose(\achbotMessage('wallet.admin_wallet.admin_wallet_report_result.customer.a5b15e454e'), number_format($amount),
+            \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.text.8e5e1ee663')),
             $removeKeyboard, null, $from_id, 'sender');
-        $sendTransferNotice(\achbotMessage('labels.select_option'),
-            getMainKeys(), null, $from_id, 'sender_menu');
+        try {
+            if (!\AchBot\Presentation\Home\navigate((int)$from_id,ordinary:\achbotMessage('labels.select_option')))
+                $deliveryProblems[]='sender_menu';
+        } catch (Throwable $noticeError) {
+            $deliveryProblems[]='sender_menu';
+        }
 
     // A committed transfer is never undone because an outbound Telegram
     // notification failed. Surface precise destination-level diagnostics
@@ -344,14 +349,14 @@ if ((str_starts_with($transferStep,'achbotTransferAmount:') ||
     if ($deliveryProblems !== []) {
         $noticeReference = strtoupper(bin2hex(random_bytes(6)));
         $failedRoles = implode(',', array_unique($deliveryProblems));
-        $notice = \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.a_ch_bot_wallet_transfer_notification_failure.9a285d7145')
-            . \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.reference_notice_reference.f81164ea0b', ['noticeReference' => $noticeReference])
-            . \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.reason_reason_code.a18553cad8', ['reason_code' => 'transfer_notification_unconfirmed'])
-            . \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.failed_roles_failed_roles.dbaa3d3e0e', ['failedRoles' => $failedRoles])
-            . \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.transfer_already_committed_status_code.abb8981186', ['status_code' => 'yes'])
-            . \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.sender.3d56306cdd') . (int)$from_id . "</code>\n"
-            . \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.recipient_to_id.5b5f69f5c8', ['to_id' => $to_id])
-            . \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.amount__toman_amount.615f9f4c22', ['amount' => $amount]);
+        $notice = \achbotCompose(\achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.a_ch_bot_wallet_transfer_notification_failure.9a285d7145'),
+            \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.reference_notice_reference.f81164ea0b', ['noticeReference' => $noticeReference]),
+            \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.reason_reason_code.a18553cad8', ['reason_code' => 'transfer_notification_unconfirmed']),
+            \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.failed_roles_failed_roles.dbaa3d3e0e', ['failedRoles' => $failedRoles]),
+            \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.transfer_already_committed_status_code.abb8981186', ['status_code' => 'yes']),
+            \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.sender.3d56306cdd'), (int)$from_id, "</code>\n",
+            \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.recipient_to_id.5b5f69f5c8', ['to_id' => $to_id]),
+            \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.amount__toman_amount.615f9f4c22', ['amount' => $amount]));
         $operatorNotified = false;
         if (!in_array('admin', $deliveryProblems, true) && isset($admin) && (int)$admin > 0) {
             try {

@@ -123,8 +123,8 @@ function achbotMessageActions(mysqli $connection): void {
                 try {
                     $counts=achbotProviderRow($connection,'SELECT ok_cnt,fail_cnt,unknown_markup_cnt FROM bc_jobs WHERE id=?','i',[$jobId]);
                     if ($counts) {
-                        $body.="\n".achbotMessage('broadcast.cta.action_summary',['ok'=>$counts['ok_cnt'],'fail'=>$counts['fail_cnt']]);
-                        if ((int)$counts['unknown_markup_cnt']>0) $body.="\n".achbotMessage('broadcast.cta.skipped_unknown',['count'=>$counts['unknown_markup_cnt']]);
+                        $body=\achbotCompose($body, "\n", achbotMessage('broadcast.cta.action_summary',['ok'=>$counts['ok_cnt'],'fail'=>$counts['fail_cnt']]));
+                        if ((int)$counts['unknown_markup_cnt']>0) $body=\achbotCompose($body, "\n", achbotMessage('broadcast.cta.skipped_unknown',['count'=>$counts['unknown_markup_cnt']]));
                     }
                 } catch (Throwable $error) {error_log('achbot_message_action_summary_unavailable job_id='.$jobId.' class='.get_class($error));}
                 achbotJobNotice('message_action',$jobId,'completed',$body);
@@ -218,4 +218,4 @@ function achbotMessageActions(mysqli $connection): void {
     }
 }
 
-achbotMessageActions($connection);
+ achbotMessageActions($connection);
