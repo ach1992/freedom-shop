@@ -57,7 +57,7 @@ if ($agencyCallback && preg_match('/^agency(Approve|Decline)([1-9][0-9]*)_([1-9]
         if ($result['editor_closed']??false)
             \AchBot\Telegram\Conversation\removeReplyKeyboard(achbotMessage('legacy_buttons.declined'),$agencyActor);
         achbotOperationalReportDispatch($connection,$result['ref'],8.0);
-        try {editKeys(json_encode(['inline_keyboard'=>[[['text'=>achbotMessage('legacy_buttons.declined'),'callback_data'=>'wizwizch']]]],JSON_THROW_ON_ERROR));}
+        try {editKeys(json_encode(['inline_keyboard'=>[[achbotInlineButton(achbotMessage('legacy_buttons.declined'),'wizwizch')]]],JSON_THROW_ON_ERROR));}
         catch(Throwable $ignored){}
     } elseif ($result['editor_closed']??false)
         \AchBot\Telegram\Conversation\removeReplyKeyboard(achbotMessage('legacy_messages.config_not_found'),$agencyActor);
@@ -76,7 +76,7 @@ if (preg_match('/^agencyApprove([1-9][0-9]*)_([1-9][0-9]*)_([1-9][0-9]*)$/D',(st
     if ($result['state']==='claimed') {
         \AchBot\Telegram\Conversation\removeReplyKeyboard(achbotMessage('legacy_messages.saved_successfuly'),$agencyActor);
         achbotOperationalReportDispatch($connection,$result['ref'],8.0);
-        try {editKeys(json_encode(['inline_keyboard'=>[[['text'=>achbotMessage('legacy_buttons.approved'),'callback_data'=>'wizwizch']]]],JSON_THROW_ON_ERROR),(int)$m[3]);}
+        try {editKeys(json_encode(['inline_keyboard'=>[[achbotInlineButton(achbotMessage('legacy_buttons.approved'),'wizwizch')]]],JSON_THROW_ON_ERROR),(int)$m[3]);}
         catch(Throwable $ignored){}
     } elseif ($result['editor_closed']??false)
         \AchBot\Telegram\Conversation\removeReplyKeyboard(achbotMessage('legacy_messages.config_not_found'),$agencyActor);

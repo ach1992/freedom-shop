@@ -24,7 +24,7 @@ function achbotBroadcastCleanupStatusText(array $row): string {
         'removed_m'=>number_format((int)$row['removed_messages']),'planned_m'=>number_format((int)$row['planned_messages'])]);
 }
 function achbotBroadcastCleanupButton(string $text,string $action): array {
-    return [['text'=>$text,'callback_data'=>$action]];
+    return [achbotInlineButton($text,$action)];
 }
 function achbotBroadcastCleanupEmit(int $actor,?int $message,string|array $body,array $rows,?int $replyTo=null): ?int {
     $keys=json_encode(['inline_keyboard'=>$rows],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);

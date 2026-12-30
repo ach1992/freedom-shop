@@ -54,7 +54,7 @@ if(preg_match('/\AincreaseADay([1-9][0-9]{0,9})\z/D', $data, $match)){
         else $price = (string)$price . \achbotMessage('labels.currency_toman_suffix');
         $keyboard[] = [['text' => \achbotMessage('renewal.extensions.button.fbb9f61105', ['title' => $title, 'price' => $price]), 'callback_data' => "selectPlanDayIncrease{$match[1]}_$id"]];
     }
-    $keyboard[] = [['text' => \achbotMessage('legacy_buttons.back_button'), 'callback_data' => "orderDetails{$match[1]}"]];
+    $keyboard[] = [\achbotInlineButton(\achbotMessage('legacy_buttons.back_button'),"orderDetails{$match[1]}")];
     editText($message_id, \achbotMessage('renewal.extensions.message.c2bde2a3e0'), json_encode([
             'inline_keyboard' => $keyboard
         ]));
@@ -180,7 +180,7 @@ if (preg_match('/^increaseAVolume([1-9][0-9]{0,9})$/D', $data, $match)) {
 
         $keyboard[] = [['text' => \achbotMessage('renewal.extensions.button.249377f2b7', ['title' => $title, 'price' => $price]), 'callback_data' => "increaseVolumePlan{$match[1]}_{$id}"]];
     }
-    $keyboard[] = [['text' => \achbotMessage('legacy_buttons.back_button'), 'callback_data' => "orderDetails{$match[1]}"]];
+    $keyboard[] = [\achbotInlineButton(\achbotMessage('legacy_buttons.back_button'),"orderDetails{$match[1]}")];
     $res = editText($message_id, \achbotMessage('renewal.extensions.message.ab954c63e6'), json_encode([
         'inline_keyboard' => $keyboard
     ]));

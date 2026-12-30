@@ -908,13 +908,13 @@ function achbotPayUxStatusKeyboard(string $hash,?array $pay=null,?array $attempt
             achbotPayUxHostedProvider((string)($attempt['provider']??''));
         if ($hosted && achbotPayUxHostedLinkOpen($pay,$attempt)) {
             $url=achbotPayUxHostedLink((string)$attempt['provider'],$hash,(string)($GLOBALS['botUrl']??''));
-            if ($url!==null) $rows[]=[['text'=>achbotMessage('payment.pre_payment.button.f81a8cfcdd'),'url'=>$url]];
+            if ($url!==null) $rows[]=[achbotInlineButton(achbotMessage('payment.pre_payment.button.f81a8cfcdd'),$url,url:true)];
         }
         $previous=$hosted && in_array(achbotPayUxState($pay,$attempt),['expired','service_superseded','needs_review'],true);
         $rows[] = [['text'=>achbotMessage($previous?'payment.payment_lifecycle.previous_payment_review':
             'payment.payment_lifecycle.pay_ux_status_keyboard.button.9e25b02e86'),'callback_data'=>'ps_'.$hash]];
     }
-    $rows[] = [['text'=>\achbotMessage('labels.home'),'callback_data'=>!$draftClosed && preg_match('/^[A-Za-z0-9_-]{1,50}$/D',$hash)?'ph_'.$hash:'mainMenu']];
+    $rows[] = [\achbotInlineButton(\achbotMessage('labels.home'),!$draftClosed && preg_match('/^[A-Za-z0-9_-]{1,50}$/D',$hash)?'ph_'.$hash:'mainMenu')];
     return json_encode(['inline_keyboard'=>$rows],JSON_UNESCAPED_UNICODE);
 }
 

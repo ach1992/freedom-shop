@@ -47,14 +47,14 @@ function achbotBroadcastActionProgressRows(mysqli_result $res,string $txt,int $p
         $txt=\achbotCompose($txt, \achbotMessage('broadcast.routes.pm_noop.title_group.1f33f97a14',['title'=>$title,'group'=>$group]));
         $txt=\achbotCompose($txt, \achbotMessage('broadcast.routes.pm_noop.txt.668fbd01f4'));
         if ($st==1 || $st==2) {
-            $kb[]=[['text'=>\achbotMessage('broadcast.routes.pm_noop.button.446d9430a8',['jid'=>$jid]),'callback_data'=>"jobCancel_$jid"]];
+            $kb[]=[\achbotInlineButton(\achbotMessage('broadcast.routes.pm_noop.button.446d9430a8',['jid'=>$jid]),"jobCancel_$jid")];
         }
     }
     $nav=[];
-    if ($page>0) $nav[]=['text'=>\achbotMessage('broadcast.routes.broadcast_start.button.4210cf7432'),'callback_data'=>$pagePrefix.($page-1)];
-    if ($page<$maxPage) $nav[]=['text'=>\achbotMessage('broadcast.routes.broadcast_start.button.876ba507e6'),'callback_data'=>$pagePrefix.($page+1)];
+    if ($page>0) $nav[]=\achbotInlineButton(\achbotMessage('broadcast.routes.broadcast_start.button.4210cf7432'),$pagePrefix.($page-1));
+    if ($page<$maxPage) $nav[]=\achbotInlineButton(\achbotMessage('broadcast.routes.broadcast_start.button.876ba507e6'),$pagePrefix.($page+1));
     if ($nav) $kb[]=$nav;
-    $kb[]=[['text'=>\achbotMessage('legacy_buttons.back_button'),'callback_data'=>$back]];
+    $kb[]=[\achbotInlineButton(\achbotMessage('legacy_buttons.back_button'),$back)];
     return [$txt,$kb];
 }
 
@@ -439,7 +439,7 @@ if(preg_match('/^jobsStatus_(\d+)$/', $data, $m) && ($from_id == $admin || $user
     if(!$res || $res->num_rows == 0){
         sendMessage(\achbotMessage('broadcast.routes.pm_noop.message.9bdefaee4b'), json_encode([
             'inline_keyboard'=>[
-                [['text'=>\achbotMessage('legacy_buttons.back_button'),'callback_data'=>$historyBack]],
+                [\achbotInlineButton(\achbotMessage('legacy_buttons.back_button'),$historyBack)],
             ]
         ]), 'HTML');
         return;

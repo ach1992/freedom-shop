@@ -113,7 +113,8 @@ function labels(string|array $text,array $icons,bool $managed=false): string|arr
     }
     if ($text['type']==='custom_emoji')
         return new P\RichLabel($text['alternative_text'],true,customId:$text['custom_emoji_id']);
-    if (!in_array($text['type'],['code','url'],true)) $text['text']=labels($text['text'],$icons,$managed);
+    $text['text']=in_array($text['type'],['code','url'],true)
+        ?labels($text['text'],[],false):labels($text['text'],$icons,$managed);
     return $text;
 }
 

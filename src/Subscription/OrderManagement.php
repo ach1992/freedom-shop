@@ -214,10 +214,10 @@ function showOrderManagementPanel($order, $msgId = null,string $notice=''){
         [["text" => \achbotMessage('admin_settings.management.local_expiry'), "callback_data" => "changeExpireDate_{$order['id']}"]],
         [
             ["text" => \achbotMessage('subscription.order_management.show_order_management_panel.button.8824464622'), "callback_data" => "changeServerId_{$order['id']}"],
-            ["text" => \achbotMessage('admin_settings.management.local_plan'), "callback_data" => "changeFileId_{$order['id']}_{$order['server_id']}"]
+            \achbotInlineButton(\achbotMessage('admin_settings.management.local_plan'),"changeFileId_{$order['id']}_{$order['server_id']}")
         ],
-		[["text" => \achbotMessage('subscription.order_management.show_order_management_panel.button.72e5322e9a', ['agentStatus' => $agentStatus]), "callback_data" => "toggleOrderAgent_{$order['id']}_".((int)$order['agent_bought']===1?0:1)]],
-        [["text"=>$warning['label'],"callback_data"=>"orderWarningStatus_{$order['id']}"]],
+		[\achbotInlineButton(\achbotMessage('subscription.order_management.show_order_management_panel.button.72e5322e9a', ['agentStatus' => $agentStatus]),"toggleOrderAgent_{$order['id']}_".((int)$order['agent_bought']===1?0:1))],
+        [\achbotInlineButton($warning['label'],"orderWarningStatus_{$order['id']}")],
 		[["text" => \achbotMessage('subscription.order_management.show_order_management_panel.button.bf169ddbf3'), "callback_data" => "quickUserOrderDetails_{$order['id']}"]],
         [["text" => \achbotMessage('labels.back_to_admin'), "callback_data" => "managePanel"]],
     ];

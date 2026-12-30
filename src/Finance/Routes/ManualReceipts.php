@@ -75,11 +75,9 @@ if (preg_match('/^apiEvidenceResume_([1-9][0-9]{0,17})$/D',
         require_once __DIR__.'/../GatewayClient.php';
         $serviceId=(int)($pay['checkout_operation_id']??0);
         if ($serviceId>0 && achbotServiceAttentionCaseOpen($connection,$serviceId))
-            array_unshift($rows,[['text'=>achbotMessage('automatic_gateway_review.open_case'),
-                'callback_data'=>'attentionService_'.$serviceId]]);
+            array_unshift($rows,[achbotInlineButton(achbotMessage('automatic_gateway_review.open_case'),'attentionService_'.$serviceId)]);
         elseif (!in_array($outcome,['confirmed','settled'],true) && achbotGatewayAttentionCaseOpen($connection,$payId))
-            array_unshift($rows,[['text'=>achbotMessage('automatic_gateway_review.redrive_cancel'),
-                'callback_data'=>'attentionCase_'.$payId]]);
+            array_unshift($rows,[achbotInlineButton(achbotMessage('automatic_gateway_review.redrive_cancel'),'attentionCase_'.$payId)]);
         $buttons=json_encode(['inline_keyboard'=>$rows],
             JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
         require_once __DIR__.'/../AttentionMessages.php';
@@ -204,9 +202,7 @@ if (preg_match('/^declineActionReason_(.+)_(\d+)$/', (string)($userInfo['step']?
         alert(\achbotMessage('manual_payment.manual_receipts.alert.872f260882'));
         return;
     }
-    $retryButton=json_encode(['inline_keyboard'=>[[['text'=>
-        \achbotMessage('manual_payment.manual_receipts.button.e3517e568b'),
-        'url'=>"https://t.me/$botUsername?start=restart_$hash_id"]]]],
+    $retryButton=json_encode(['inline_keyboard'=>[[\achbotInlineButton(\achbotMessage('manual_payment.manual_receipts.button.e3517e568b'),"https://t.me/$botUsername?start=restart_$hash_id",url:true)]]],
         JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
     // The reason is administrator-authored HTML data, never markup. Preserve
     // it in full; only a display-only subscription name may be shortened.
@@ -338,7 +334,7 @@ if (is_string($data) &&
     // Do not claim or mark a failed/unknown callback as committed.
     if ($status==='changed' || $status==='already') {
         $doneKeys=json_encode(['inline_keyboard'=>[
-            [['text'=>\achbotMessage('manual_payment.manual_receipts.button.85f4d0ad41', ['m_1' => $m[1]]),'callback_data'=>"wizwizch"]]
+            [\achbotInlineButton(\achbotMessage('manual_payment.manual_receipts.button.85f4d0ad41', ['m_1' => $m[1]]),"wizwizch")]
         ]]);
         editKeys($doneKeys,$message_id,$chat_id);
     }

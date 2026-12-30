@@ -73,16 +73,13 @@ function achbotPaymentApiAdminRows(string $method,array $keys,array $states): ar
     $suffix=$sms?'sms':'gift';
     return [
         [
-            ['text'=>($states[$flag]??'off')==='on'
-                ? \achbotMessage('legacy_buttons.on') : \achbotMessage('legacy_buttons.off'),
-             'callback_data'=>'changeGateWays'.$flag],
-            ['text'=>achbotMessage('payment_settings.api.'.$suffix.'_verify'),
-             'callback_data'=>'wizwizch']
+            achbotInlineButton(($states[$flag]??'off')==='on'
+                ? \achbotMessage('legacy_buttons.on') : \achbotMessage('legacy_buttons.off'),'changeGateWays'.$flag),
+            achbotInlineButton(achbotMessage('payment_settings.api.'.$suffix.'_verify'),'wizwizch')
         ],
-        [['text'=>achbotMessage('payment_settings.api.'.$suffix.'_settings').' - '.
+        [achbotInlineButton(achbotMessage('payment_settings.api.'.$suffix.'_settings').' - '.
              achbotMessage(achbotPaymentEvidenceSettingsValid($method,$keys)
-                 ? 'payment_settings.api.configured' : 'payment_settings.api.incomplete'),
-          'callback_data'=>$sms?'changePaymentKeysApiSms':'changePaymentKeysApiGift']]
+                 ? 'payment_settings.api.configured' : 'payment_settings.api.incomplete'),$sms?'changePaymentKeysApiSms':'changePaymentKeysApiGift')]
     ];
 }
 function achbotPaymentApiAdminFieldValue(array $keys,string $field): string {
@@ -129,8 +126,7 @@ function achbotPaymentApiAdminPage(string $method,bool $advanced=false): array {
             $rows[]=[
                 ['text'=>achbotPaymentApiAdminFieldValue($keys,$field),
                  'callback_data'=>'changePaymentKeys'.$field],
-                ['text'=>achbotMessage('payment_settings.api.field.'.$field),
-                 'callback_data'=>'changePaymentKeys'.$field]
+                achbotInlineButton(achbotMessage('payment_settings.api.field.'.$field),'changePaymentKeys'.$field)
             ];
         }
         if (!$advanced) $rows[]=[[
@@ -138,9 +134,8 @@ function achbotPaymentApiAdminPage(string $method,bool $advanced=false): array {
             'callback_data'=>$sms?'changePaymentKeysApiSmsAdvanced':'changePaymentKeysApiGiftAdvanced'
         ]];
     }
-    $rows[]=[['text'=>achbotMessage('legacy_buttons.back_button'),
-        'callback_data'=>$advanced
-            ? ($sms?'changePaymentKeysApiSms':'changePaymentKeysApiGift') : 'gateWays_Channels']];
+    $rows[]=[achbotInlineButton(achbotMessage('legacy_buttons.back_button'),$advanced
+            ? ($sms?'changePaymentKeysApiSms':'changePaymentKeysApiGift') : 'gateWays_Channels')];
     return ['text'=>$text,'keyboard'=>json_encode(['inline_keyboard'=>$rows],
         JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR)];
 }

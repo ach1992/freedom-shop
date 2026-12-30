@@ -555,7 +555,7 @@ function achbotManualReceiptKeyboard(array $pay,array $attempt): string {
         $intent=achbotManualIntentDecode((string)$attempt['checkout_url'],'gift_card');
         $url=$intent['seller_url']??null;
         if (is_string($url) && achbotManualGiftSellerUrlValid($url))
-            $row[]=['text'=>achbotMessage('telegram.markup.receipt_and_cancel.button.4595a70ab5'),'url'=>$url];
+            $row[]=achbotInlineButton(achbotMessage('telegram.markup.receipt_and_cancel.button.4595a70ab5'),$url,url:true);
     }
     return inlineKeyboard([$row,[['text'=>achbotMessage('legacy_buttons.cancel'),
         'callback_data'=>$action['cancel']]]]);
@@ -637,23 +637,23 @@ function buildAdminKeyboardWithStats(
 
     return inlineKeyboard([
         [
-            ['text' => \achbotMessage('legacy_buttons.decline'), 'callback_data' => $declineCb],
-            ['text' => \achbotMessage('legacy_buttons.approve'), 'callback_data' => $approveCb],
+            \achbotInlineButton(\achbotMessage('legacy_buttons.decline'),$declineCb),
+            \achbotInlineButton(\achbotMessage('legacy_buttons.approve'),$approveCb),
         ],
         [
             ['text' => $approvedCount . \achbotMessage('manual_payment.receipt_helpers.build_admin_keyboard_with_stats.text.839cad204e'), 'callback_data' => "noop_okc_{$hashId}"],
-            ['text' => \achbotMessage('manual_payment.receipt_helpers.build_admin_keyboard_with_stats.button.30b0414601'), 'callback_data' => "noop_ok_{$hashId}"],
+            \achbotInlineButton(\achbotMessage('manual_payment.receipt_helpers.build_admin_keyboard_with_stats.button.30b0414601'),"noop_ok_{$hashId}"),
         ],
         [
             ['text' => $declinedCount . \achbotMessage('manual_payment.receipt_helpers.build_admin_keyboard_with_stats.text.839cad204e'), 'callback_data' => "noop_badc_{$hashId}"],
-            ['text' => \achbotMessage('manual_payment.receipt_helpers.build_admin_keyboard_with_stats.button.c2c33e1499'), 'callback_data' => "noop_bad_{$hashId}"],
+            \achbotInlineButton(\achbotMessage('manual_payment.receipt_helpers.build_admin_keyboard_with_stats.button.c2c33e1499'),"noop_bad_{$hashId}"),
         ],
         [
             ['text' => number_format($approvedSum) . \achbotMessage('labels.currency_toman_suffix'), 'callback_data' => "noop_sumv_{$hashId}"],
 			['text' => \achbotMessage('manual_payment.receipt_helpers.build_admin_keyboard_with_stats.button.e892623fb9'), 'callback_data' => "noop_sum_{$hashId}"],
         ],
         [
-            ['text' => \achbotMessage('manual_payment.receipt_helpers.build_admin_keyboard_with_stats.hash_id.286c7d3faf', ['hashId' => $hashId]), 'callback_data' => "noop_{$hashId}"]
+            \achbotInlineButton(\achbotMessage('manual_payment.receipt_helpers.build_admin_keyboard_with_stats.hash_id.286c7d3faf', ['hashId' => $hashId]),"noop_{$hashId}")
         ],
     ]);
 }

@@ -99,7 +99,7 @@ if(preg_match('/plansList(\d+)/', $data,$match) && achbotAdminCanFor($connection
         $sid=(int)$match[1];
         editText($message_id,\achbotMessage('plans.administration.edit_custom_plan.alert.1633521d7d'),json_encode(['inline_keyboard'=>[
             [['text'=>\achbotMessage('admin_settings.management.add_plan'),'callback_data'=>'newPlanForServer'.$sid]],
-            [['text'=>\achbotMessage('legacy_buttons.back_button'),'callback_data'=>'showServerSettings'.$sid.'_0']]
+            [\achbotInlineButton(\achbotMessage('legacy_buttons.back_button'),'showServerSettings'.$sid.'_0')]
         ]],JSON_UNESCAPED_UNICODE));
         exit;
     }else {
@@ -181,10 +181,8 @@ if(preg_match('/^wizwizplandelete([1-9][0-9]*)$/D',(string)$data,$match) &&
         $confirmation=achbotAdminIntentIssue($connection,(int)$from_id,(int)$admin,
             'plan',$planId,$update,(string)$data);
         $keys=json_encode(['inline_keyboard'=>[
-            [['text'=>\achbotMessage('admin_settings.config.get_plan_details_keys.button.c3a5bc0cbd'),
-              'callback_data'=>$confirmation]],
-            [['text'=>\achbotMessage('legacy_buttons.back_button'),'callback_data'=>
-              str_replace('confirmDeletePlan','cancelDeletePlan',$confirmation)]]
+            [\achbotInlineButton(\achbotMessage('admin_settings.config.get_plan_details_keys.button.c3a5bc0cbd'),$confirmation)],
+            [\achbotInlineButton(\achbotMessage('legacy_buttons.back_button'),str_replace('confirmDeletePlan','cancelDeletePlan',$confirmation))]
         ]],JSON_UNESCAPED_UNICODE);
         editText($message_id,\achbotMessage('admin_settings.management.plan_delete_confirm'),$keys,'HTML');
     } catch (Throwable $error) {

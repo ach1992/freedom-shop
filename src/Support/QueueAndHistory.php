@@ -23,10 +23,10 @@ function achbotTicketPage(mysqli $db,int $actor,bool $staff,string $type,int $of
 function achbotTicketListKeys(array $ticket,bool $staff): string {
     $id=(int)$ticket['id'];$scope=$staff?'s':'c';$rows=[];
     if ((int)$ticket['state']!==2) $rows[]=[
-        ['text'=>($staff?achbotMessage('support.admin_reply.button.173875ae6b'):achbotMessage('support.admin_reply.button.173875ae6b')),'callback_data'=>'closeTicket_'.$scope.'_'.$id],
-        ['text'=>($staff?achbotMessage('support.create_ticket.button.3b90dccc67'):achbotMessage('support.admin_reply.button.f8a34e79d9')),'callback_data'=>($staff?'reply_':'replySupport_').$id]
+        achbotInlineButton(achbotMessage('support.admin_reply.button.173875ae6b'),'closeTicket_'.$scope.'_'.$id),
+        achbotInlineButton(($staff?achbotMessage('support.create_ticket.button.3b90dccc67'):achbotMessage('support.admin_reply.button.f8a34e79d9')),($staff?'reply_':'replySupport_').$id)
     ];
-    $rows[]=[['text'=>($staff?achbotMessage('support.customer_conversation.user_all_tickets.button.2f9a0fbfd0'):achbotMessage('support.customer_conversation.user_all_tickets.button.2f9a0fbfd0')),'callback_data'=>'latestMsg_'.$scope.'_'.$id]];
+    $rows[]=[achbotInlineButton(achbotMessage('support.customer_conversation.user_all_tickets.button.2f9a0fbfd0'),'latestMsg_'.$scope.'_'.$id)];
     return achbotTicketKeys($rows);
 }
 function achbotTicketAuthor($type): string {
@@ -70,8 +70,7 @@ function achbotTicketList(mysqli $db,int $actor,bool $staff,string $type,int $of
     }
     foreach (array_slice($rows,0,5) as $row) achbotTicketListRender($actor,$row,$staff);
     if (count($rows)>5) sendMessage(achbotMessage('support.customer_conversation.user_all_tickets.text.7555aab9b2'),
-        achbotTicketKeys([[['text'=>achbotMessage('support.customer_conversation.user_all_tickets.button.29582a35e0'),
-            'callback_data'=>'moreTicket_'.($staff?'s':'c').'_'.$type.'_'.($offset+5)]]]),'HTML',$actor);
+        achbotTicketKeys([[achbotInlineButton(achbotMessage('support.customer_conversation.user_all_tickets.button.29582a35e0'),'moreTicket_'.($staff?'s':'c').'_'.$type.'_'.($offset+5))]]),'HTML',$actor);
 }
 function achbotTicketHistory(mysqli $db,int $actor,int $id,bool $staff): void {
     if (!achbotTicketRow($db,$actor,$id,$staff)) {achbotAdminDeny();return;}

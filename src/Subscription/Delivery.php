@@ -50,10 +50,7 @@ function achbotPurchaseRenderPacket(string $provider,array $native,array $botSta
     if ($u !== '') {
         $keys = json_encode([
             'inline_keyboard' => [
-                [[
-                    'text' => $btnText,
-                    'url'  => "https://t.me/{$u}?start=mainMenu"
-                ]]
+                [\achbotInlineButton($btnText,"https://t.me/{$u}?start=mainMenu",url:true)]
             ]
         ], JSON_UNESCAPED_UNICODE);
     } else {

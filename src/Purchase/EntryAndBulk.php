@@ -101,7 +101,7 @@ if(preg_match('/\AcreateAccCategory([1-9][0-9]*)_([1-9][0-9]*)\z/D',$data,$match
             $name = $file['title'];
             $keyboard[] = Authored::label('plan',(int)$id,$name)+['callback_data' => "createAccPlan{$id}"];
         }
-        $keyboard[] = ['text' => \achbotMessage('legacy_buttons.back_to_main'), 'callback_data' => "createAccServer$sid"];
+        $keyboard[] = \achbotInlineButton(\achbotMessage('legacy_buttons.back_to_main'),"createAccServer$sid");
         $keyboard = array_chunk($keyboard,1);
         editText($message_id, \achbotMessage('legacy_messages.buy_sub_select_plan'), json_encode(['inline_keyboard'=>$keyboard]));
     }

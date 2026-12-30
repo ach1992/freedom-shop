@@ -996,6 +996,86 @@ foreach ($line as $glyph=>$id) {
     requireSame(['text'=>'label','callback_data'=>'myInfo','icon_custom_emoji_id'=>$outline[$glyph]],$button,'Outline action');
     requireSame($message,prepare('sendMessage',$message,false),'full fallback');
 }
+// Fixed captions on mixed callbacks and hosted URLs must be marked at the
+// producer. An unmarked sibling with identical bytes is still literal.
+require_once __DIR__.'/../src/Purchase/CheckoutPresentation.php';
+require_once __DIR__.'/../src/Finance/ReceiptMethods.php';
+require_once __DIR__.'/../src/Finance/PaymentLifecycle.php';
+$methods=array_keys(achbotCheckoutMenuMethods());
+$assertButtons=static function(array $rows,string $why) use($outline) {
+    $packet=['reply_markup'=>json_encode(['inline_keyboard'=>$rows],JSON_THROW_ON_ERROR)];
+    $original=json_decode(prepare('sendMessage',$packet,false)['reply_markup'],true)['inline_keyboard'];
+    foreach (['sendMessage','sendRichMessage','editMessageText','editMessageCaption','editMessageReplyMarkup'] as $method) {
+        $wire=json_decode(prepare($method,$packet)['reply_markup'],true)['inline_keyboard'];
+        foreach ($rows as $i=>$row) foreach ($row as $j=>$button) {
+            unset($button['_ach_icon']);
+            requireSame($button,$original[$i][$j],$why.' exact Unicode');
+            if (preg_match('/\A *(\X) *(.*)\z/us',$button['text'],$m) && isset($outline[$m[1]]) && trim($m[2])!=='') {
+                $button['text']=$m[2];
+                $button['icon_custom_emoji_id']=$outline[$m[1]];
+            }
+            requireSame($button,$wire[$i][$j],$why.' '.$method);
+        }
+    }
+};
+foreach ([[],array_fill_keys($methods,true)] as $needed) {
+    $rows=achbotCheckoutPaymentKeyboard('standard','fixture',100,$methods,'https://test.invalid',$needed);
+    requireSame(7,count($rows),'registered checkout methods');
+    $assertButtons($rows,'checkout');
+    foreach (achbotCheckoutMenuMethods() as $definition) foreach ($definition['choices'] as $tag=>$choice) {
+        $assertButtons([[achbotPhoneCheckoutButton($tag,'fixture','https://test.invalid',$needed)]],'network');
+    }
+}
+$assertButtons(achbotCheckoutPaymentKeyboard('standard','fixture',100,['wallet'],'https://test.invalid',[],null,
+    ['W'=>['price'=>0]]),'discounted wallet');
+[, $detailKeys]=achbotCatalogueDetailProjection(['plan'=>['id'=>5,'catid'=>12,'server_id'=>30],
+    'view'=>['pages'=>['one','two','three']]],'none','standard',1);
+$assertButtons(json_decode($detailKeys,true)['inline_keyboard'],'plan navigation');
+require_once __DIR__.'/../src/Support/QueueAndHistory.php';
+require_once __DIR__.'/../src/Finance/PromotionEditor.php';
+require_once __DIR__.'/../src/Storage/Routes.php';
+require_once __DIR__.'/../src/Admin/ManagementFlow.php';
+require_once __DIR__.'/source_scan.php';
+eval(str_replace('__DIR__',var_export(dirname(__DIR__),true),achbotExtractFunction(__DIR__.'/../config.php','getBotReportKeys')));
+$assertButtons(json_decode(getBotReportKeys(),true)['inline_keyboard'],'staff report menu');
+foreach ([true,false] as $staff)
+    $assertButtons(json_decode(achbotTicketListKeys(['id'=>15,'state'=>1],$staff),true)['inline_keyboard'],'ticket');
+foreach (['📃','◻️','⬜','✅'] as $icon) {
+    requireSame(true,isset($outline[$icon]),'selection mapping '.$icon);
+    $assertButtons([[achbotPromotionButton($icon.' label','promoG_token_toggle_5')]],'selection state');
+}
+$assertButtons([achbotStorageBack(),achbotStorageButton(achbotMessage('storage.inventory'),'st|i|0')],'storage');
+$assertButtons(achbotManagementChoices(['nonce'=>'a','rev'=>2,'choices'=>[['id'=>1,'name'=>'test']]], [1]),'selected target');
+$assertButtons([[achbotInlineButton(achbotMessage('purchase.catalogue.button.05c3a1e3f4'),'dsc_fixture')]],'padded coupon');
+$control=achbotMessage('labels.delete');
+$fixed=achbotInlineButton($control,'wizwizch');
+$raw=['text'=>$control,'callback_data'=>'wizwizch'];
+$rows=[[$raw,$fixed,achbotInlineButton('✅','wizwizch'),achbotInlineButton('🧑‍💻 label','wizwizch')]];
+$wire=['reply_markup'=>json_encode(['inline_keyboard'=>$rows])];
+$expected=$rows;
+$expected[0][1]=$raw;
+$read=static fn($packet)=>json_decode($packet['reply_markup'],true)['inline_keyboard'];
+requireSame($expected,$read(prepare('sendMessage',$wire,false)),'all marker-free originals');
+$expected[0][1]=['text'=>substr($control,strlen('🗑 ')),'callback_data'=>'wizwizch','icon_custom_emoji_id'=>$outline['🗑']];
+requireSame($expected,$read(prepare('sendMessage',$wire)),'identical caption/action, distinct provenance');
+$achbotTelegramPresentation['inline_emoji_ids']['🗑']='987';
+$expected[0][1]['icon_custom_emoji_id']='987';
+requireSame($expected,$read(\AchBot\Telegram\Presentation\CatalogOffsets::duringDelivery([],
+    static fn()=>prepare('sendPhoto',$wire))),'current Outline palette on delayed controls');
+$achbotTelegramPresentation['inline_emoji_ids']=$outline;
+$achbotTelegramDiagnosticContext=['exact_markup'=>true];
+requireSame($raw,$read(prepare('editMessageText',$wire))[0][1],'exact markup has no automatic rewrite');
+unset($achbotTelegramDiagnosticContext);
+$seen=[];
+dispatch('sendMessage',$wire,static function($packet)use(&$seen) {
+    $seen[]=$packet;
+    return ['ok'=>false,'error_code'=>400,'description'=>'Bad Request: custom emoji invalid'];
+},static fn()=>true);
+requireSame(2,count($seen),'one definite button fallback');
+requireSame($raw,$read($seen[1])[0][1],'ordinary retry retains Unicode');
+$seen=[];
+dispatch('sendMessage',$wire,static function($packet)use(&$seen){$seen[]=$packet;return null;},static fn()=>true);
+requireSame(1,count($seen),'ambiguous button send never repeated');
 $cancel=achbotMessage('legacy_buttons.cancel');
 $short=preg_replace('/^\X +/u','',$cancel);
 $phone=achbotMessage('phone_assurance.contact_button');

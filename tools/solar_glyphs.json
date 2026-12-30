@@ -80,6 +80,7 @@
   "♾️": "infinity",
   "📷": "camera",
   "📄": "document",
+  "📃": "document",
   "💠": "diamond",
   "🛂": "user-security",
   "✉️": "mail",
@@ -169,6 +170,8 @@
   "🔕": "notification-off",
   "😑": "sad",
   "▫️": "square",
+  "◻️": "square",
+  "⬜": "square",
   "❗": "alert",
   "🙂": "happy",
   "☹️": "sad"

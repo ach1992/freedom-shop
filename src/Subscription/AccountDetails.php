@@ -190,8 +190,8 @@ function remainingTimeLabel(array $traffic,int $now): string {
 
 function orderDetailMetadataRow(string $value,string $label): array {
     return [
-        ['text'=>$value,'callback_data'=>'wizwizch'],
-        ['text'=>$label,'callback_data'=>'wizwizch'],
+        \achbotInlineButton($value,'wizwizch'),
+        \achbotInlineButton($label,'wizwizch'),
     ];
 }
 
@@ -303,10 +303,10 @@ function orderAutoRenewRow(array $order,array $detail,array $botState,string $ca
     if ((int)($order['status']??0)===1 && ($autoRenew==='on' ||
         (!$detail['uncertain'] && $detail['actionable'] && $detail['mutationEligible'] &&
             $detail['planActions']['paid']!==null && ($botState['renewAutoState']??"off")=="on"))) {
-        return [[
-            'text'=>($autoRenew=="on" ? \achbotMessage('subscription.account_details.get_user_order_detail_keys.text.ed76444585') : \achbotMessage('subscription.account_details.get_user_order_detail_keys.text.fb6d00ad8d')),
-            'callback_data'=>$callback
-        ]];
+        $label=$autoRenew==='on'
+            ?\achbotMessage('subscription.account_details.get_user_order_detail_keys.text.ed76444585')
+            :\achbotMessage('subscription.account_details.get_user_order_detail_keys.text.fb6d00ad8d');
+        return [\achbotInlineButton($label,$callback)];
     }
     return null;
 }
@@ -358,10 +358,7 @@ function getUserOrderDetailKeys($id, $offset = 0, ?object $provenRemote=null){
 
     // State change and destructive deletion are distinct controls.
     if (!$uncertain && $actionable && $mutationEligible) {
-        if ($canToggle) $keyboard[]=[[
-            'text'=>($enableBool?\achbotMessage('legacy_buttons.disable_config'):\achbotMessage('legacy_buttons.enable_config')),
-            'callback_data'=>"changeUserConfigState".$order['id']
-        ]];
+        if ($canToggle) $keyboard[]=[\achbotInlineButton(($enableBool?\achbotMessage('legacy_buttons.disable_config'):\achbotMessage('legacy_buttons.enable_config')),"changeUserConfigState".$order['id'])];
         $keyboard[]=[[
             'text'=>\achbotMessage('legacy_buttons.delete_config'),
             'callback_data'=>"delUserConfig".$order['id']

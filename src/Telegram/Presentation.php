@@ -568,10 +568,19 @@ function decoratedBlocks(array $node,array $ids,array $styles,int $depth=0,array
 /** Central capture for both form-encoded and multipart Bot API requests. */
 function prepare(string $method, array $payload, bool $useEmoji=true): array {
     $options = policy();
+    $catalog=($options['catalog_emoji_enabled']??false)===true;
+    $exact=!empty($GLOBALS['achbotTelegramDiagnosticContext']['exact_markup']);
+    $keyboard=isset($payload['reply_markup']) && in_array($method,[
+        'sendMessage','sendRichMessage','editMessageText','sendPhoto','sendDocument','sendVideo',
+        'sendAudio','sendVoice','sendAnimation','editMessageCaption','editMessageReplyMarkup'
+    ],true);
+    // Outline is reserved for Inline buttons, independent of message format.
+    $inline=[];
+    if ($useEmoji && $keyboard && !$exact && ($options['premium_emoji_enabled']??false)===true)
+        $inline=emojiIds(['premium_emoji_enabled'=>true,'premium_emoji_ids'=>$options['inline_emoji_ids']??[]]);
     $payload=Authored::project($payload,$useEmoji && ($options['premium_emoji_enabled']??false)===true,
-        ($options['catalog_emoji_enabled']??false)===true || array_key_exists('premium_emoji_owner_id',$options));
-    if (($options['catalog_emoji_enabled']??false)===true &&
-        !empty($GLOBALS['achbotTelegramDiagnosticContext']['exact_markup'])) return $payload;
+        $catalog || array_key_exists('premium_emoji_owner_id',$options),$catalog?$inline:[]);
+    if ($catalog && $exact) return $payload;
     $ids = $useEmoji ? emojiIds($options) : [];
     $homeIcons=[];
     if ($useEmoji && isset($payload['rich_message'],$options['premium_emoji_owner_id']) &&
@@ -584,10 +593,6 @@ function prepare(string $method, array $payload, bool $useEmoji=true): array {
         if (is_array($options['rich_label_icons']??null))
             $labels=array_filter($options['rich_label_icons'],'is_array')+$ids;
     }
-    // Outline is reserved for Inline buttons, independent of message format.
-    $inline=[];
-    if ($useEmoji && isset($payload['reply_markup']) && ($options['premium_emoji_enabled']??false)===true)
-        $inline=emojiIds(['premium_emoji_enabled'=>true,'premium_emoji_ids'=>$options['inline_emoji_ids']??[]]);
     if (!$explicit && !$labels && !$inline && !$homeIcons && ($options['button_styles_enabled'] ?? false) !== true) return $payload;
 
     $field = match ($method) {
@@ -608,11 +613,7 @@ function prepare(string $method, array $payload, bool $useEmoji=true): array {
         if ($blocks!==$rich['blocks'])
             $payload=array_replace($payload,['rich_message'=>array_replace($rich,['blocks'=>$blocks])]);
     }
-    if (isset($payload['reply_markup']) && in_array($method, [
-        'sendMessage','sendRichMessage','editMessageText','sendPhoto','sendDocument','sendVideo',
-        'sendAudio','sendVoice','sendAnimation','editMessageCaption',
-        'editMessageReplyMarkup'
-    ], true)) {
+    if ($keyboard) {
         $payload['reply_markup'] = decoratedMarkup($payload['reply_markup'], $options, $ids, $inline);
     }
     return $payload;

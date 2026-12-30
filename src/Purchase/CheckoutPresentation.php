@@ -27,12 +27,12 @@ function achbotPhoneCheckoutButton(string $tag,string $hash,string $botUrl,array
     $method=$choice['method'];
     $label=($choice['label'])();
     if (achbotPhoneCheckoutChoiceNeeds($needed,$tag))
-        return ['text'=>$label.achbotMessage('phone_assurance.required_suffix'),'callback_data'=>'pv_'.$tag.'_'.$hash];
+        return achbotInlineButton($label.achbotMessage('phone_assurance.required_suffix'),'pv_'.$tag.'_'.$hash);
     if ($choice['kind']==='hosted') {
         $url=achbotPayUxHostedLink($method,$hash,$botUrl);
-        return $url===null?null:['text'=>$label,'url'=>$url];
+        return $url===null?null:achbotInlineButton($label,$url,url:true);
     }
-    return ['text'=>$label,'callback_data'=>$choice['callback_prefix'].$hash];
+    return achbotInlineButton($label,$choice['callback_prefix'].$hash);
 }
 
 /** Shared payment rows for every current checkout. Preserve OFF behavior
@@ -48,7 +48,7 @@ function achbotCheckoutPaymentKeyboard(string $mode,string $hash,int $amount,arr
             'day'=>achbotMessage('renewal.free_confirmation.day'),
             'volume'=>achbotMessage('renewal.free_confirmation.volume')
         };
-        return [[['text'=>$label,'callback_data'=>'pw_'.$hash]]];
+        return [[achbotInlineButton($label,'pw_'.$hash)]];
     }
     if ($amount<=0) return [];
     if ($selected!==null) {
@@ -74,13 +74,13 @@ function achbotCheckoutPaymentKeyboard(string $mode,string $hash,int $amount,arr
                     ($mode!=='topup' || $meta['topup'])) $members[]=$candidate;
             $label=($groups[$group]['label'])();
             if (!array_diff($members,array_keys($needed))) $label.=achbotMessage('phone_assurance.required_suffix');
-            $keyboard[]=[['text'=>$label,'callback_data'=>$groups[$group]['callback_prefix'].$hash]];
+            $keyboard[]=[achbotInlineButton($label,$groups[$group]['callback_prefix'].$hash)];
         } else {
             foreach ($definition['choices'] as $tag=>$unused) {
                 $button=achbotPhoneCheckoutButton($tag,$hash,$botUrl,$needed);
                 if ($button!==null) {
                     if ($definition['kind']==='wallet'&&($choicePrices[$tag]['price']??null)===0)
-                        $button['text']=achbotMessage('payment.discounts.confirm_free_method');
+                        $button=achbotInlineButton(achbotMessage('payment.discounts.confirm_free_method'),$button['callback_data']);
                     $keyboard[]=[$button];
                 }
             }
@@ -390,11 +390,11 @@ function achbotRenderCheckoutDraft(mysqli $db,array $view,string $botUrl,bool $o
             ['text'=>achbotMessage('payment.discounts.remove_code'),'callback_data'=>'dsr_'.$hash_id]
         ];
     } elseif ($selected===null && ($offerDiscount || $noMethod || $discountRejectionAlreadyShown) && achbotServicePaymentDraftCanCoupon($pay))
-        $keyboard[]=[['text'=>achbotMessage('purchase.catalogue.button.05c3a1e3f4'),'callback_data'=>'dsc_'.$hash_id]];
+        $keyboard[]=[achbotInlineButton(achbotMessage('purchase.catalogue.button.05c3a1e3f4'),'dsc_'.$hash_id)];
     if ($selected===null && $mode==='standard') {
         $buyType=(int)$pay['agent_bought']===1?((int)$pay['agent_count']>0?'much':'one'):'none';
         $back='selectCategory'.$view['context']['category_id'].'_'.$q['server_id'].'_'.$buyType;
-        $keyboard[]=[['text'=>achbotMessage('legacy_buttons.back_to_main'),'callback_data'=>$back]];
+        $keyboard[]=[achbotInlineButton(achbotMessage('legacy_buttons.back_to_main'),$back)];
     } elseif ($selected===null) {
         $keyboard[]=[['text'=>achbotMessage('legacy_buttons.cancel'),'callback_data'=>'dc_'.$hash_id]];
     }

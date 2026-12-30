@@ -192,32 +192,32 @@ if ($userInfo['step'] == "showAccount" && $text != \achbotMessage('legacy_button
 
     $keyboard = [
         [
-            ['text' => $state ?? " ", 'callback_data' => "wizwizch"],
-            ['text' => \achbotMessage('subscription.external_accounts.extract_username_from_link.button.e2fee6e8d7'), 'callback_data' => "wizwizch"],
+            \achbotInlineButton($state ?? " ","wizwizch"),
+            \achbotInlineButton(\achbotMessage('subscription.external_accounts.extract_username_from_link.button.e2fee6e8d7'),"wizwizch"),
         ],
         [
             ['text' => $remark ?? " ", 'callback_data' => "wizwizch"],
-            ['text' => \achbotMessage('subscription.external_accounts.extract_username_from_link.button.da22eb1607'), 'callback_data' => "wizwizch"],
+            \achbotInlineButton(\achbotMessage('subscription.external_accounts.extract_username_from_link.button.da22eb1607'),"wizwizch"),
         ],
         [
             ['text' => $totalUsed ?? " ", 'callback_data' => "wizwizch"],
-            ['text' => \achbotMessage('subscription.external_accounts.extract_username_from_link.button.ba58ec87db'), 'callback_data' => "wizwizch"],
+            \achbotInlineButton(\achbotMessage('subscription.external_accounts.extract_username_from_link.button.ba58ec87db'),"wizwizch"),
         ],
         [
             ['text' => $total ?? " ", 'callback_data' => "wizwizch"],
-            ['text' => \achbotMessage('subscription.external_accounts.extract_username_from_link.button.4ab7460a09'), 'callback_data' => "wizwizch"],
+            \achbotInlineButton(\achbotMessage('subscription.external_accounts.extract_username_from_link.button.4ab7460a09'),"wizwizch"),
         ],
         [
             ['text' => $leftMb ?? " ", 'callback_data' => "wizwizch"],
-            ['text' => \achbotMessage('subscription.external_accounts.extract_username_from_link.button.ae4f062fc5'), 'callback_data' => "wizwizch"],
+            \achbotInlineButton(\achbotMessage('subscription.external_accounts.extract_username_from_link.button.ae4f062fc5'),"wizwizch"),
         ],
         [
             ['text' => $expiryTime ?? " ", 'callback_data' => "wizwizch"],
-            ['text' => \achbotMessage('subscription.external_accounts.extract_username_from_link.button.b7fed20dcb'), 'callback_data' => "wizwizch"],
+            \achbotInlineButton(\achbotMessage('subscription.external_accounts.extract_username_from_link.button.b7fed20dcb'),"wizwizch"),
         ],
         [
             ['text' => $expiryDay ?? " ", 'callback_data' => "wizwizch"],
-            ['text' => \achbotMessage('subscription.external_accounts.extract_username_from_link.button.f5f1dcdabf'), 'callback_data' => "wizwizch"],
+            \achbotInlineButton(\achbotMessage('subscription.external_accounts.extract_username_from_link.button.f5f1dcdabf'),"wizwizch"),
         ],
     ];
 

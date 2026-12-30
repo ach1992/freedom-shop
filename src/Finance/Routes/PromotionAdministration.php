@@ -62,7 +62,7 @@ function achbotPromotionPagedView(mysqli $db,string $mode,int $page,?string $sea
         if ($gift||$kind==='coupon') $name=(string)$r['hash_id'].($report?' — '.$name:'');
         $label=achbotPromotionListLabel($name,$health);
         $action=$report?'promoReport_'.$id.'_'.$page.($token!==null?'_'.$token:''):'promoO_'.$kind.'_'.$id.'_'.$page.'_'.$marker;
-        $row=[achbotPromotionButton($label,$action)];
+        $row=[achbotPromotionButton($label,$action,literal:$gift || $kind==='coupon' || !isset($r['title']))];
         if (!$gift && $kind!=='coupon' && isset($r['title'])) {
             $row[0]=\AchBot\Telegram\Presentation\Authored::button($label,
                 \AchBot\Telegram\Presentation\Authored::get('promotion',$id),$name)+$row[0];

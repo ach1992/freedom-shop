@@ -62,7 +62,7 @@ function achbotReferralSettingKeys(string $amount): string {
     return json_encode(['inline_keyboard'=>[
         [['text'=>achbotMessage('bot.bot.invite_setting.button.e5798de28e'),'callback_data'=>'inviteBanner']],
         [['text'=>$amount,'callback_data'=>'editInviteAmount'],
-         ['text'=>achbotMessage('bot.bot.invite_setting.button.0854688c71'),'callback_data'=>'wizwizch']],
+         achbotInlineButton(achbotMessage('bot.bot.invite_setting.button.0854688c71'),'wizwizch')],
         [['text'=>achbotMessage('legacy_buttons.back_button'),'callback_data'=>'botSettings']]
     ]],JSON_THROW_ON_ERROR);
 }

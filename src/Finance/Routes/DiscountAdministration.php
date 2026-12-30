@@ -57,7 +57,7 @@ if(preg_match('/^delDiscountConfirm(\d+)(?:_([1-9][0-9]*))?$/D', $data, $m) && a
         'inline_keyboard' => [
             [
                 ['text' => \achbotMessage('payment.discount_administration.add_discount_code.button.689da8336a'), 'callback_data' => "delDiscount" . $discountId . '_' . $confirmation],
-                ['text' => \achbotMessage('legacy_buttons.back_button'), 'callback_data' => $nav!==null?'promoView_coupon_'.$discountId:($page===null?'discount_codes':'discount_codes_'.$page)],
+                \achbotInlineButton(\achbotMessage('legacy_buttons.back_button'),$nav!==null?'promoView_coupon_'.$discountId:($page===null?'discount_codes':'discount_codes_'.$page)),
             ]
         ]
     ];

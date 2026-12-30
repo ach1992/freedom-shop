@@ -97,8 +97,7 @@ function achbotInstanceMenu(array $state): string {
     $rows=[];
     foreach(achbotInstanceMessageFields() as $field){
         $set=achbotInstanceStored($state,$field)!==null;
-        $rows[]=[['text'=>achbotInstanceLabel($field).' | '.($set?achbotMessage('instance_content.configured'):achbotMessage('instance_content.unset')),
-                  'callback_data'=>'ic|e|'.$field]];
+        $rows[]=[achbotInlineButton(achbotInstanceLabel($field).' | '.($set?achbotMessage('instance_content.configured'):achbotMessage('instance_content.unset')),'ic|e|'.$field)];
     }
     $rows[]=[['text'=>\achbotMessage('legacy_buttons.back_button'),'callback_data'=>'botSettings']];
     return json_encode(['inline_keyboard'=>$rows],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);

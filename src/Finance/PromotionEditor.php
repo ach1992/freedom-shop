@@ -617,9 +617,9 @@ function achbotPromotionMessageRoom(string $fixedHtml): int {
 function achbotPromotionKeyboard(array $rows): string {
     return json_encode(['inline_keyboard'=>$rows],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
 }
-function achbotPromotionButton(string $text,string $data): array {
+function achbotPromotionButton(string $text,string $data,bool $literal=false): array {
     if (strlen($data)>64) throw new LogicException('promotion_callback_length');
-    return ['text'=>$text,'callback_data'=>$data];
+    return $literal?['text'=>$text,'callback_data'=>$data]:achbotInlineButton($text,$data);
 }
 function achbotPromotionStatusLabel(string $s): string {
     return match($s) {

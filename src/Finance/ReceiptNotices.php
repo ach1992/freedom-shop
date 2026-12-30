@@ -262,7 +262,7 @@ function achbotReceiptRequestView(mysqli $db,int $id,int $actor,int $updateId,in
                 achbotMessageHtml('automatic_gateway_review.api_quote',['amount'=>$a['quote_amount'],'currency'=>$a['quote_currency']]));
             $keys=inlineKeyboard([[
                 ['text'=>achbotMessage('legacy_buttons.decline'),'callback_data'=>'declineAction_'.$pay['hash_id']],
-                ['text'=>achbotMessage('legacy_buttons.approve'),'callback_data'=>achbotManualApprovalCallbackData($pay)]
+                achbotInlineButton(achbotMessage('legacy_buttons.approve'),achbotManualApprovalCallbackData($pay))
             ],[['text'=>achbotMessage('automatic_gateway_review.open_case'),'callback_data'=>'attentionOpenCase_'.$id]]]);
             $packet=['text'=>$body,'keys'=>$keys,'mode'=>'HTML'];
             if ($proof['kind']==='typed')

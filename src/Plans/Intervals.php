@@ -223,10 +223,9 @@ function achbotIntervalShow(mysqli $db,string $kind,?int $editMessageId=null): v
             achbotDiagnosticEvent('achbot.addon.admin_scope_deferred',[
                 'operational_ref'=>'addon:'.$kind.':'.(int)$row['id']]+achbotDiagnosticLocalFailure($error),'warning');
         }
-        $keys[]=[['text'=>$scopeLabel,
-            'callback_data'=>achbotAddonOfferCallback('addonEditScope'.($day?'Day':'Volume'),$kind,$row)]];
+        $keys[]=[achbotInlineButton($scopeLabel,achbotAddonOfferCallback('addonEditScope'.($day?'Day':'Volume'),$kind,$row))];
     }
-    $keys[]=[['text'=>$day?\achbotMessage('plans.intervals.day_plan_settings.button.4e0a1e41c8'):\achbotMessage('plans.intervals.volume_plan_settings.button.a3524cb835'),'callback_data'=>$day?'addNewDayPlan':'addNewVolumePlan']];
+    $keys[]=[achbotInlineButton($day?\achbotMessage('plans.intervals.day_plan_settings.button.4e0a1e41c8'):\achbotMessage('plans.intervals.volume_plan_settings.button.a3524cb835'),$day?'addNewDayPlan':'addNewVolumePlan')];
     $keys[]=[['text'=>\achbotMessage('legacy_buttons.back_button'),'callback_data'=>'backplan']];
     $title=$rows?($day?\achbotMessage('plans.intervals.day_plan_settings.msg.0eb1f0debf'):\achbotMessage('plans.intervals.volume_plan_settings.msg.573ae79cf6')):
         ($day?\achbotMessage('plans.intervals.day_plan_settings.message.f253e3780e'):\achbotMessage('plans.intervals.volume_plan_settings.message.63f1e596ef'));

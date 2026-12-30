@@ -166,7 +166,7 @@ final class Authored {
         return $button;
     }
 
-    public static function project(array $payload,bool $premium,bool $managed): array {
+    public static function project(array $payload,bool $premium,bool $managed,array $inline=[]): array {
         $markup=$payload['reply_markup']??null;
         $json=is_string($markup);
         if ($json && str_contains($markup,'"_ach_icon"')) $markup=json_decode($markup,true);
@@ -177,12 +177,19 @@ final class Authored {
                 foreach ($row as &$button) {
                     if (!is_array($button) || !isset($button['_ach_icon'])) continue;
                     $icon=$button['_ach_icon'];unset($button['_ach_icon']);$changed=true;
-                    if (!$premium || !is_array($icon) || !self::validId($icon[1]??null) ||
+                    if (!$premium || isset($button['icon_custom_emoji_id']) || !is_array($icon)) continue;
+                    // A one-element hint is source-owned, with no stored pack ID.
+                    // Only a current, verified Outline mapping may resolve it.
+                    $automatic=count($icon)===1;
+                    if ($automatic && is_string($icon[0]??null))
+                        $icon[1]=$inline[$icon[0]]??null;
+                    if (!self::validId($icon[1]??null) ||
                         !is_string($icon[0]??null) || !preg_match('/\A\X\z/u',$icon[0]) ||
                         !is_string($button['text']??null) || !is_string($icon[2]??'')) continue;
                     $prefix=$icon[2]??'';
-                    if (!str_starts_with($button['text'],$prefix.$icon[0])) continue;
-                    $label=$prefix.ltrim(substr($button['text'],strlen($prefix.$icon[0])));
+                    $source=$automatic?ltrim($button['text'],' '):$button['text'];
+                    if (!str_starts_with($source,$prefix.$icon[0])) continue;
+                    $label=$prefix.ltrim(substr($source,strlen($prefix.$icon[0])));
                     if ($label!=='') {
                         $button['text']=$label;
                         $button['icon_custom_emoji_id']=$icon[1];

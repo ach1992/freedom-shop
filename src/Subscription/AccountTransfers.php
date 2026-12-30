@@ -75,8 +75,7 @@ if (preg_match('/^switchServer([0-9]+)_([0-9]+)$/D', (string)($data ?? ''), $mat
     $remark = htmlspecialchars((string)$result['remark'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     editText($message_id, \achbotMessage('subscription.account_transfers.message.9d93daa0a7', ['remark' => $remark, 'title' => $title]),
         json_encode(['inline_keyboard'=>[
-            [['text'=>\achbotMessage('subscription.account_transfers.choose_destination_plan'),
-              'callback_data'=>'changeFileId_'.$orderId.'_'.$targetId]],
+            [\achbotInlineButton(\achbotMessage('subscription.account_transfers.choose_destination_plan'),'changeFileId_'.$orderId.'_'.$targetId)],
             [['text'=>\achbotMessage('legacy_buttons.back_button'),
               'callback_data'=>'quickUserOrderDetails_'.$orderId]]
         ]],JSON_UNESCAPED_UNICODE));

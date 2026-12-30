@@ -284,35 +284,31 @@ function achbotServerDisplayKeys(int $serverId,?array $document=null,int $revisi
     if ($document!==null) {
         foreach (['delivery'=>'d','view'=>'v'] as $context=>$prefix) {
             $p=\AchBot\Subscription\Presentation\contextPolicy($document['policy'],$context);
-            $keys[]=[['text'=>($context==='delivery'?\achbotMessage('admin_settings.display.simple_delivery'):\achbotMessage('admin_settings.display.simple_view')),'callback_data'=>'wizwizch']];
+            $keys[]=[\achbotInlineButton(($context==='delivery'?\achbotMessage('admin_settings.display.simple_delivery'):\achbotMessage('admin_settings.display.simple_view')),'wizwizch')];
             foreach (['sub'=>'show_subscription','cfg'=>'show_configs'] as $control=>$setting) {
                 $keys[]=[
-                    ['text'=>(($p[$setting]??true)?\achbotMessage('admin_settings.display.simple_on'):\achbotMessage('admin_settings.display.simple_off')),
-                        'callback_data'=>"serverDisplaySet{$serverId}_{$prefix}{$control}_flip_{$revision}"],
-                    ['text'=>($control==='sub'?\achbotMessage('admin_settings.display.simple_sub'):\achbotMessage('admin_settings.display.simple_cfg')),'callback_data'=>'wizwizch'],
+                    \achbotInlineButton((($p[$setting]??true)?\achbotMessage('admin_settings.display.simple_on'):\achbotMessage('admin_settings.display.simple_off')),"serverDisplaySet{$serverId}_{$prefix}{$control}_flip_{$revision}"),
+                    \achbotInlineButton(($control==='sub'?\achbotMessage('admin_settings.display.simple_sub'):\achbotMessage('admin_settings.display.simple_cfg')),'wizwizch'),
                 ];
                 if ($control==='cfg' && ($p[$setting]??true))
-                    $keys[]=[['text'=>\achbotMessage('admin_settings.display.simple_choose'),
-                        'callback_data'=>"serverDisplayValue{$serverId}_{$prefix}configs_{$revision}"]];
+                    $keys[]=[\achbotInlineButton(\achbotMessage('admin_settings.display.simple_choose'),"serverDisplayValue{$serverId}_{$prefix}configs_{$revision}")];
             }
             if ($context==='delivery') {
                 $keys[]=[
-                    ['text'=>achbotServerDisplayQrLabel($p['qr']??'subscription'),
-                        'callback_data'=>"serverDisplaySet{$serverId}_dqr_cycle_{$revision}"],
-                    ['text'=>\achbotMessage('admin_settings.display.simple_qr'),'callback_data'=>'wizwizch'],
+                    \achbotInlineButton(achbotServerDisplayQrLabel($p['qr']??'subscription'),"serverDisplaySet{$serverId}_dqr_cycle_{$revision}"),
+                    \achbotInlineButton(\achbotMessage('admin_settings.display.simple_qr'),'wizwizch'),
                 ];
             }
             $keys[]=[
-                ['text'=>(($p['show_auxiliary']??true)?\achbotMessage('admin_settings.display.simple_on'):\achbotMessage('admin_settings.display.simple_off')),
-                    'callback_data'=>"serverDisplaySet{$serverId}_{$prefix}aux_flip_{$revision}"],
-                ['text'=>\achbotMessage('admin_settings.display.simple_aux'),'callback_data'=>'wizwizch'],
+                \achbotInlineButton((($p['show_auxiliary']??true)?\achbotMessage('admin_settings.display.simple_on'):\achbotMessage('admin_settings.display.simple_off')),"serverDisplaySet{$serverId}_{$prefix}aux_flip_{$revision}"),
+                \achbotInlineButton(\achbotMessage('admin_settings.display.simple_aux'),'wizwizch'),
             ];
         }
     } else {
         // Retain explicit repair only for one malformed record; never default-open it.
         $keys[]=[['text'=>\achbotMessage('subscription.server_display_settings.server_display_keys.button.ad00f1d27d'),'callback_data'=>'serverDisplayEdit'.$serverId]];
     }
-    $keys[]=[['text'=>\achbotMessage('subscription.server_display_settings.server_display_keys.button.8d809988a8'),'callback_data'=>'showServerSettings'.$serverId.'_0']];
+    $keys[]=[\achbotInlineButton(\achbotMessage('subscription.server_display_settings.server_display_keys.button.8d809988a8'),'showServerSettings'.$serverId.'_0')];
     return json_encode(['inline_keyboard'=>$keys],JSON_UNESCAPED_UNICODE);
 }
 function achbotServerDisplayQrLabel(string $mode): string {
@@ -403,8 +399,7 @@ function achbotHandleServerDisplayAdmin(): bool {
                 $revision=achbotServerDisplayRevision($row);$keys=[];
                 if ($action==='Qr') {
                     foreach (['auto','subscription','first_config','none'] as $choice)
-                        $keys[]=[['text'=>achbotServerDisplayQrLabel($choice),
-                            'callback_data'=>"serverDisplaySet{$sid}_qr_{$choice}_{$revision}"]];
+                        $keys[]=[\achbotInlineButton(achbotServerDisplayQrLabel($choice),"serverDisplaySet{$sid}_qr_{$choice}_{$revision}")];
                     $body=\achbotMessage('subscription.server_display_settings.handle_server_display_admin.body.97ea2ac3c4');
                 } elseif ($action==='Select') {
                     $keys=[
@@ -415,8 +410,8 @@ function achbotHandleServerDisplayAdmin(): bool {
                 } elseif (in_array($action,['SelectD','SelectV'],true)) {
                     $prefix=$action==='SelectD'?'d':'v';
                     $keys=[
-                        [['text'=>\achbotMessage('subscription.server_display_settings.handle_server_display_admin.button.ddeef82ae5'),'callback_data'=>"serverDisplayValue{$sid}_{$prefix}protocols_{$revision}"]],
-                        [['text'=>\achbotMessage('subscription.server_display_settings.handle_server_display_admin.button.9397b410f0'),'callback_data'=>"serverDisplayValue{$sid}_{$prefix}names_{$revision}"]],
+                        [\achbotInlineButton(\achbotMessage('subscription.server_display_settings.handle_server_display_admin.button.ddeef82ae5'),"serverDisplayValue{$sid}_{$prefix}protocols_{$revision}")],
+                        [\achbotInlineButton(\achbotMessage('subscription.server_display_settings.handle_server_display_admin.button.9397b410f0'),"serverDisplayValue{$sid}_{$prefix}names_{$revision}")],
                         [['text'=>\achbotMessage('subscription.server_display_settings.server_display_summary.text.704a2e9016'),'callback_data'=>"serverDisplaySet{$sid}_{$prefix}select_all_{$revision}"],
                          ['text'=>\achbotMessage('subscription.server_display_settings.server_display_summary.text.571525117a'),'callback_data'=>"serverDisplaySet{$sid}_{$prefix}select_none_{$revision}"]],
                     ];
@@ -424,7 +419,7 @@ function achbotHandleServerDisplayAdmin(): bool {
                     $body=\achbotCompose(\achbotMessage('admin_settings.display.editing_context',['context'=>$context]), "\n\n",
                         \achbotMessage('subscription.server_display_settings.handle_server_display_admin.body.dc1a09d9ef'));
                 } else throw new RuntimeException('display_action_invalid');
-                $keys[]=[['text'=>\achbotMessage('subscription.server_display_settings.handle_server_display_admin.button.63b4398cc3'),'callback_data'=>(in_array($action,['SelectD','SelectV'],true)?'serverDisplaySelect':'serverDisplay').$sid]];
+                $keys[]=[\achbotInlineButton(\achbotMessage('subscription.server_display_settings.handle_server_display_admin.button.63b4398cc3'),(in_array($action,['SelectD','SelectV'],true)?'serverDisplaySelect':'serverDisplay').$sid)];
                 sendMessage($body,json_encode(['inline_keyboard'=>$keys],JSON_UNESCAPED_UNICODE), 'HTML');
             } else achbotServerDisplayShow($connection,$sid);
         } else {

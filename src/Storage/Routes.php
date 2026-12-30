@@ -23,7 +23,7 @@ function achbotStorageHistoryModeLabel(string $mode): string {
     };
 }
 function achbotStorageButton(string $text,string $callback): array {
-    return [['text'=>$text,'callback_data'=>$callback]];
+    return [achbotInlineButton($text,$callback)];
 }
 function achbotStorageEmit(int $actor,?int $message,string|array $body,array $rows): void {
     achbotBroadcastCleanupEmit($actor,$message,$body,$rows);
@@ -88,16 +88,15 @@ function achbotStorageShowPolicy(mysqli $db,int $actor,int $primary,?int $messag
         $name=$label;$state=achbotMessage($p['automatic'][$key]?'legacy_buttons.on':'legacy_buttons.off');
         $facts[]=[$state,(string)$p['days'][$key],$name];
         $rows[]=[
-            ['text'=>achbotMessage('storage.edit_age',['category'=>$name]),'callback_data'=>'st|e|'.$code.'|'.$revision],
-            ['text'=>($p['automatic'][$key]?achbotMessage('storage.disable_auto'):achbotMessage('storage.enable_auto')),'callback_data'=>'st|t|'.$code.'|'.$revision]
+            achbotInlineButton(achbotMessage('storage.edit_age',['category'=>$name]),'st|e|'.$code.'|'.$revision),
+            achbotInlineButton(($p['automatic'][$key]?achbotMessage('storage.disable_auto'):achbotMessage('storage.enable_auto')),'st|t|'.$code.'|'.$revision)
         ];
     }
     $facts[]=[achbotStorageHistoryModeLabel($p['history']['mode']),(string)$p['history']['days'],achbotMessage('storage.history_auto_title')];
     $blocks[]=Rich\table([Rich\label('automatic'),Rich\label('days'),Rich\label('category')],$facts);
     $modes=[];
     foreach (['off','smart','deep'] as $mode)
-        $modes[]=['text'=>($p['history']['mode']===$mode?'✅ ':'').achbotStorageHistoryModeLabel($mode),
-            'callback_data'=>'st|m|'.$mode.'|'.$revision];
+        $modes[]=achbotInlineButton(($p['history']['mode']===$mode?'✅ ':'').achbotStorageHistoryModeLabel($mode),'st|m|'.$mode.'|'.$revision);
     $rows[]=$modes;
     $rows[]=achbotStorageButton(achbotMessage('storage.edit_age',['category'=>achbotMessage('storage.history_auto_title')]),'st|e|b|'.$revision);
     $blocks[]=Rich\catalogParagraph(achbotMessage('storage.interval_value',['seconds'=>$p['interval_seconds']]));

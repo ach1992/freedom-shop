@@ -35,7 +35,7 @@ if (is_string($data??null) && ($data==='userAccess' || preg_match('/\AchannelExe
     if (!achbotAdminCanFor($connection,$actor,(int)$admin,'gateway_rules') ||
         !\AchBot\Telegram\Conversation\verifiedCallback($update,$actor,(int)$message_id)) return;
     if ($data==='userAccess') {
-        $keys=[[['text'=>achbotMessage('admin_settings.config.get_gate_ways_keys.button.2110b39744'),'callback_data'=>'gr|l']],
+        $keys=[[achbotInlineButton(achbotMessage('admin_settings.config.get_gate_ways_keys.button.2110b39744'),'gr|l')],
             [['text'=>achbotMessage('admin_settings.user_access.channel'),'callback_data'=>'channelExemptList_0']],
             [['text'=>achbotMessage('legacy_buttons.back_button'),'callback_data'=>'managePanel']]];
         $body=achbotMessage('admin_settings.user_access.menu');
@@ -160,12 +160,11 @@ if ($joinRequired) {
         $joinKeyboard = [];
         if ($joinUrl !== '') {
             $joinKeyboard[] = [
-                ['text' => \achbotMessage('legacy_buttons.join_channel'), 'url' => $joinUrl]
+                \achbotInlineButton(\achbotMessage('legacy_buttons.join_channel'),$joinUrl,url:true)
             ];
         }
         $joinKeyboard[] = [
-            ['text' => \achbotMessage('legacy_buttons.have_joined'),
-             'callback_data' => 'haveJoined' . $startContinuation]
+            \achbotInlineButton(\achbotMessage('legacy_buttons.have_joined'),'haveJoined' . $startContinuation)
         ];
         sendMessage(\achbotCurrentMessage('join_channel_message'),
             json_encode(['inline_keyboard' => $joinKeyboard]), 'HTML');
@@ -946,7 +945,7 @@ if($data=="availableServers2" && ($botState['individualExistence']??'off')==='on
         $keys=[];
         if (!is_array($body)) {
             $label=static fn($text)=>['text'=>$text,'callback_data'=>'wizwizch'];
-            $keys[]=array_map($label,$headers);
+            $keys[]=array_map(static fn($text)=>achbotInlineButton($text,'wizwizch'),$headers);
             foreach ($plans as $plan)
                 $keys[]=[$label($plan['capacity'].$unit),
                     \AchBot\Telegram\Presentation\Authored::label('plan',(int)$plan['id'],$plan['title'])+['callback_data'=>'wizwizch'],
@@ -1331,9 +1330,7 @@ if(preg_match('/^toggleServerState([1-9][0-9]*)_([0-9]+)$/D',(string)$data,$matc
         [0,'admin_settings.management.server_state_off'],
     ];
     $keys=[];
-    foreach ($choices as [$mode,$label]) $keys[]=[[
-        'text'=>\achbotMessage($label),'callback_data'=>"setServerState{$serverId}_{$mode}_{$offset}"
-    ]];
+    foreach ($choices as [$mode,$label]) $keys[]=[\achbotInlineButton(\achbotMessage($label),"setServerState{$serverId}_{$mode}_{$offset}")];
     $keys[]=[['text'=>\achbotMessage('legacy_buttons.back_button'),'callback_data'=>'nextServerPage'.$offset]];
     editText($message_id,\achbotMessage('admin_settings.management.server_state_prompt'),
         json_encode(['inline_keyboard'=>$keys],JSON_UNESCAPED_UNICODE),'HTML');
@@ -1480,8 +1477,8 @@ if(preg_match('/^wizwizdeleteserver([1-9][0-9]*)$/D',(string)$data,$match)){
         $confirmation=achbotAdminIntentIssue($connection,(int)$from_id,(int)$admin,
             'server',(int)$match[1],$update,(string)$data);
         editText($message_id,\achbotMessage('admin_settings.management.server_delete_confirm'),json_encode(['inline_keyboard'=>[
-            [['text'=>\achbotMessage('labels.confirm_yes'),'callback_data'=>$confirmation],
-             ['text'=>\achbotMessage('bot.bot.addserver_name.button.f47dddc181'),'callback_data'=>str_replace('yesDeleteServer','cancelDeleteServer',$confirmation)]]
+            [\achbotInlineButton(\achbotMessage('labels.confirm_yes'),$confirmation),
+             \achbotInlineButton(\achbotMessage('bot.bot.addserver_name.button.f47dddc181'),str_replace('yesDeleteServer','cancelDeleteServer',$confirmation))]
         ]],JSON_UNESCAPED_UNICODE));
     } catch (Throwable $error) {
         error_log('achbot_server_delete_warning_deferred');
@@ -1538,7 +1535,7 @@ if($data == 'reciveApplications') {
         $keyboard[] = \AchBot\Telegram\Presentation\Authored::button($title,[])+['url' => $link];
     }
     $helpChannelUrl=\AchBot\Presentation\Text\configuredDestination($botState,'helpChannel');
-    if ($helpChannelUrl!=='') $keyboard[]=['text'=>achbotMessage('instance_content.help_button'),'url'=>$helpChannelUrl];
+    if ($helpChannelUrl!=='') $keyboard[]=achbotInlineButton(achbotMessage('instance_content.help_button'),$helpChannelUrl,url:true);
     $keyboard[] = ['text'=>\achbotMessage('legacy_buttons.back_to_main'),'callback_data'=>"mainMenu"];
     $keyboard = array_chunk($keyboard,1);
     if (($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true) {

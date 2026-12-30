@@ -138,13 +138,14 @@ function achbotApiPaymentFinalKeyboard(array $pay,string $fallback,bool $automat
     if (preg_match('/\A.{57}/us',$subject)) {
         if (preg_match('/\A(.{1,55})/us',$subject,$short))$subject=$short[1].'...';
     }
-    $subjectButton=($walletSubject??(($pay['type']??'')==='INCREASE_WALLET'))?$subject:
+    $wallet=$walletSubject??(($pay['type']??'')==='INCREASE_WALLET');
+    $subjectButton=$wallet?$subject:
         achbotMessage('manual_payment.manual_approval.manual_standard_report_delivery.last_remark_for_admin_msg.2b262756e6',
             ['lastRemarkForAdminMsg'=>$subject]);
     return inlineKeyboard([
-        [['text'=>$approver,'callback_data'=>'noop_'.$hash]],
-        [['text'=>$subjectButton,'callback_data'=>'noop_'.$hash]],
-        [['text'=>achbotMessage('manual_payment.manual_approval.manual_standard_report_delivery.hash_id.2899228604',
-            ['hash_id'=>$hash]),'callback_data'=>'noop_'.$hash]]
+        [achbotInlineButton($approver,'noop_'.$hash)],
+        [($wallet ? ['text'=>$subjectButton,'callback_data'=>'noop_'.$hash] : achbotInlineButton($subjectButton,'noop_'.$hash))],
+        [achbotInlineButton(achbotMessage('manual_payment.manual_approval.manual_standard_report_delivery.hash_id.2899228604',
+            ['hash_id'=>$hash]),'noop_'.$hash)]
     ]);
 }

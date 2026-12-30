@@ -288,16 +288,14 @@ function achbotAttentionCaseView(mysqli $connection,int $payId,bool $retained=fa
             // A final payment/native effect only needs a delivery
             // status check. Do not promise to rerun an operation that
             // has already completed or has an UNKNOWN Telegram ACK.
-            $recover=['text'=>achbotMessage($terminalDelivery
+            $recover=achbotInlineButton(achbotMessage($terminalDelivery
                 ?'automatic_gateway_review.open_case'
-                :'automatic_gateway_review.service_action'),
-                'callback_data'=>'apiEvidenceResume_'.$payId];
+                :'automatic_gateway_review.service_action'),'apiEvidenceResume_'.$payId);
     }
     if ($admitted && (int)$item['financial_review']===1 &&
         in_array($item['state'],['have_sent','service_superseded'],true) && $item['stage']==='review' &&
         (!$apiCase || !achbotPaymentEvidenceGetProof($connection,$payId))) {
-        $actions[]=['text'=>achbotMessage('legacy_buttons.approve'),
-            'callback_data'=>achbotManualApprovalCallbackData($item)];
+        $actions[]=achbotInlineButton(achbotMessage('legacy_buttons.approve'),achbotManualApprovalCallbackData($item));
         if (!achbotManualReceiptEvidenceOperationExists($connection,$attempt))
             $actions[]=['text'=>achbotMessage('legacy_buttons.decline'),'callback_data'=>'declineAction_'.$item['hash_id']];
     }
@@ -308,14 +306,12 @@ function achbotAttentionCaseView(mysqli $connection,int $payId,bool $retained=fa
     if ($actions) $rows[]=$actions;
     if ($recover) $rows[]=[$recover];
     if ($opId>0 && achbotServiceAttentionCaseOpen($connection,$opId))
-        $rows[]=[['text'=>achbotMessage('automatic_gateway_review.service_open'),
-            'callback_data'=>'attentionService_'.$opId]];
+        $rows[]=[achbotInlineButton(achbotMessage('automatic_gateway_review.service_open'),'attentionService_'.$opId)];
     $q=achbotProviderStatement($connection,"SELECT id FROM payment_followup_intents
         WHERE pay_row_id=? AND service_operation_id IS NULL AND stage IN ('wallet_credit','manual_reject','receipt_admitted')
             AND state IN ('unknown','rejected') ORDER BY id",'i',[$payId]);
     foreach ($q->get_result()->fetch_all(MYSQLI_ASSOC) as $report)
-        $rows[]=[['text'=>achbotMessage('automatic_gateway_review.wallet_report_action').' #'.$report['id'],
-            'callback_data'=>'attentionReportC_'.$report['id']]];
+        $rows[]=[achbotInlineButton(achbotMessage('automatic_gateway_review.wallet_report_action').' #'.$report['id'],'attentionReportC_'.$report['id'])];
     $q->close();
     if (!$terminal && !$actions && !$recover)
         $footer=\achbotCompose($footer, "\n", achbotMessage('automatic_gateway_review.manual_hold'));

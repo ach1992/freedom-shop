@@ -38,10 +38,10 @@ function achbotReceiptCreditMarkupLocked(mysqli $db,array $source): string {
 }
 function achbotReceiptRejectedMarkup(array $pay): string {
     return inlineKeyboard([
-        [['text'=>achbotMessage('manual_payment.manual_receipts.button.51fdc91d69',
-            ['from_id'=>(int)$pay['approved_by']]),'callback_data'=>'wizwizch']],
-        [['text'=>achbotMessage('manual_payment.manual_approval.manual_standard_report_delivery.hash_id.2899228604',
-            ['hash_id'=>$pay['hash_id']]),'callback_data'=>'noop_'.$pay['hash_id']]]
+        [achbotInlineButton(achbotMessage('manual_payment.manual_receipts.button.51fdc91d69',
+            ['from_id'=>(int)$pay['approved_by']]),'wizwizch')],
+        [achbotInlineButton(achbotMessage('manual_payment.manual_approval.manual_standard_report_delivery.hash_id.2899228604',
+            ['hash_id'=>$pay['hash_id']]),'noop_'.$pay['hash_id'])]
     ]);
 }
 function achbotReceiptTerminalMarkupLocked(mysqli $db,array $pay,array $a): ?string {
