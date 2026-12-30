@@ -265,8 +265,7 @@ if (defined('ACHBOT_VERIFIED_WEBHOOK_ENTRYPOINT') &&
 // Qualify body controls only on the dedicated Home surface. A callback
 // may name an action that is no longer present on the source or current menu.
 $homeSource=$update->callback_query->message??null;
-if (isset($homeSource->rich_message) && !isset($homeSource->reply_markup) &&
-    \AchBot\Presentation\Home\bodyActions($homeSource)!==null &&
+if (isset($homeSource->rich_message) && \AchBot\Presentation\Home\isMenuBody($homeSource) &&
     (!$userInfo || !\AchBot\Presentation\Home\admitted($update,(int)$from_id,(int)$message_id,'getMainKeys'))) exit;
 
 $supportID = $botState['supportID']??'';

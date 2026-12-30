@@ -763,6 +763,173 @@ requireSame(achbotMessage('broadcast.routes.outcome_total_unknown'),$report[1]['
 requireSame(achbotMessage('broadcast.routes.outcome_legacy_note'),$report[3]['text'],'legacy uncertainty retained');
 requireSame(achbotMessage('broadcast.routes.outcome_downgraded',['count'=>'2']),$report[4]['text'],'downgraded evidence retained');
 
+require_once __DIR__.'/../src/Presentation/Customer.php';
+use AchBot\Presentation\Customer;
+$achbotTelegramPresentation=['rich_customer_enabled'=>true,'premium_emoji_enabled'=>true,
+    'premium_emoji_owner_id'=>9001,'rich_label_icons'=>['💰'=>['id'=>'17','emoji'=>'💳']],
+    'inline_emoji_ids'=>['↪️'=>'18']];
+$back=[['text'=>achbotMessage('legacy_buttons.back_button'),'callback_data'=>'mainMenu']];
+$guideRows=[[['text'=>'A & B','url'=>'https://example.org/guide?a=1&b=2']],$back];
+$guide=Customer\guides($guideRows,'@support');
+requireSame($guideRows[0],$guide[0][2]['buttons'],'guide label and URL');
+requireSame([$back],json_decode($guide[1],true)['inline_keyboard'],'guide back');
+requireSame(null,Customer\guides([$back],''),'no links preserve ordinary guidance');
+requireSame(null,Customer\guides([[['text'=>'broken','url'=>'javascript:bad']],$back],''),'unsupported guide');
+$account=Customer\account(1024,'💰 &lt;A&gt;','name','-1,000',3,achbotMessage('phone_assurance.status_none'));
+requireSame(2,count($account),'no separate phone paragraph');
+requireSame(achbotMessage('phone_assurance.status_none'),$account[1]['cells'][5][0]['text'][1],'phone row missing');
+require_once __DIR__.'/../src/Finance/PhoneCheckout.php';
+require_once __DIR__.'/../src/Customers/PhoneIdentity.php';
+foreach ([false,true] as $verified) {
+    $row=['phone'=>'+12025550198'];
+    if ($verified) $row+=['phone_verification_source'=>'telegram_contact','phone_verified_at'=>'2026-01-01 00:00:00'];
+    $status=achbotMessage($verified?'phone_assurance.status_verified':'phone_assurance.status_unknown');
+    $test=Customer\account(1024,'x','user','0',0,achbotPhoneProfileLine($row,true));
+    requireSame('••••0198 ('.$status.')',$test[1]['cells'][5][0]['text'][1],'masked phone status');
+    requireSame(false,str_contains(json_encode($test),'1202555'),'no raw phone');
+}
+$absent=Customer\account(1024,'A',' ندارد ','0',0,'');
+requireSame(1,substr_count(json_encode($absent),'copy_text'),'missing username');
+$channel=achbotMessage('instance_content.help_button');
+$links=[[['text'=>$channel,'url'=>'https://example.org/app']],[['text'=>$channel,'url'=>'https://example.org/help']],$back];
+$both=Customer\guides($links,'',true);
+requireSame($channel,$both[0][2]['buttons'][0]['text'],'configured guide title is literal even on exact match');
+requireSame(true,$both[0][3]['buttons'][0]['text'] instanceof RichLabel,'explicit help channel label');
+$achbotTelegramPresentation['inline_emoji_ids']+=['💰'=>'19','📚'=>'20'];
+$custom=[
+    ['text'=>'💰 guide','url'=>'https://example.org/guide'],
+    ['text'=>'💰 category','callback_data'=>'selectCategory1_1_none'],
+    ['text'=>'💰 ticket','callback_data'=>'wizwizch'],
+    ['text'=>$back[0]['text'],'callback_data'=>'showMainButtonAns77'],
+];
+$mixed=['reply_markup'=>json_encode(['inline_keyboard'=>[$custom,$back]])];
+$changed=json_decode(prepare('editMessageText',$mixed)['reply_markup'],true)['inline_keyboard'];
+requireSame($custom,$changed[0],'literal names and destinations');
+requireSame('mainMenu',$changed[1][0]['callback_data'],'back action preserved');
+requireSame('18',$changed[1][0]['icon_custom_emoji_id'],'only owned button decorated');
+$fallback=['reply_markup'=>json_encode(['inline_keyboard'=>$links])];
+requireSame($links[0],json_decode(prepare('sendMessage',$fallback)['reply_markup'],true)['inline_keyboard'][0],'ordinary fallback title preserved');
+dispatch('sendMessage',$mixed,static function($actual)use($mixed){
+    requireSame($mixed,$actual,'unknown Premium leaves mixed keyboard unchanged');
+    return (object)['ok'=>true];
+});
+require_once __DIR__.'/../src/Broadcast/Content.php';
+function bot($method,$payload) {
+    $GLOBALS['broadcastPackets'][]=prepare($method,$payload);
+    if ($GLOBALS['failBroadcast']) throw new RuntimeException('fixture');
+    return count($GLOBALS['broadcastPackets'])===1
+        ?(object)['ok'=>false,'error_code'=>400,'description'=>"can't parse entities"]
+        :(object)['ok'=>true];
+}
+$achbotTelegramPresentation['premium_emoji_ids']=['💰'=>'23'];
+requireSame($custom,json_decode(prepare('editMessageText',$mixed)['reply_markup'],true)['inline_keyboard'][0],'no overlap on literal titles');
+$wallet=['callback_data'=>'increaseMyWallet'];
+$walletKeys=json_encode(['inline_keyboard'=>[[['text'=>achbotMessage('bot.bot.my_info.button.3d0ddff816')]+$wallet]]]);
+$operatorKeys=json_encode(['inline_keyboard'=>[[['text'=>'💰 fixture']+$wallet]]]);
+$customJob=['type'=>'text','text_html'=>'<b>fixture</b>','text'=>'fixture'];
+foreach ([true,false] as $failBroadcast) {
+    $broadcastPackets=[];
+    $achbotTelegramDiagnosticContext=['broadcast_id'=>55];
+    try {achbotBroadcastSendContent($customJob,1024,$operatorKeys);}
+    catch (RuntimeException $e) {if (!$failBroadcast || $e->getMessage()!=='fixture') throw $e;}
+    requireSame($failBroadcast?1:2,count($broadcastPackets),'broadcast path');
+    foreach ($broadcastPackets as $v) requireSame($operatorKeys,$v['reply_markup'],'exact operator keys');
+    requireSame(['broadcast_id'=>55],$achbotTelegramDiagnosticContext,'restore context');
+    $decorated=prepare('sendMessage',['reply_markup'=>$walletKeys]);
+    requireSame('19',json_decode($decorated['reply_markup'],true)['inline_keyboard'][0][0]['icon_custom_emoji_id'],'account still decorated');
+}
+unset($achbotTelegramDiagnosticContext,$achbotTelegramPresentation['premium_emoji_ids']);
+$ordinary=['text'=>$back[0]['text'],'parse_mode'=>'HTML','reply_markup'=>$guide[1]];
+foreach (['sendMessage','editMessageText','editMessageReplyMarkup','sendPhoto'] as $method) {
+    $out=prepare($method,$ordinary);
+    requireSame($ordinary['text'],$out['text'],'inline override never decorates body');
+    requireSame('18',json_decode($out['reply_markup'],true)['inline_keyboard'][0][0]['icon_custom_emoji_id'],'outline for inline');
+    requireSame($ordinary,prepare($method,$ordinary,false),'inline Unicode fallback');
+}
+$reply=['reply_markup'=>json_encode(['keyboard'=>[$back]])];
+requireSame($reply,prepare('sendMessage',$reply),'reply text stays intact');
+$packet=['rich_message'=>['is_rtl'=>false,'blocks'=>$account],'reply_markup'=>$guide[1]];
+$plain=json_encode($packet,JSON_THROW_ON_ERROR);
+foreach ([true,false] as $eligible) {
+    $seen=[];
+    dispatch('editMessageText',$packet,static function($p)use(&$seen){$seen[]=$p;return (object)['ok'=>true];},static fn()=>$eligible);
+    requireSame(1,count($seen),'one account request');
+    $cells=$seen[0]['rich_message']['blocks'][1]['cells'];
+    requireSame('1024',$cells[1][0]['text'][1]['button']['copy_text']['text'],'account ID copy');
+    requireSame('name',$cells[4][0]['text'][1]['button']['copy_text']['text'],'username copy');
+    requireSame('@name',$cells[4][0]['text'][1]['button']['text'],'username display');
+    foreach ($cells as $row) foreach ($row as $cell) requireSame('right',$cell['align'],'stable cell');
+    requireSame('💰 <A>',$cells[3][0]['text'][1],'untrusted display name');
+    requireSame('-1,000',$cells[0][0]['text'][1]['text'],'debt retained');
+    if (!$eligible) requireSame($plain,json_encode($seen[0],JSON_THROW_ON_ERROR),'ordinary account and buttons');
+    else {
+        requireSame('💳',$cells[0][1]['text'][1][0]['alternative_text'],'verified pack alternative');
+        requireSame('18',json_decode($seen[0]['reply_markup'],true)['inline_keyboard'][0][0]['icon_custom_emoji_id'],'inline icon');
+    }
+}
+$meta=static fn($v,$k)=>[['text'=>$v,'callback_data'=>'wizwizch'],['text'=>$k,'callback_data'=>'wizwizch']];
+$rows=[$meta('3h','time'),$meta('1 GB','left'),$back];
+$uri='vless://fixture?id=1&x=2#💰';
+$view=['status'=>'active','login'=>'a_1','service'=>'A <&','category'=>'B','plan'=>'C',
+    'primary'=>'https://example.org/main?a=1&b=2','backups'=>['https://example.org/b'],
+    'configs'=>[$uri],'notice'=>'','plan_warning'=>false,'change_hint'=>false];
+$sub=Customer\subscription($view,$rows);
+requireSame('3h',$sub[0][0]['cells'][3][0]['text'][1]->text,'remaining time');
+requireSame('1 GB',$sub[0][0]['cells'][2][0]['text'][1]->text,'remaining volume');
+requireSame('a_1',$sub[0][0]['cells'][1][0]['text'][1]['button']['copy_text']['text'],'login copy');
+requireSame('A <&',$sub[0][0]['cells'][4][0]['text'][1],'literal service');
+requireSame([$back],json_decode($sub[1],true)['inline_keyboard'],'only real actions');
+requireSame(null,Customer\subscription($view,[$back]),'staff unchanged');
+foreach ([0,1,2,10,17] as $n) foreach (['',$view['primary']] as $main) foreach ([[],$view['backups'],['one','two']] as $aux) {
+    $configs=[];
+    for ($j=0;$j<$n;$j++) $configs[]=$uri.$j;
+    $blocks=Customer\credentialBlocks($main,$aux,$configs);
+    $quick=$blocks[0]['buttons']??[];
+    $values=array_merge($main!==''?[$main]:[],$aux,$configs);
+    requireSame((int)($main!=='')+(int)(count($aux)===1),count($quick),'only direct subscription copies');
+    requireSame((int)(bool)$values+(int)(bool)$quick,count($blocks),'only one details section');
+    if (!$values) continue;
+    $details=end($blocks);
+    requireSame('details',$details['type'],'single disclosure');
+    $copied=[];
+    foreach ($details['blocks'] as $part) {
+        $value=$part['text'][1]['button']['copy_text']['text']??null;
+        if ($value!==null) $copied[]=$value;
+    }
+    requireSame($values,$copied,'copy exact content in source order');
+}
+$long=str_repeat('a',257);
+$overflow=Customer\credentialBlocks($long,[],[substr($long,1)]);
+requireSame(['details'],array_column($overflow,'type'),'no truncated shortcut');
+requireSame(['type'=>'code','text'=>$long],$overflow[0]['blocks'][1]['text'][1],'long code intact');
+requireSame(substr($long,1),$overflow[0]['blocks'][3]['text'][1]['button']['copy_text']['text'],'256 copy');
+foreach (['toggleAutoRenew1'=>'primary','renewAccountAsk1'=>'success','deleteMyConfig1'=>'danger'] as $action=>$color) {
+    $row=['text'=>'original','callback_data'=>$action];
+    $styled=Customer\subscription($view,array_merge($rows,[[$row]]));
+    requireSame($row+['style'=>$color],json_decode($styled[1],true)['inline_keyboard'][1][0],'preserve callback and title');
+}
+// Rich must preserve the actual eligible pairing, including when an
+// optional action disappears and the producer repacks all following rows.
+foreach (['changePlan_1','showQrSub1','increaseADay1',null] as $omit) {
+    $flat=[];
+    foreach (['increaseAVolume1','increaseADay1','changAccountConnectionLink1','updateConfigConnectionLink1',
+        'changePlan_1','showQrConfig1','showQrSub1','agentChangeUserConfigState1'] as $action)
+        if ($action!==$omit) $flat[]=['text'=>'original '.$action,'callback_data'=>$action];
+    $eligible=array_merge(array_chunk($flat,2),[$back]);
+    $copy=Customer\subscription($view,array_merge(array_slice($rows,0,2),$eligible));
+    requireSame($eligible,json_decode($copy[1],true)['inline_keyboard'],'exact original pairings');
+}
+function editText(...$args) { $GLOBALS['customerCalls']++;return $GLOBALS['customerResponse']; }
+foreach ([400,404,403,429,500,null] as $code) {
+    $customerCalls=0;
+    $customerResponse=$code===null?null:(object)['ok'=>false,'error_code'=>$code,'description'=>'fixture'];
+    requireSame(in_array($code,[400,404],true)?null:false,Customer\deliver($sub,1024,31),'customer fallback boundary');
+    requireSame(1,$customerCalls,'no replay inside presenter');
+}
+$customerResponse=(object)['ok'=>true,'result'=>(object)['chat'=>(object)['id'=>1024],'message_id'=>31]];
+requireSame(true,Customer\deliver($sub,1024,31),'exact target');
+requireSame(false,Customer\deliver($sub,1024,32),'wrong target');
+
 echo json_encode(['status'=>'PASS','cases'=>$cases,'pass'=>true,
     'scope'=>'isolated-presentation-no-network','default_unchanged'=>true],
     JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),"\n";

@@ -784,18 +784,26 @@ if($data=="myInfo"){
 
     $myWallet = number_format($userInfo['wallet']) . \achbotMessage('labels.currency_toman_suffix');
 
+    $richAccount=($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true;
+    $phoneAction=achbotMessage('phone_assurance.profile_button');
+    if ($richAccount) $phoneAction=achbotMessage('customer_views.phone_action',['label'=>$phoneAction]);
     $keys = json_encode(['inline_keyboard'=>[
         [
-            ['text'=>\achbotMessage('bot.bot.my_info.button.3d0ddff816'),'callback_data'=>"increaseMyWallet"],
+            ['text'=>\achbotMessage('bot.bot.my_info.button.3d0ddff816'),'callback_data'=>"increaseMyWallet"]+($richAccount?['style'=>'primary']:[]),
             ['text'=>\achbotMessage('bot.bot.my_info.button.2aa445c2af'),'callback_data'=>"transferMyWallet"]
         ],
         [['text'=>achbotMessage('wallet_promotion.gift_menu'),'callback_data'=>'walletGift']],
         [['text'=>achbotMessage('customer_marketing.menu'),'callback_data'=>'mksettings']],
-        [['text'=>achbotMessage('phone_assurance.profile_button'),'callback_data'=>'phone_profile']],
+        [['text'=>$phoneAction,'callback_data'=>'phone_profile']],
         [
             ['text'=>\achbotMessage('legacy_buttons.back_button'),'callback_data'=>"mainMenu"]
             ]
         ]]);
+    if ($richAccount) {
+        require_once __DIR__.'/src/Presentation/Customer.php';
+        $accountBlocks=\AchBot\Presentation\Customer\account((int)$from_id,(string)$first_name,(string)$username,$myWallet,$totalBuys,achbotPhoneProfileLine($userInfo,true));
+        if (\AchBot\Presentation\Customer\deliver([$accountBlocks,$keys],(int)$from_id,(int)$message_id)!==null) return;
+    }
     editText($message_id, \achbotMessage('bot.bot.my_info.message.4fb6af58ae', ['from_id' => $from_id, 'username' => $username, 'first_name' => $first_name, 'myWallet' => $myWallet, 'totalBuys' => $totalBuys])."\n".achbotPhoneProfileLine($userInfo),
             $keys,"html");
 }
@@ -1512,6 +1520,11 @@ if($data == 'reciveApplications') {
     if ($helpChannelUrl!=='') $keyboard[]=['text'=>achbotMessage('instance_content.help_button'),'url'=>$helpChannelUrl];
     $keyboard[] = ['text'=>\achbotMessage('legacy_buttons.back_to_main'),'callback_data'=>"mainMenu"];
     $keyboard = array_chunk($keyboard,1);
+    if (($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true) {
+        require_once __DIR__.'/src/Presentation/Customer.php';
+        $guideView=\AchBot\Presentation\Customer\guides($keyboard,(string)$supportID,$helpChannelUrl!=='');
+        if (\AchBot\Presentation\Customer\deliver($guideView,(int)$from_id,(int)$message_id)!==null) return;
+    }
     editText($message_id, \achbotMessageHtml('bot.bot.recive_applications.message.ec86dead1a', ['supportID' => $supportID]), json_encode(['inline_keyboard'=>$keyboard]), "html");
 }
 // Final ordinary-editor cancellation (specialized workflows own theirs).
@@ -1525,7 +1538,7 @@ if ($text===\achbotMessage('legacy_buttons.cancel') &&
     $home=achbotCurrentMessage('start_message');
     if ($abandoned!=='inline') {
         $idleText=(\AchBot\Telegram\Presentation\policy()['rich_home_enabled']??false)===true
-            ?achbotMessage('instance_content.default_return'):achbotCurrentMessage('reached_main_menu');
+            ?achbotMessage('instance_content.default_start'):achbotCurrentMessage('reached_main_menu');
         \AchBot\Telegram\Conversation\removeReplyKeyboard($abandoned==='idle'
             ?$idleText:achbotMessage('legacy_messages.operation_canceled'));
     }

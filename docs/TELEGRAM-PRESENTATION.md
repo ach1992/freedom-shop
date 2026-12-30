@@ -158,12 +158,14 @@ into the approved Rich Home. Leave it off to retain the ordinary keyboard.
 No schema change is required. Repeat start, Home navigation and cancellation
 use the existing menu for the current actor. The single first-start welcome
 packet, notices carrying a keyboard and durable evidence keep their original
-contracts. The standalone start screen shows the introduction. A blank
+contracts. Standalone Home has no menu heading or divider. It starts with the introduction on repeat start. A blank
 line separates its visible first paragraph (the slogan) from the initially
 closed details. Home navigation reuses that same slogan as a paragraph
 without the details. A single paragraph stays visible in both views.
 Both variants keep the current actor's decimal Telegram ID
-as code in a separate one-row table above the buttons. An actual editor
+as a native copy button in its own table. Check both the visible ID and
+the exact clipboard value against the private chat. Earlier signed code
+spans continue to work. The ordinary presentation retains its code span. An actual editor
 cancellation suppresses the entire introduction, including the slogan,
 even when triggered by /start. Show the notice once, either in the
 message or on the separate reply-keyboard removal. The legacy identity footer is
@@ -198,12 +200,49 @@ request. Its handshake fallback shares a glyph with the agency panel
 but the two actions have independent icon choices.
 Each value contains a decimal string `id` and the sticker's own `emoji`
 from getCustomEmojiStickers. Use text-color Solar Default gift and
-shopping-bag-1 on the two colored actions and Solar Line home-3 and Line
+shopping-bag-1 on the two colored actions and Solar Line
 icons for the remaining labels. Verify the returned document and text
 color on a dedicated test bot. Do not publish private installation mappings.
 Custom labels remain literal. Missing mappings, unavailable owner Premium
 or rejected emoji retain the original catalogue glyphs even if a sticker
 uses a different alternative. See [subscription expiry](#subscription-expiry-and-renewal).
+
+### Customer account, guides and subscription details
+
+Enable `rich_customer_enabled` separately from Home in the private bot policy.
+Home, account and guides use physical column order without document-wide
+RTL. In customer identity tables the value precedes its label, both cells
+align right and directional controls stay outside the clipboard payload.
+Account shows balance, a copyable numeric ID, counts, name, username and
+a phone row in the same table. Copy the bare username only if present. Preserve masking and verification
+status, including the unregistered state. Guides keep configured link labels, order and destinations as
+URL buttons in the body. Back remains an Inline action. Empty or unsupported
+link sets keep the original keyboard.
+
+Customer subscription details reuse one authorized provider observation.
+Only the two informational time and volume rows move into the facts table.
+Use the remaining Inline rows verbatim, including eligibility, pairings,
+labels and callbacks. Apply color only to renewal, automatic renewal and
+deletion. Keep document RTL off to preserve the approved row order.
+Use only policy-visible credentials before the ordinary text budget.
+The primary and single auxiliary link can each have a copy shortcut.
+One closed disclosure groups all visible links and individual configs.
+Keep exact bytes in copy buttons, using intact code spans for values over
+256 characters. Never use independent QR data to fill hidden sections.
+Staff, multipart and unsupported views keep ordinary presentation. A definitive 400 or 404 can fall back
+to the ordinary route. Never replay an unknown outcome.
+
+For marked Rich labels, `rich_label_icons` maps an original grapheme to
+the verified Solar Line sticker's string `id` and `emoji` alternative.
+`inline_emoji_ids` maps each prefix to a verified Solar Outline string ID.
+Choose text-color stickers for contrast on both glass and colored controls.
+For source-owned actions registered in `ownedInlineAction`, this optional
+Inline override takes precedence over `premium_emoji_ids` on
+ordinary messages, Rich messages, media and markup edits. It never decorates
+the surrounding text or Reply keyboards. URL titles and dynamic or unknown
+callbacks are excluded. Register only actions whose captions are owned by the bot. Home-specific labels still
+use `home_icons`. Verify owner eligibility and returned button icons and
+test Unicode fallback before customer activation.
 
 ### Optional structured labels and navigation rows
 

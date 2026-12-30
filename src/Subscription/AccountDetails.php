@@ -247,8 +247,10 @@ function prepareOrderDetail(\mysqli $db,array $order,array $botState,?object $pr
         LEFT JOIN server_categories c ON c.id=p.catid','ii',[(int)$order['server_id'],(int)$order['fileid']]);
     $unknown=\achbotMessage('purchase.catalogue.context_unknown');
     $name=trim((string)($identity['plan_title']??''));
-    $planHtml=\achbotMessageHtml('purchase.catalogue.context_service',['service'=>trim((string)($identity['server_title']??''))!==''?$identity['server_title']:$unknown])."\n".
-        \achbotMessageHtml('purchase.catalogue.context_category',['category'=>trim((string)($identity['category_title']??''))!==''?$identity['category_title']:$unknown])."\n".
+    $service=trim((string)($identity['server_title']??''))!==''?$identity['server_title']:$unknown;
+    $category=trim((string)($identity['category_title']??''))!==''?$identity['category_title']:$unknown;
+    $planHtml=\achbotMessageHtml('purchase.catalogue.context_service',['service'=>$service])."\n".
+        \achbotMessageHtml('purchase.catalogue.context_category',['category'=>$category])."\n".
         '<b>'.\AchBot\Subscription\Presentation\escape(\achbotMessage('legacy_buttons.plan_name')).'</b> '.
         \AchBot\Subscription\Presentation\escape($name!==''?$identity['plan_title']:$unknown);
     // Guidance is shown only if the existing change-plan action is present.
@@ -257,6 +259,22 @@ function prepareOrderDetail(\mysqli $db,array $order,array $botState,?object $pr
             ($botState['changePlanState']??'on')==='on')));
     if ($canChangePlan)
         $planHtml.="\n".\achbotMessage('subscription.presentation.config_message.text.359fef2e2b');
+    // Snapshot only the policy-selected view before applying the ordinary
+    // 4096-character budget. QR and raw provider data never enter Rich text.
+    $customer=null;
+    if ($customerView && ($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true) {
+        $customer=[
+            'status'=>$enableText,'login'=>(string)$remark,
+            'service'=>$service,'category'=>$category,
+            'plan'=>$name!==''?$identity['plan_title']:$unknown,
+            'primary'=>$presentation['subscription_url']??'',
+            'backups'=>$presentation['visible_backups']??[],
+            'configs'=>$presentation['links']??[],
+            'notice'=>$presentation['notice_html'],
+            'plan_warning'=>!$planActions['certain'] && !$uncertain,
+            'change_hint'=>$canChangePlan,
+        ];
+    }
     $msg = \AchBot\Subscription\Presentation\fitMessage($presentation,
         static function(array $p) use ($enableText,$remark,$serverType,$uncertain,$planActions,$factHtml,$planHtml): string {
             $msg=buildConfigMessage($enableText,$remark,$p['config_html'],$p['subscription_html'],$p['backup_html'],$serverType);
@@ -268,7 +286,7 @@ function prepareOrderDetail(\mysqli $db,array $order,array $botState,?object $pr
 
     return compact('planActions','mutationEligible','found','enableBool','leftgb',
         'uncertain','actionable','expire_date','remaining_time','canToggle','canExtendTime',
-        'canExtendVolume','presentation','msg');
+        'canExtendVolume','presentation','msg','customer');
 }
 
 /** Existing consent can be withdrawn even when new consent cannot be offered. */
@@ -466,7 +484,7 @@ function getOrderDetailKeys($from_id, $id, $offset = 0, ?object $provenRemote=nu
     return [
         "keyboard" => json_encode(['inline_keyboard' => $keyboard]),
         "msg"      => $msg
-    ];
+    ]+($detail['customer']!==null?['customer'=>$detail['customer']]:[]);
 }
 
 
@@ -477,6 +495,13 @@ function showMessage(array $payload, ?int $messageId = null, bool $ownedTransien
     $parts=\AchBot\Subscription\Presentation\messageParts($payload['msg']);
     $recipient=(int)($GLOBALS['from_id']??0);
     if ($recipient<=0) return false;
+    if (isset($payload['customer']) && count($parts)===1 && ($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true) {
+        require_once __DIR__.'/../Presentation/Customer.php';
+        $rows=json_decode($payload['keyboard'],true)['inline_keyboard']??[];
+        $view=\AchBot\Presentation\Customer\subscription($payload['customer'],$rows);
+        $sent=\AchBot\Presentation\Customer\deliver($view,$recipient,$messageId,$ownedTransient);
+        if ($sent!==null) return $sent;
+    }
     // Only a caller that proved the exact disposable navigation source may
     // retire it. Financial evidence and ordinary read-only callers retain
     // their established behavior.

@@ -74,7 +74,7 @@ function document(string $html,string $keys,int $actor,bool $compact=false,strin
     if (!Rich\fits(...Rich\cost($all))) return null;
     // Home introductions can include public help URLs and mentions.
     // Retain Telegram's default entity detection for this customer surface.
-    $rich=['blocks'=>$all,'is_rtl'=>true];
+    $rich=['blocks'=>$all,'is_rtl'=>false];
     // The pack's alternative may contain a variation selector absent from
     // the original. Budget both representations before the first request.
     $wire=Presentation\prepare('sendRichMessage',['rich_message'=>$rich])['rich_message'];
@@ -102,13 +102,30 @@ function present(string $html,string $keys,int $actor,?int $edit=null,bool $comp
     else \sendMessage($html,$keys,'HTML',$actor);
 }
 
+/** Classify the surface before validating it. A malformed identity must
+ * never turn a Home callback into ordinary, unchecked navigation. */
+function isMenuBody(object $message): bool {
+    if (isset($message->reply_markup)) return false;
+    $profile=$wallet=false;
+    foreach ($message->rich_message->blocks??[] as $block) {
+        if (($block->type??null)!=='buttons') continue;
+        foreach ($block->buttons??[] as $button) {
+            $action=$button->callback_data??null;
+            if ($action==='myInfo') $profile=true;
+            if ($action==='increaseMyWallet') $wallet=true;
+        }
+    }
+    return $profile && $wallet;
+}
+
 /** Home owns a disposable body, never a nested CTA or an inline keyboard
  * attached to an unrelated report. Two permanent actions identify the menu. */
 function bodyActions(object $message): ?array {
     $blocks=$message->rich_message->blocks??null;
-    if (!is_array($blocks) || isset($message->reply_markup) ||
-        ($blocks[0]->type??null)!=='heading') return null;
-    $at=1;
+    if (!is_array($blocks) || isset($message->reply_markup)) return null;
+    // Previously sent Home menus may still carry their heading.
+    $headed=($blocks[0]->type??null)==='heading';
+    $at=$headed?1:0;
     while (($blocks[$at]->type??null)==='paragraph') $at++;
     if (($blocks[$at]->type??null)==='details') {
         foreach ($blocks[$at]->blocks??[] as $child) if (($child->type??null)!=='paragraph') return null;
@@ -117,8 +134,20 @@ function bodyActions(object $message): ?array {
     if (($blocks[$at]->type??null)==='table') {
         $cells=$blocks[$at]->cells??null;
         if (!is_array($cells) || count($cells)!==1 || !is_array($cells[0]??null) || count($cells[0])!==2) return null;
+        if (!$headed) {
+            $id=$cells[0][0]->text??null;
+            if (!isset($message->chat->id)) return null;
+            $actor=(string)$message->chat->id;
+            // Older signed menus used a code span. Check both the displayed
+            // identity and the native clipboard value in current messages.
+            if (is_array($id)) {
+                if (count($id)!==2 || ($id[0]??null)!=="\u{200E}" ||
+                    ($id[1]->type??null)!=='button' || ($id[1]->button->text??null)!==$actor ||
+                    ($id[1]->button->copy_text->text??null)!==$actor) return null;
+            } elseif (($id->type??null)!=='code' || ($id->text??null)!==$actor) return null;
+        }
         $at++;
-    } elseif ($at!==2 || $blocks[1]->type!=='paragraph') return null;
+    } elseif (!$headed || $at!==2 || $blocks[1]->type!=='paragraph') return null;
     $actions=[];
     foreach (array_slice($blocks,$at) as $block) {
         if (($block->type??null)!=='buttons' || !is_array($block->buttons??null)) return null;

@@ -287,6 +287,7 @@ function present(string $provider, array $native, array $botState, array $option
     }
     if ($backups !== []) {
         $backups = array_values(array_unique($backups));
+        if ($context==='view') $result['visible_backups']=$backups;
         $result['backup_html'] = \achbotMessage($context === 'delivery' ? 'subscription.presentation.present.text.3ff0456031' : 'subscription.presentation.view_backup_heading') . codeLinks($backups);
     }
     if ($result['selection_missing']) $result['reason'] = 'selection_missing';

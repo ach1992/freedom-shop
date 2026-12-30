@@ -8,6 +8,26 @@
 if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) { http_response_code(404); exit; }
 
 return [
+    'customer_views' => [
+        'status' => '📋 وضعیت اشتراک',
+        'login' => '🔄 نام کاربری اشتراک:',
+        'service' => '🌐 سرویس:',
+        'category' => '🗂 دسته‌بندی:',
+        'primary' => 'لینک اصلی',
+        'auxiliary' => 'لینک کمکی',
+        'primary_heading' => '🌐 لینک اصلی اشتراک:',
+        'links' => '🔗 نمایش لینک‌ها و کانفیگ‌ها',
+        'balance' => '💰 موجودی کیف پول',
+        'identity' => '🎫 شناسه عددی',
+        'orders' => '🌐 تعداد اشتراک‌ها',
+        'name' => '👤 نام',
+        'username' => '🔖 نام کاربری',
+        'phone' => '☎️ شماره تلفن',
+        'phone_action' => ['text'=>'☎️ {label}','parameters'=>['label']],
+        'guides' => '📱 نرم‌افزارها و آموزش اتصال',
+        'choose' => 'نرم‌افزار یا راهنمای دستگاه خود را انتخاب کنید. اگر اتصال برقرار نشد، راهنما را ببینید و نرم‌افزار دیگری را امتحان کنید.',
+        'support' => '💬 پشتیبانی: ',
+    ],
     'trial_offer' => [
         'button' => '🎁 دریافت تست رایگان',
         'terms' => ['text'=>"<b>🎁 {name}</b>\nحجم: {volume}\nمدت: {duration}\nمهلت دریافت: {deadline}\n\nبرای دریافت، شرایط را تأیید کنید.",'parameters'=>['name','volume','duration','deadline']],
@@ -32,6 +52,7 @@ return [
         'profile_button' => 'تأیید / اصلاح شماره',
         'profile_prompt' => 'شماره متصل به حساب تلگرام خود را ارسال کنید.',
         'profile_saved' => '✅ شماره حساب تلگرام شما ثبت شد.',
+        'profile_value' => ['text'=>'{number} ({status})','parameters'=>['number','status']],
         'profile_number' => ['text'=>'شماره: {number} ({status})','parameters'=>['number','status']],
         'status_verified' => 'تأییدشده',
         'status_unknown' => 'تأییدنشده',

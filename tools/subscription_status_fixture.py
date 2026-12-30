@@ -13,6 +13,7 @@ $q=$connection->prepare('SELECT * FROM users WHERE userid=?');$q->bind_param('i'
 $botState=array_fill_keys(['renewAutoState','sellState','renewAccountState','switchLocationState','increaseVolumeState','increaseTimeState','renewConfigLinkState','updateConfigLinkState','qrConfigState','qrSubState','subLinkState','configLinkState'],'on');
 $botState['plandelkhahState']='off';$botState['agencyPlanDiscount']='off';
 $botState['renewAutoState']=$spec['renew_auto_state']??'on';
+$achbotTelegramPresentation=['rich_customer_enabled'=>!empty($spec['rich'])];
 $data=$spec['data']??'';$text='';$message_id=1;$cancelKey='{}';$removeKeyboard='{}';$time=time();
 $GLOBALS['response_emitted']=false;register_shutdown_function(static function(){if(!$GLOBALS['response_emitted'])echo json_encode(['out'=>$GLOBALS['out']??$GLOBALS['events'],'reads'=>$GLOBALS['reads'],'presentations'=>$GLOBALS['presentations']],JSON_THROW_ON_ERROR);});
 $GLOBALS['reads']=0;$GLOBALS['presentations']=0;$GLOBALS['events']=[];
@@ -51,7 +52,8 @@ function achbotOrderPresentation(...$args){
  $hide=$GLOBALS['spec']['hidden_links']??false;
  $available=!($GLOBALS['spec']['native_links_missing']??false);
  return ['config_html'=>$hide||!$available?'':'vless://fixture-config','subscription_html'=>$hide||!$available?'':'https://sub.example.invalid/fixture',
-  'backup_html'=>'','notice_html'=>'','subscription_url'=>$hide?'':'https://sub.example.invalid/fixture',
+  'backup_html'=>'','notice_html'=>'','subscription_url'=>$hide||!$available?'':'https://sub.example.invalid/fixture',
+  'links'=>$hide||!$available?[]:['vless://fixture-config'],
   'qr_subscription_url'=>$available?'https://sub.example.invalid/fixture':'',
   'qr_config_links'=>$available?['vless://fixture-config']:[]];
 }
@@ -85,6 +87,10 @@ try {
    'admin'=>\AchBot\Subscription\AccountDetails\getUserOrderDetailKeys($spec['order_id']??91),
    default=>\AchBot\Subscription\AccountDetails\getOrderDetailKeys(1001,$spec['order_id']??91)
   };
+ }
+ if (!empty($spec['rich']) && isset($out['customer'])) {
+  require_once $root.'/src/Presentation/Customer.php';
+  $out['rich']=\AchBot\Presentation\Customer\subscription($out['customer'],json_decode($out['keyboard'],true)['inline_keyboard']);
  }
  $GLOBALS['response_emitted']=true;echo json_encode(['out'=>$out,'reads'=>$GLOBALS['reads'],'presentations'=>$GLOBALS['presentations']],JSON_THROW_ON_ERROR);
 } catch(Throwable $error){fwrite(STDERR,get_class($error).':'.$error->getMessage());exit(1);}
