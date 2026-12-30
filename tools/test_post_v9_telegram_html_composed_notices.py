@@ -94,6 +94,7 @@ def render(rows: list[dict]) -> list[dict]:
       $GLOBALS['achbotIntervalWriteUncertain']=$case['uncertain'];
       $amount=$case['amount'];$deliveryReview=array_fill(0,$case['review_count'],'failure');
       $cancelKey='fixture-cancel-key';$removeKeyboard='fixture-remove';
+      $retryKeys=in_array($step,['addon:groups','addon:units'],true)?$cancelKey:null;
       $keys='fixture-wallet-keys';
       if($case['remove_keyboard']===null) unset($GLOBALS['removeKeyboard']);
       else $GLOBALS['removeKeyboard']=$case['remove_keyboard'];
