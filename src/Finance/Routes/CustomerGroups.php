@@ -115,7 +115,7 @@ function achbotGroupRouteConfirm(array $cached,array $e,int $now): void {
     achbotPromotionEmit(achbotGroupViewText(achbotMessage($e['draft']['id']===null?'payment.customer_groups.created':'payment.customer_groups.updated'),$lines,[
         [achbotPromotionButton(achbotMessage('payment.customer_groups.view'),'promoView_segment_'.$id)],
         [achbotPromotionButton(achbotMessage('payment.customer_groups.back'),'promoBack_'.$nav['token'])]
-    ]),true);
+    ],[0=>[]]),true);
 }
 function achbotGroupRouteDraft(array $cached,array $e,string $action,?string $input,int $now): void {
     global $connection,$from_id,$admin;

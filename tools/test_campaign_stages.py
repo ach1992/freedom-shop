@@ -35,6 +35,29 @@ try {
             if (!empty($s['apply'])) {$m['apply']($db);return [$before,$m['inspect']($db),$m['rollbackCompatible']($db)];}
             return $before;
         })(),
+        'title_owners'=>(function() use($db,$root) {
+            require_once $root.'/src/Finance/PromotionEditor.php';
+            require_once $root.'/src/Finance/Routes/PromotionAdministration.php';
+            $GLOBALS['connection']=$db;
+            $GLOBALS['achbotTelegramPresentation']=['catalog_emoji_enabled'=>true,'premium_emoji_enabled'=>true,
+                'premium_emoji_ids'=>['✅'=>'701']];
+            $db->begin_transaction();
+            try {
+                $title='✅ offer';
+                \AchBot\Telegram\Presentation\Authored::store($db,'promotion',5,'title',
+                    ['hash'=>hash('sha256',$title),'icons'=>['901']]);
+                $blocks=[];
+                foreach (['segment','topup'] as $kind) {
+                    $line=achbotPromotionDependencyRichLine(['kind'=>$kind,'id'=>5,'title'=>$title,'future'=>true]);
+                    $blocks[]=\AchBot\Presentation\AdminRich\paragraph($line);
+                }
+                $payload=['rich_message'=>['blocks'=>$blocks]];
+                $rich=\AchBot\Telegram\Presentation\prepare('sendRichMessage',$payload);
+                $plain=\AchBot\Telegram\Presentation\prepare('sendRichMessage',$payload,false);
+                return [array_map(static fn($b)=>array_column($b['text'],'custom_emoji_id'),$rich['rich_message']['blocks']),
+                    json_encode($plain)===json_encode($payload)];
+            } finally {$db->rollback();}
+        })(),
         'new'=>achbotPromotionAdminDraft(null,'campaign',$now),
         'stage'=>achbotCampaignStageNew($s['reminder']??false,$s['previous']??null),
         'edit'=>(function() use($db,$id,$now) {
@@ -119,6 +142,7 @@ def verify_campaign_stages():
         sql=lambda q:owned.sql_command(w,env,"SET time_zone='+00:00';"+q,DB).strip()
         call=fixture(w,env)
         assert call('migration')=='after'
+        assert call('title_owners')==[[['701'],['901']],True]
         assert owned.normalized_create_table(sql('SHOW CREATE TABLE broadcast_automations').split('\t',1)[1])==migrated
         sql("UPDATE users SET marketing_consent=0,marketing_revision=1,marketing_changed_at=UTC_TIMESTAMP(6),step='none'")
         sql("UPDATE users SET marketing_consent=1 WHERE userid=1001")

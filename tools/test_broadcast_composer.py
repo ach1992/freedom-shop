@@ -206,12 +206,17 @@ def main():
         tap('back')
         assert sql("SELECT COUNT(*) FROM promotion_admin_drafts WHERE state='open'")=='0'
         cases.append('dirty_exit_does_not_autosave')
-        call(callback='broadcastStart');tap('title');call(text='Saved incomplete');tap('save')
+        call(callback='broadcastStart');tap('title');call(text='✅ Saved incomplete',entities=[dict(type='custom_emoji',offset=0,length=1,custom_emoji_id='901')]);tap('save')
         key=sql("SELECT draft_key FROM promotion_admin_drafts WHERE state='open'")
         assert len(key)==32
         assert sql('SELECT COUNT(*) FROM send_list')=='1'
-        call(callback='broadcastAutoDrafts_0');group_tap('draft_'+key);group_tap('resume')
-        assert state()['draft']['title']=='Saved incomplete'
+        call(callback='broadcastAutoDrafts_0')
+        for action in ('draft_'+key,'delete','back'):
+            events=group_tap(action)['events']
+            assert any('<tg-emoji emoji-id="901">✅</tg-emoji> Saved incomplete' in str(e[1])
+                       for e in events if e[0] in ('send','edit')),events
+        group_tap('resume')
+        assert state()['draft']['title']=='✅ Saved incomplete' and state()['draft']['title_emoji']['icons']==['901']
         tap('title');call(text='Unsaved edit');tap('back');tap('back')
         assert state()['screen']=='draft_list'
         group_tap('draft_'+key);group_tap('delete');group_tap('delete_confirm')

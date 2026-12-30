@@ -181,9 +181,11 @@ function achbotPromotionDependencyRichLine(array $ref): string|array {
     $label=achbotPromotionDependencyReferenceLabel($ref);
     $suffix=' — '.achbotPromotionDependencyReferenceStatus($ref);
     if (!empty($ref['literal_title']) || $ref['title']==='') return $label.$suffix;
-    $meta=isset($ref['template_id'])
-        ?\AchBot\Telegram\Presentation\Authored::get('broadcast',(int)$ref['template_id'])
-        :\AchBot\Telegram\Presentation\Authored::get('promotion',(int)$ref['id']);
+    $meta=match($ref['kind']) {
+        'automation'=>\AchBot\Telegram\Presentation\Authored::get('broadcast',(int)($ref['template_id']??0)),
+        'coupon','campaign','gift','topup','reward'=>\AchBot\Telegram\Presentation\Authored::get('promotion',(int)$ref['id']),
+        default=>[]
+    };
     return \AchBot\Telegram\Presentation\Authored::display($ref['title'],$meta,
         substr($label,0,-strlen($ref['title'])),$suffix);
 }
