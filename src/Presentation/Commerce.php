@@ -5,6 +5,7 @@ namespace AchBot\Presentation\Commerce;
 use AchBot\Presentation\AdminRich as R;
 use AchBot\Presentation\CustomerLayout as Layout;
 use AchBot\Presentation\HomeIntro;
+use AchBot\Telegram\Presentation\Authored;
 use AchBot\Telegram\Presentation\RichLabel;
 use AchBot\Telegram\Response;
 
@@ -145,6 +146,24 @@ function order(string $title,array $quote,array $context,string $plan,string $qu
         }
         $blocks[]=Layout\line(marked($prompt));
         return $blocks;
+    });
+}
+
+/** Physical order is the same as the original inert keyboard rows. */
+function availability(string $title,array $headers,array $plans,string $unit): ?array {
+    return document(static function() use($title,$headers,$plans,$unit) {
+        $head=[];
+        foreach ($headers as $i=>$label)
+            $head[]=R\cell(Layout\persian(new RichLabel($label)),true,$i===0?'center':'right');
+        $rows=[$head];
+        foreach ($plans as $plan) {
+            $rows[]=[
+                Layout\cell(Layout\quantity($plan['capacity'].$unit),true),
+                Layout\cell(Authored::rich($plan['title'],Authored::get('plan',(int)$plan['id']))),
+                Layout\cell(Authored::rich($plan['server_title'],Authored::get('server',(int)$plan['server_id']))),
+            ];
+        }
+        return [Layout\title(new RichLabel($title)),Layout\facts($rows)];
     });
 }
 

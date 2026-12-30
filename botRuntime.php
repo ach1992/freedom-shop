@@ -931,20 +931,28 @@ if ((require __DIR__ . '/src/Purchase/TrialCatalogue.php') === null) return;
 if ((require __DIR__ . '/src/Purchase/SelectPlan.php') === null) return;
 if ((require __DIR__ . '/src/Finance/Routes/Checkout.php') === null) return;
 if($data=="availableServers2" && ($botState['individualExistence']??'off')==='on'){
-    $keys = [[
-        ['text'=>\achbotMessage('bot.bot.process_callback_query.button.423ff3a159'),'callback_data'=>"wizwizch"],
-        ['text'=>\achbotMessage('bot.bot.process_callback_query.button.d9772fd001'),'callback_data'=>"wizwizch"],
-        ['text'=>\achbotMessage('bot.bot.process_callback_query.button.0b29754285'),'callback_data'=>"wizwizch"]
-    ]];
-    foreach (achbotSaleablePlans($connection) as $plan) {
-        $keys[] = [
-            ['text'=>$plan['capacity'].\achbotMessage('bot.bot.process_callback_query.text.d789169bd3'),'callback_data'=>"wizwizch"],
-            ['text'=>$plan['title'],'callback_data'=>"wizwizch"],
-            ['text'=>$plan['server_title'],'callback_data'=>"wizwizch"]
-        ];
-    }
-    $keys[] = [['text'=>\achbotMessage('legacy_buttons.back_button'),'callback_data'=>"mainMenu"]];
-    editText($message_id, \achbotMessage('bot.bot.process_callback_query.message.e8f25aae49'), json_encode(['inline_keyboard'=>$keys]));
+    require_once __DIR__.'/src/Presentation/Commerce.php';
+    $title=\achbotMessage('bot.bot.process_callback_query.message.e8f25aae49');
+    $headers=[
+        \achbotMessage('bot.bot.process_callback_query.button.423ff3a159'),
+        \achbotMessage('bot.bot.process_callback_query.button.d9772fd001'),
+        \achbotMessage('bot.bot.process_callback_query.button.0b29754285'),
+    ];
+    $unit=\achbotMessage('bot.bot.process_callback_query.text.d789169bd3');
+    $plans=achbotSaleablePlans($connection);
+    $back=[['text'=>\achbotMessage('legacy_buttons.back_button'),'callback_data'=>'mainMenu']];
+    $rich=\AchBot\Presentation\Commerce\availability($title,$headers,$plans,$unit);
+    \AchBot\Presentation\Commerce\transmit($rich,$title,static function($body) use($message_id,$headers,$plans,$unit,$back) {
+        $keys=[];
+        if (!is_array($body)) {
+            $label=static fn($text)=>['text'=>$text,'callback_data'=>'wizwizch'];
+            $keys[]=array_map($label,$headers);
+            foreach ($plans as $plan)
+                $keys[]=[$label($plan['capacity'].$unit),$label($plan['title']),$label($plan['server_title'])];
+        }
+        $keys[]=$back;
+        return editText($message_id,$body,json_encode(['inline_keyboard'=>$keys]));
+    });
     return;
 }
 if ((require __DIR__ . '/src/Agent/Applications.php') === null) return;

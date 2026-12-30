@@ -382,6 +382,16 @@ packets, staff notices, media captions and short callback answers unchanged.
   credited total and resulting balance only from the verified ledger
   projection. Preserve pending and released explanations.
 
+### Service availability
+
+Use the customer opt-in and [cross-client layout](#cross-client-rich-layout)
+on the existing shared stock screen. From the right, show server and plan
+names aligned right and remaining capacity centered with its unit. Preserve
+the original title, headers, saleable plan order and one Back action.
+An empty catalogue retains the headers. Keep menu visibility and callback
+eligibility separate. Reuse the same snapshot for the ordinary keyboard
+if the document exceeds budget or Telegram explicitly rejects the format.
+
 ### Customer subscription and ticket previews
 
 Use the [cross-client layout](#cross-client-rich-layout) and customer opt-in.

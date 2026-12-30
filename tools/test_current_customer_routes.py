@@ -819,6 +819,33 @@ def main():
             assert [c for c in callbacks(run('catalogue',callback='selectCategory1_2_none')) if c.startswith(('selectPlan','catalogueDetail'))]==['catalogueDetail7_1_none_standard_0']
             assert 'availableServers' not in callbacks(run('menu'))
             cases.append('actual_capacity_entry_catalogue_share_current_native_saleability')
+            def stock_view(**kw):
+                return run('capacity',callback='availableServers2',rich_customer=True,**kw)['events']
+            original=r['events'][0]
+            original_rows=json.loads(original[2])['inline_keyboard']
+            for actor in (2001,2002,9001):
+                event,=stock_view(actor=actor)
+                assert event[0]=='edit' and event[4]==original[4],event
+                assert json.loads(event[2])['inline_keyboard']==original_rows[-1:],event
+                doc=event[1]
+                assert not doc['is_rtl'] and doc['skip_entity_detection'],doc
+                title,table=doc['blocks']
+                assert not title['is_bordered'] and original[1] in json.dumps(title,ensure_ascii=False)
+                head,row=table['cells']
+                assert table['is_bordered'] and all(c['is_header'] for c in head)
+                assert [c['align'] for c in row]==['center','right','right']
+                for cells,source in [(head,original_rows[0]),(row,original_rows[1])]:
+                    for cell,button in zip(cells,source,strict=True):
+                        assert button['text'].replace(' ','\u00a0',1) in cell['text'] or button['text'] in cell['text'],cell
+            rejected={'ok':False,'error_code':400,'description':'unsupported document'}
+            assert stock_view(edit_result=rejected)[1:]==[original]
+            for failure in (None,dict(rejected,description='message to edit not found'),
+                            dict(rejected,description='message is not modified'),dict(rejected,error_code=429)):
+                assert len(stock_view(edit_result=failure))==1
+            sql('UPDATE server_plans SET active=0 WHERE id=7')
+            assert len(stock_view()[0][1]['blocks'][1]['cells'])==1
+            sql('UPDATE server_plans SET active=1 WHERE id=7')
+            cases.append('stock_table_preserves_source_back_empty_catalogue_and_edit_outcomes')
             # Direct destination is navigation only. No quote/reservation
             # before the ordinary customer selection callback; agency modes,
             # join gate and current catalogue checks remain effective.
@@ -1898,7 +1925,8 @@ def main():
         state(individualExistence='off')
         for actor in (2001,2002,9001):
             assert not any(b.get('callback_data')=='availableServers2' for b in menu_buttons(actor))
-        assert not run('capacity',callback='availableServers2')['events']
+        for rich in (False,True):
+            assert not run('capacity',callback='availableServers2',rich_customer=rich)['events']
         state(remark='manual')
         sql("UPDATE users SET step='none' WHERE userid IN (2001,2002)")
         assert run('standard',callback='selectPlan80_3_none')['user']['step']=='none'
