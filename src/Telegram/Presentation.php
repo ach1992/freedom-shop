@@ -228,8 +228,10 @@ function decoratedMarkup($markup, array $policy, array $ids,array $inline=[]) {
             if ($kind !== 'inline_keyboard' || (!$ids && !$inline) || isset($button['icon_custom_emoji_id']) ||
                 preg_match('/\A\X/u', $button['text'], $found) !== 1) continue;
             $icon=$ids[$found[0]]??null;
-            if (isset($inline[$found[0]]) && ownedInlineAction($button['callback_data']??null))
+            if (isset($inline[$found[0]])) {
+                if (!ownedInlineAction($button['callback_data']??null)) continue;
                 $icon=$inline[$found[0]];
+            }
             if ($icon===null) continue;
             $rest = ltrim(substr($button['text'], strlen($found[0])), ' ');
             // Never leave an empty label or change a callback/url/other action.

@@ -811,6 +811,32 @@ dispatch('sendMessage',$mixed,static function($actual)use($mixed){
     requireSame($mixed,$actual,'unknown Premium leaves mixed keyboard unchanged');
     return (object)['ok'=>true];
 });
+require_once __DIR__.'/../src/Broadcast/Content.php';
+function bot($method,$payload) {
+    $GLOBALS['broadcastPackets'][]=prepare($method,$payload);
+    if ($GLOBALS['failBroadcast']) throw new RuntimeException('fixture');
+    return count($GLOBALS['broadcastPackets'])===1
+        ?(object)['ok'=>false,'error_code'=>400,'description'=>"can't parse entities"]
+        :(object)['ok'=>true];
+}
+$achbotTelegramPresentation['premium_emoji_ids']=['💰'=>'23'];
+requireSame($custom,json_decode(prepare('editMessageText',$mixed)['reply_markup'],true)['inline_keyboard'][0],'no overlap on literal titles');
+$wallet=['callback_data'=>'increaseMyWallet'];
+$walletKeys=json_encode(['inline_keyboard'=>[[['text'=>achbotMessage('bot.bot.my_info.button.3d0ddff816')]+$wallet]]]);
+$operatorKeys=json_encode(['inline_keyboard'=>[[['text'=>'💰 fixture']+$wallet]]]);
+$customJob=['type'=>'text','text_html'=>'<b>fixture</b>','text'=>'fixture'];
+foreach ([true,false] as $failBroadcast) {
+    $broadcastPackets=[];
+    $achbotTelegramDiagnosticContext=['broadcast_id'=>55];
+    try {achbotBroadcastSendContent($customJob,1024,$operatorKeys);}
+    catch (RuntimeException $e) {if (!$failBroadcast || $e->getMessage()!=='fixture') throw $e;}
+    requireSame($failBroadcast?1:2,count($broadcastPackets),'broadcast path');
+    foreach ($broadcastPackets as $v) requireSame($operatorKeys,$v['reply_markup'],'exact operator keys');
+    requireSame(['broadcast_id'=>55],$achbotTelegramDiagnosticContext,'restore context');
+    $decorated=prepare('sendMessage',['reply_markup'=>$walletKeys]);
+    requireSame('19',json_decode($decorated['reply_markup'],true)['inline_keyboard'][0][0]['icon_custom_emoji_id'],'account still decorated');
+}
+unset($achbotTelegramDiagnosticContext,$achbotTelegramPresentation['premium_emoji_ids']);
 $ordinary=['text'=>$back[0]['text'],'parse_mode'=>'HTML','reply_markup'=>$guide[1]];
 foreach (['sendMessage','editMessageText','editMessageReplyMarkup','sendPhoto'] as $method) {
     $out=prepare($method,$ordinary);

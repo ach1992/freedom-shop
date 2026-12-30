@@ -52,6 +52,19 @@ function achbotBroadcastFormattingRejected($res): bool {
 }
 
 function achbotBroadcastSendContent(array $job,int $recipient,?string $keys=null,?string &$fidelity=null): mixed {
+    // A custom wallet button shares its callback with account navigation.
+    // Preserve the operator's exact keyboard through every formatting fallback.
+    $previous=$GLOBALS['achbotTelegramDiagnosticContext']??null;
+    $GLOBALS['achbotTelegramDiagnosticContext']['exact_markup']=true;
+    try {
+        return achbotBroadcastSendExact($job,$recipient,$keys,$fidelity);
+    } finally {
+        if ($previous===null) unset($GLOBALS['achbotTelegramDiagnosticContext']);
+        else $GLOBALS['achbotTelegramDiagnosticContext']=$previous;
+    }
+}
+
+function achbotBroadcastSendExact(array $job,int $recipient,?string $keys,?string &$fidelity): mixed {
     $fidelity=null;
     if ($job['type']==='forwardall') return forwardmessage($recipient,$job['chat_id'],$job['message_id']);
     if (achbotBroadcastIsCopy($job))
