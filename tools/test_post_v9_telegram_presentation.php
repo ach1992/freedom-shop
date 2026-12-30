@@ -10,6 +10,7 @@ use function AchBot\Telegram\Presentation\dispatch;
 use function AchBot\Telegram\Presentation\decoratedMarkup;
 
 use AchBot\Telegram\Presentation\RichLabel;
+use AchBot\Telegram\Presentation\Authored;
 use function AchBot\Telegram\Presentation\richButtonRows;
 use AchBot\Presentation\AdminRich;
 use function AchBot\Telegram\Transport\richWirePayload;
@@ -996,6 +997,17 @@ foreach ($line as $glyph=>$id) {
     requireSame(['text'=>'label','callback_data'=>'myInfo','icon_custom_emoji_id'=>$outline[$glyph]],$button,'Outline action');
     requireSame($message,prepare('sendMessage',$message,false),'full fallback');
 }
+// Managed glyphs outside the stock catalogs, including selector variants.
+foreach (['☀️'=>'sun','☀'=>'sun','🔥'=>'fire','⚡️'=>'flash','⚡'=>'flash','📶'=>'signal'] as $token=>$icon) {
+    requireSame($icon,$map[$token]??null,'managed glyph equivalence');
+    $service=$token.' sample 123';
+    $control=Authored::label('server',0,$service)+['callback_data'=>'selectService_1'];
+    $request=['reply_markup'=>['inline_keyboard'=>[[$control]]]];
+    requireSame(['text'=>'sample 123','callback_data'=>'selectService_1','icon_custom_emoji_id'=>$outline[$token]],
+        prepare('sendMessage',$request)['reply_markup']['inline_keyboard'][0][0],'managed service Outline');
+    requireSame($service,prepare('sendMessage',$request,false)['reply_markup']['inline_keyboard'][0][0]['text'],'service fallback');
+}
+requireSame('0123456789 🌹 🏳️‍🌈',Authored::html('0123456789 🌹 🏳️‍🌈',[]),'keycaps and flags never consume shorter literals');
 // Fixed captions on mixed callbacks and hosted URLs must be marked at the
 // producer. An unmarked sibling with identical bytes is still literal.
 require_once __DIR__.'/../src/Purchase/CheckoutPresentation.php';
@@ -1161,7 +1173,6 @@ $achbotTelegramPresentation['catalog_emoji_enabled']=false;
 requireSame([$short,$short,$short],$bind($short),'disabled input unchanged');
 // Same Unicode fallback, two operator-selected IDs, separated by a ZWJ
 // sequence. The stored identifier must never drift onto another title.
-use \AchBot\Telegram\Presentation\Authored;
 use \AchBot\Telegram\Presentation\CatalogOffsets;
 $achbotTelegramPresentation=presentationPolicy()+['catalog_emoji_enabled'=>true,'premium_emoji_owner_id'=>9001,
     'rich_home_enabled'=>false,'rich_customer_enabled'=>true];
