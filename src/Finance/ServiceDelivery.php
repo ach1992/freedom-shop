@@ -244,6 +244,8 @@ function achbotServiceDeliveryOpenOriginal(array $d,bool $buy): ?array {
         !$parts || count($parts)!==(int)$d['part_count']) return null;
     foreach ($parts as $i=>$part) {
         if (!is_array($part) || !achbotDeliveryPartValid($part) ||
+            (isset($part['purchase']) && (!$buy || $i!==count($parts)-1 ||
+                ($i!==0 && ($i!==1 || $parts[0]['kind']!=='qr')))) ||
             ($part['kind']==='qr' && (!$buy || $i!==0 || count($parts)<2))) return null;
     }
     if (!$buy && count($parts)!==1) return null;

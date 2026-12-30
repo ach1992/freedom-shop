@@ -292,5 +292,102 @@ $sendReply=null;
 $effects=[];$failAt=1;
 verify(!sendQrFromLink('',$protected,'navigation','',1001),'ambiguous_first_text_part_never_certifies_delivery');
 equal(count($effects),1,'ambiguous_text_exception_not_retried');
+// The sealed purchase supplies every visible value. Never re-read server
+// settings or use the QR target to fill an intentionally hidden section.
+require_once $root.'/src/Finance/DeliveryParts.php';
+require_once $root.'/src/Presentation/Payment.php';
+$effects=[];$failAt=0;
+$achbotTelegramPresentation=['rich_customer_enabled'=>true,'catalog_emoji_enabled'=>true,
+    'premium_emoji_enabled'=>true,'premium_emoji_ids'=>['📍'=>'1001','📱'=>'1002']];
+$mainUrl='https://example.invalid/sub/a?x=A%2Fb&y=41';
+$aux='https://backup.invalid/sub/a';
+$first='vless://one.invalid:443?path=%2F&security=tls#Germany';
+$long='custom://'.str_repeat('z',300).'#Second';
+$render=static function(array $policy=[],array $backups=[],?array $links=null) use($mainUrl,$first,$long) {
+    $native=['subscription_url'=>$mainUrl,'backup_urls'=>$backups,'links'=>$links??[$first,$long]];
+    $packet=['kind'=>'qr']+achbotPurchaseRenderPacket('pasarguard',$native,[],['policy'=>['delivery'=>$policy]],
+        'sample_bot','test<&123',50,30);
+    $parts=achbotSubscriptionDeliveryParts($packet);
+    foreach ($parts as $part) verify(achbotDeliveryPartValid($part),'valid immutable part');
+    return json_decode(json_encode($parts,JSON_THROW_ON_ERROR),true,flags:JSON_THROW_ON_ERROR);
+};
+[$qr,$copy]=$render([],[$aux]);
+equal($qr['qr'],$mainUrl,'subscription QR uses original bytes');
+equal($qr['caption'],achbotMessage('delivery.qr_subscription'),'subscription QR caption');
+$photo=AchBot\Telegram\Presentation\CatalogOffsets::duringDelivery($qr,static fn()=>
+    AchBot\Telegram\Presentation\prepare('sendPhoto',['caption'=>$qr['caption'],'parse_mode'=>'HTML']));
+verify(str_contains($photo['caption'],'emoji-id="1002"'),'delayed photo decoration');
+equal(achbotSubscriptionSendPart($copy,1001)['result'],'acknowledged','new purchase ack');
+equal(count($effects),1,'one text effect');
+equal($effects[0]['keys'],$copy['keys'],'unchanged final keyboard');
+$rich=$effects[0]['text'];
+equal($rich['is_rtl'],false,'physical column order');
+equal(array_column($rich['blocks'],'type'),['table','table','buttons','buttons','table','details'],'purchase sections');
+equal($rich['blocks'][1]['cells'][0][0]['text'][1]['button']['copy_text']['text'],'test<&123','login clipboard exact');
+equal($rich['blocks'][2]['buttons'][0]['copy_text']['text'],$mainUrl,'primary shortcut exact');
+equal($rich['blocks'][3]['buttons'][0]['copy_text']['text'],$aux,'backup shortcut exact');
+$inside=$rich['blocks'][5]['blocks'][2]['cells'];
+equal(array_column(array_column($inside,0),'align'),['right','left','left','left','left'],'native labels and links left');
+equal($inside[1][0]['text'][1]['text'][1],'Germany','native config name');
+equal($inside[2][0]['text'][1]['button']['copy_text']['text'],$first,'config clipboard exact');
+equal($inside[4][0]['text'][1],['type'=>'code','text'=>$long],'long URI one unchanged code span');
+$wire=AchBot\Telegram\Presentation\prepare('sendRichMessage',['rich_message'=>$rich]);
+equal(substr_count(json_encode($wire),'"custom_emoji_id":"1001"'),2,'two generic premium markers');
+$invalid=$copy;array_pop($invalid['purchase']['names']);
+verify(!achbotDeliveryPartValid($invalid),'mismatched names denied');
+[$configQr,$only]=$render(['qr'=>'first_config','show_subscription'=>false,'show_auxiliary'=>false,'names'=>['Second','Germany']],[$aux]);
+equal($configQr['qr'],$long,'QR honors selector order');
+equal($configQr['caption'],achbotMessage('delivery.qr_config'),'first config caption');
+equal($only['purchase']['names'],['Second','Germany'],'selector order retained');
+equal(array_column(AchBot\Presentation\Payment\purchase($only['purchase'])['blocks'],'type'),
+    ['table','table','table'],'config-only values visible directly');
+verify(!str_contains(json_encode($only,JSON_UNESCAPED_SLASHES),$mainUrl),'hidden primary never projected');
+[$hiddenQr,$private]=$render(['show_configs'=>false,'qr'=>'first_config']);
+equal($hiddenQr['qr'],$first,'QR independent from hidden text');
+equal($private['purchase']['configs'],[],'hidden configs absent');
+verify(!str_contains($private['text'],achbotMessage('subscription.buy_helpers.build_links_and_send_qr.acc_text.d5f471a600')),'no absent backup advice');
+foreach ([true,false] as $showBackup) {
+    [$missing]=$render(['qr'=>'none','show_subscription'=>false,'names'=>['Absent'],'show_auxiliary'=>$showBackup],[$aux]);
+    $warning=achbotMessage('subscription.presentation.present.text.d60293ba07');
+    equal(str_contains($missing['text'],$warning),!$showBackup,'ordinary unavailable notice only without visible credentials');
+    $preview=AchBot\Presentation\Payment\purchase($missing['purchase']);
+    equal(str_contains(json_encode($preview,JSON_UNESCAPED_UNICODE),$warning),!$showBackup,'Rich backup notice');
+    equal($missing['purchase']['backups'],$showBackup?[$aux]:[],'auxiliary remains independent of primary');
+}
+[$configsAlone]=$render(['qr'=>'none','show_subscription'=>false],[],[$first,$long,'ss://third','ss://fourth']);
+equal($configsAlone['purchase']['notice'],'','no instructions for a hidden subscription');
+equal(count($configsAlone['purchase']['configs']),3,'native display limit still applies');
+[$overflow]=$render(['qr'=>'none','show_subscription'=>false],[],
+    array_map(static fn($i)=>'ss://'.$i.str_repeat('x',1500),[1,2,3]));
+verify(!str_contains($overflow['text'],achbotMessage('subscription.presentation.present.text.6b058a11c6')),
+    'ordinary fit never recommends a hidden URL');
+equal(count($overflow['purchase']['configs']),3,'Rich selection precedes ordinary budget');
+[$picked]=$render(['qr'=>'none','names'=>['Chosen']],[],[
+    ['uri'=>$first,'name'=>'Excluded'],['uri'=>$first,'name'=>'Chosen']]);
+equal($picked['purchase']['names'],['Chosen'],'duplicate URI label comes from selected record only');
+$onlyText=$render(['qr'=>'none'],[$aux,'https://second.invalid/sub/a'],['vless://bad#%FF']);
+equal(count($onlyText),1,'QR off');
+equal($onlyText[0]['purchase']['names'],[''],'invalid fragment never spoils delivery');
+$multi=AchBot\Presentation\Payment\purchase($onlyText[0]['purchase'])['blocks'];
+equal(count($multi[4]['blocks'][1]['cells']),3,'both auxiliary URLs retained');
+$several=$render(['qr'=>'none'],array_map(static fn($i)=>'https://example.invalid/'.$i.str_repeat('x',1400),[1,2,3,4]));
+verify(count($several)>1 && !array_column($several,'purchase'),'multipart stays ordinary');
+foreach ($several as $i=>$part) equal($part['keys']!==null,$i===count($several)-1,'multipart final keyboard');
+$effects=[];$sendReply=(object)['ok'=>false,'error_code'=>400,'description'=>'Bad Request: rich content invalid'];
+achbotSubscriptionSendPart($copy,1001);
+equal(json_encode(array_column($effects,'text')),json_encode([$rich,$copy['text']]),'explicit rejection uses original fallback once');
+$effects=[];$sendReply=(object)['ok'=>true];
+equal(achbotSubscriptionSendPart($copy,1001)['result'],'unknown','unproven rich delivery');
+equal(count($effects),1,'ambiguous rich delivery never replays');
+$achbotTelegramPresentation['rich_customer_enabled']=false;
+$effects=[];$sendReply=null;
+achbotSubscriptionSendPart($copy,1001);
+equal($effects[0]['text'],$copy['text'],'flag off respects original ordinary alternative');
+[$oldQr,$oldText]=$render();
+equal($oldQr['caption'],null,'non-opt-in QR stays uncaptioned');
+$achbotTelegramPresentation['rich_customer_enabled']=true;
+$effects=[];
+achbotSubscriptionSendPart($oldText,1001);
+equal($effects[0]['text'],$oldText['text'],'older intent never upgraded on retry');
 echo json_encode(['complete'=>true,'cases'=>$checks,'source_real'=>true,'native_provider'=>'pasarguard','retired_provider_denied'=>true,
     'whole_message_budget'=>true,'all_explicit_config_qrs'=>true,'production_effects'=>0],JSON_THROW_ON_ERROR)."\n";

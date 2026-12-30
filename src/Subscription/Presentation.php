@@ -248,14 +248,15 @@ function present(string $provider, array $native, array $botState, array $option
         // Selector order first, native order within each selector.
         foreach ($policy[$selectorKey] as $selector) {
             foreach ($records as $record) {
-                if (selectorMatches($record, $selector)) $selected[] = $record['uri'];
+                if (selectorMatches($record, $selector)) $selected[$record['uri']] ??= $record['name'];
             }
         }
         $result['selection_missing'] = $selected === [] && $policy[$selectorKey] !== [];
     } else {
-        $selected = array_column($records, 'uri');
+        foreach ($records as $record) $selected[$record['uri']] ??= $record['name'];
     }
-    $selected = array_values(array_unique($selected));
+    $selectedNames = $selected;
+    $selected = array_keys($selectedNames);
     $hasSelectors = array_key_exists($selectorKey, $policy);
     $policy['max_links'] = min(10, $policy['max_links'] ?? ($hasSelectors ? 10 : 3));
     if (isset($policy['max_links']) && is_int($policy['max_links']) && $policy['max_links'] >= 0) {
@@ -268,17 +269,20 @@ function present(string $provider, array $native, array $botState, array $option
 
     // QR actions are explicit and independent from inline-text selection/budgets.
     // Every accepted native URI is sent separately by the authorized order action.
-    $result['qr_config_links'] = array_column(nativeLinks($native['links'] ?? []), 'uri');
+    $result['qr_config_links'] = array_column($records, 'uri');
     $qrMode=$policy['qr']??'subscription';
+    if ($context==='delivery') $result['qr_mode']=$qrMode;
     if ($qrMode==='subscription') $result['qr_link']=$url;
     elseif ($qrMode==='first_config') $result['qr_link']=$selected[0]??'';
     if (strlen($result['qr_link']) > 2048) $result['qr_link'] = '';
-    foreach (nativeLinks($native['links'] ?? []) as $record) {
-        if (in_array($record['uri'], $result['qr_config_links'], true) && $record['name'] !== '' &&
+    foreach ($records as $record) {
+        if ($record['name'] !== '' &&
             !isset($result['qr_config_names'][$record['uri']]))
             $result['qr_config_names'][$record['uri']] = $record['name'];
     }
     $result['links'] = $configsVisible ? $selected : [];
+    if ($context==='delivery')
+        $result['config_names']=array_map(static fn($uri)=>$selectedNames[$uri],$result['links']);
     $result['config_html'] = codeLinks($result['links']);
     $result['subscription_url'] = $visibleUrl;
     $result['subscription_html'] = $visibleUrl !== '' ? codeLinks([$visibleUrl]) : '';
@@ -290,19 +294,26 @@ function present(string $provider, array $native, array $botState, array $option
     }
     if ($backups !== []) {
         $backups = array_values(array_unique($backups));
-        if ($context==='view') $result['visible_backups']=$backups;
+        $result['visible_backups']=$backups;
         $result['backup_html'] = \achbotCompose(\achbotMessage($context === 'delivery' ? 'subscription.presentation.present.text.3ff0456031' : 'subscription.presentation.view_backup_heading'), codeLinks($backups));
     }
     if ($result['selection_missing']) $result['reason'] = 'selection_missing';
     elseif ($result['missing_links']) $result['reason'] = 'links_unavailable';
-    if ($result['reason'] !== '' && $result['links'] === [] && $visibleUrl === '') {
+    if ($result['reason'] !== '' && $result['links'] === [] && $visibleUrl === '' &&
+        ($context!=='delivery' || !$backups)) {
         $result['notice_html'] = \achbotMessage('subscription.presentation.present.text.d60293ba07');
     }
     if ($result['limited']) {
         $result['reason'] = 'display_limit';
-        $result['notice_html'] = \achbotMessage('subscription.presentation.present.text.6b058a11c6');
+        $result['notice_html']=limitNotice($result,$context==='delivery');
     }
     return $result;
+}
+
+/** A delivery cannot recommend a subscription URL hidden by server policy. */
+function limitNotice(array $presentation,bool $delivery): string {
+    if ($delivery && $presentation['subscription_url']==='' && empty($presentation['visible_backups'])) return '';
+    return \achbotMessage('subscription.presentation.present.text.6b058a11c6');
 }
 
 /** Telegram counts parsed text; UTF-16 units are conservative for astral emoji. */
@@ -314,13 +325,13 @@ function textLength(string $html): int {
 }
 
 /** Reserve every protected fact/link first, then remove whole trailing configs. */
-function fitMessage(array &$presentation, callable $compose): string {
+function fitMessage(array &$presentation, callable $compose, bool $delivery=false): string {
     $text = $compose($presentation);
     while (textLength($text) > 4096 && !empty($presentation['links'])) {
         array_pop($presentation['links']);
         $presentation['config_html'] = codeLinks($presentation['links']);
         $presentation['limited'] = true;
-        $presentation['notice_html'] = \achbotMessage('subscription.presentation.present.text.6b058a11c6');
+        $presentation['notice_html']=limitNotice($presentation,$delivery);
         $text = $compose($presentation);
     }
     return $text;

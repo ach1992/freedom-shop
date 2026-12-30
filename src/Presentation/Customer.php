@@ -96,6 +96,19 @@ function copyable(string $value): bool {
     return $value!=='' && mb_strlen($value,'UTF-8')<=256;
 }
 
+/** One complete credential per left-aligned row. Never put a name,
+ * decoration or directional marker in the native clipboard payload. */
+function credentialSection(string $label,array $values,array $names=[]): array {
+    $cells=[Layout\cell(['type'=>'bold','text'=>new RichLabel($label)])];
+    foreach ($values as $i=>$value) {
+        if (($names[$i]??'')!=='')
+            $cells[]=Layout\literalCell(['type'=>'bold','text'=>[
+                new RichLabel(\achbotMessage('delivery.location').' '),$names[$i]]]);
+        $cells[]=Layout\literalCell(copyable($value)?R\copyValue($value):['type'=>'code','text'=>$value]);
+    }
+    return Layout\compactRows($cells);
+}
+
 function credentialBlocks(string $primary,array $backups,array $configs): array {
     $blocks=$quick=$inside=[];
     if (copyable($primary))
@@ -109,11 +122,7 @@ function credentialBlocks(string $primary,array $backups,array $configs): array 
         [trim(\achbotMessage('subscription.buy_helpers.build_links_and_send_qr.acc_text.2f530a8e37')),$configs]
     ] as [$label,$values]) {
         if (!$values) continue;
-        $cells=[Layout\cell(['type'=>'bold','text'=>new RichLabel($label)])];
-        foreach ($values as $value) {
-            $cells[]=Layout\literalCell(copyable($value)?R\copyValue($value):['type'=>'code','text'=>$value]);
-        }
-        $inside[]=Layout\compactRows($cells);
+        $inside[]=credentialSection($label,$values);
     }
     if ($inside) $blocks[]=['type'=>'details','summary'=>new RichLabel(\achbotMessage('customer_views.links')),
         'blocks'=>$inside];

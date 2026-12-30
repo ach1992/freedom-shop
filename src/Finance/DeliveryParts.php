@@ -11,12 +11,16 @@ function achbotDeliveryPartDigest(array $part): string {
     return hash('sha256',json_encode($part,JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE));
 }
 function achbotDeliveryPartValid(array $part): bool {
-    if (($part['kind']??null)==='qr')
-        return array_keys($part)===['kind','qr','caption'] && is_string($part['qr']) &&
-            $part['qr']!=='' && $part['caption']===null;
     if (array_key_exists('catalog_offsets',$part)) {
         if (!\AchBot\Telegram\Presentation\CatalogOffsets::validSnapshot($part['catalog_offsets'])) return false;
         unset($part['catalog_offsets']);
+    }
+    if (($part['kind']??null)==='qr')
+        return array_keys($part)===['kind','qr','caption'] && is_string($part['qr']) &&
+            $part['qr']!=='' && ($part['caption']===null || (is_string($part['caption']) && $part['caption']!==''));
+    if (array_key_exists('purchase',$part)) {
+        if (!achbotDeliveryViewValid($part['purchase']) || ($part['mode']??null)!=='HTML') return false;
+        unset($part['purchase']);
     }
     return ($part['kind']??null)==='text' && array_keys($part)===['kind','text','keys','mode'] &&
         is_string($part['text']) && $part['text']!=='' &&
