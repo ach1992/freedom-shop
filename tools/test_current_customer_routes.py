@@ -513,6 +513,9 @@ def main():
             args=php+['-d','allow_url_fopen=0','-d','disable_functions='+disabled,str(driver),str(ROOT),str(w/'mysql.sock'),db_name,json.dumps(dict(op=op,**kw))]
             r=subprocess.run(args,env=env,capture_output=True,text=True,timeout=20)
             assert r.returncode==0,(op,kw,r.returncode,r.stdout[-1200:],r.stderr[-1600:])
+            if op=='agent_info' and kw.get('rich_customer') and kw.get('edit_result',True) is None:
+                assert r.stderr.splitlines()==['achbot_customer_rich_unconfirmed result=unknown'],r.stderr
+                return json.loads(r.stdout)
             for line in r.stderr.splitlines():
                 if op=='exemption' and kw.get('update_id')==499 and 'admin_channel_exemption_source_or_commit_unconfirmed' in line:
                     continue
@@ -583,6 +586,16 @@ def main():
             profile=run('profile',actor=2002,callback='myInfo')
             assert '<b>53</b>' in profile['events'][0][1],profile
             assert json.loads(run('agent_info',actor=2002)['events'][0][1])['inline_keyboard'][0][0]['text']==27
+            agency=dict(actor=2002,callback='agencySettings')
+            plain,=run('agent_info',**agency)['events']
+            enhanced,=run('agent_info',rich_customer=True,**agency)['events']
+            assert enhanced[0]=='edit' and enhanced[4]==plain[4]
+            assert json.loads(enhanced[2])['inline_keyboard']==json.loads(plain[2])['inline_keyboard'][-1:]
+            assert enhanced[1]['blocks'][1]['cells'][0][0]['text']==['\u200e','27'],enhanced
+            assert not run('agent_info',actor=2001,callback='agencySettings',rich_customer=True)['events']
+            assert run('agent_info',**agency,rich_customer=True,edit_result=None)['events']==[enhanced]
+            fallback=run('agent_info',**agency,rich_customer=True,edit_result=dict(ok=False,error_code=400,description='unsupported document'))
+            assert fallback['events']==[enhanced,plain],fallback
             for first,second in (('mySubscriptions','changeOrdersPage2'),('agentConfigsList','changeAgentOrder2')):
                 a=run('subscription_list',actor=2002,callback=first)
                 b=run('subscription_list',actor=2002,callback=second)

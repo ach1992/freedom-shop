@@ -228,6 +228,11 @@ function achbotWalletPromotionPostLocked(mysqli $db,array $rule,array $row,array
     achbotWalletReportStageLocked($db,$entry['id'],$primary);
     return ['status'=>'credited','bonus'=>$bonus,'entry'=>$entry];
 }
+/** Standalone credits can arrive later. Open Home without replacing the evidence. */
+function achbotWalletRewardHomeKeys(): string {
+    return json_encode(['inline_keyboard'=>[[['text'=>achbotMessage('labels.home'),'callback_data'=>'evidenceHome']]]],
+        JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+}
 function achbotWalletPromotionCreditLocked(mysqli $db,array $rule,array $row,array $fact,array $owner,int $actor,int $primary): array {
     $uid=(int)$row['userid'];$bonus=$fact['bonus'];
     $kind=$fact['mode']==='gift'?'wallet_gift':'wallet_topup_bonus';
@@ -251,7 +256,9 @@ function achbotWalletPromotionCreditLocked(mysqli $db,array $rule,array $row,arr
         achbotFollowupStoreLocked($db,null,null,'wallet_movement','customer','send',(string)$uid,null,$context['fingerprint'],[
             'text'=>achbotMessageHtml($fact['mode']==='gift'?'wallet_promotion.gift_success':'wallet_promotion.topup_bonus_recovered',[
                 'bonus'=>number_format($bonus),'balance'=>number_format($entry['after'])]),
-            'keys'=>json_encode(['inline_keyboard'=>[[['text'=>achbotMessage('legacy_buttons.back_button'),'callback_data'=>'myInfo']]]],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),
+            'keys'=>$fact['mode']==='gift'
+                ?json_encode(['inline_keyboard'=>[[['text'=>achbotMessage('legacy_buttons.back_button'),'callback_data'=>'myInfo']]]],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)
+                :achbotWalletRewardHomeKeys(),
             'mode'=>'HTML'],$entry['id']);
     }
     return ['status'=>'credited','bonus'=>$bonus,'entry'=>$entry];

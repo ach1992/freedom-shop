@@ -382,6 +382,25 @@ packets, staff notices, media captions and short callback answers unchanged.
   credited total and resulting balance only from the verified ledger
   projection. Preserve pending and released explanations.
 
+### Partner panel, notification settings and Wallet rewards
+
+Use the same customer opt-in. Keep the partner introduction and advice
+visible around the existing purchase count and two Jalali timestamps.
+Reuse the original count and date precision. Only Back remains actionable.
+Highlight the advertising preference, including reactivation by an admin.
+Keep the essential-message explanation visible, the revision-bound toggle
+and Back in place, and the separate one-tap opt-out unchanged.
+
+For confirmed gift codes, recovered top-up bonuses and service rewards,
+show the credited amount and the balance recorded after that entry.
+Project only a verified customer packet matching the original ledger facts
+and current template. New standalone service rewards and recovered
+top-up bonuses use a single Home button (`labels.home`, `evidenceHome`)
+that opens a new message and leaves the credit intact. Gift codes retain
+Back to `myInfo`. Both Rich and ordinary delivery reuse the stored keyboard.
+Keep previously queued controls, pending notices and staff reports intact.
+Never update stored delivery evidence or retry an uncertain send.
+
 ### Service availability
 
 Use the customer opt-in and [cross-client layout](#cross-client-rich-layout)

@@ -298,7 +298,9 @@ case 'profile':
 case 'agent_info':
     require_once $root.'/settings/jdf.php';
     eval(str_replace('__DIR__',var_export($root,true),achbotExtractFunction($root.'/config.php','getAgentKeys')));
-    $events[]=['agent_info',getAgentKeys()];break;
+    if ($data==='agencySettings') require $root.'/src/Agent/Applications.php';
+    else $events[]=['agent_info',getAgentKeys()];
+    break;
 case 'subscription_list':
     require $root.'/src/Subscription/CustomerRoutes.php';break;
 case 'wallet_transfer':

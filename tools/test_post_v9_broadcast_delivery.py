@@ -168,9 +168,13 @@ if (str_starts_with($mode,'admit:')) {
         $update=(object)['callback_query'=>(object)['from'=>(object)['id'=>$spec['sender']??$actor,'is_bot'=>false],
             'message'=>$frame,'data'=>$action]];
         function alert($message,$show=false) {}
-        function editText($message,$text,$keys,$mode='HTML',$uid=9001) {}
+        if (!empty($spec['rich_customer'])) $GLOBALS['achbotTelegramPresentation']=['rich_customer_enabled'=>true];
+        function editText($message,$text,$keys,$mode='HTML',$uid=9001) {
+            $GLOBALS['preference_screen']=['body'=>$text,'keys'=>json_decode($keys,true)];
+            return (object)['ok'=>true,'result'=>(object)['message_id'=>$message,'chat'=>(object)['id'=>$uid]]];
+        }
         echo json_encode(['handled'=>achbotMarketingHandlePreference($connection,$actor,$update),
-            'preference'=>achbotMarketingPreference($connection,$actor)],JSON_THROW_ON_ERROR);
+            'preference'=>achbotMarketingPreference($connection,$actor),'screen'=>$GLOBALS['preference_screen']??null],JSON_THROW_ON_ERROR);
         return;
     }
     $body=$spec['body']??'fixture & edited';
@@ -470,9 +474,17 @@ def main():
         assert admit(op='set_preference',actor=1001,enabled=True) is None
         assert admit(op='preference_route',actor=1001,callback='mkpref_0_0',sender=9001)['preference']['choice'] is None
         assert admit(op='preference_route',actor=1001,callback='mkpref_0_0',keyboard='wrong')['preference']['choice'] is None
-        assert admit(op='preference_route',actor=1001,callback='mkpref_0_0')['preference']['enabled'] is False
-        assert admit(op='preference_route',actor=1001,callback='mkoff')['preference']['enabled'] is False
-        assert admit(op='preference_route',actor=1001,callback='mkpref_0_1')['preference']['enabled'] is False
+        def settings(callback):
+            return admit(op='preference_route',actor=1001,callback=callback,rich_customer=True)
+        current=settings('mksettings')['screen']
+        assert current['keys']==admit(op='preference_route',actor=1001,callback='mksettings')['screen']['keys']
+        assert [r[0]['callback_data'] for r in current['keys']['inline_keyboard']]==['mkpref_0_0','myInfo']
+        disabled=settings('mkpref_0_0')
+        assert not disabled['preference']['enabled'] and disabled['screen']['body']!=current['body']
+        assert disabled['screen']['keys']['inline_keyboard'][0][0]['callback_data']=='mkpref_1_1'
+        assert settings('mkoff')['screen'] is None
+        stale=settings('mkpref_0_1')
+        assert not stale['preference']['enabled'] and stale['screen']['body']==disabled['screen']['body']
         assert admit(op='set_preference',actor=9001,enabled=False,expected=0)['enabled'] is False
         assert admit(op='set_preference',actor=9002,enabled=True,expected=0)['enabled'] is True
         assert admit(op='domain_confirm',id=8)=='stale'

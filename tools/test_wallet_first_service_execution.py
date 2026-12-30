@@ -140,7 +140,9 @@ function sendMessage($text,$keys=null,$mode=null,$uid=null) {
             ($a['wire_message_id']===null?null:(int)$a['wire_message_id'])!==$wireMessage)
             throw new RuntimeException('fixture_followup_wire_not_committed');
         if (is_array($text)) {
-            if (empty($x['rich_receipt']) || $d['stage']!=='receipt_admitted' || (int)$uid!==1001)
+            $receipt=!empty($x['rich_receipt']) && $d['stage']==='receipt_admitted' && (int)$uid===1001;
+            $reward=isset($x['reward_recipient']) && $d['stage']==='wallet_movement' && (int)$uid===$x['reward_recipient'];
+            if (!$receipt && !$reward)
                 throw new RuntimeException('fixture_unexpected_rich_delivery');
             $text=json_encode($text,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
         }
@@ -743,7 +745,10 @@ try {
     }
     elseif ($x['op']==='referral') $r=achbotServiceReferralComplete($db,$x['id'],9001);
     elseif ($x['op']==='maintain_referrals') $r=achbotServiceReferralMaintainPending($db,9001,$x['limit'],10.0);
-    elseif ($x['op']==='followup') $r=achbotFollowupDispatchOne($db,$x['id'],(int)($x['actor']??0),$x['confirmation']??null);
+    elseif ($x['op']==='followup') {
+        if (isset($x['reward_recipient'])) $GLOBALS['achbotTelegramPresentation']=['rich_customer_enabled'=>true];
+        $r=achbotFollowupDispatchOne($db,$x['id'],(int)($x['actor']??0),$x['confirmation']??null);
+    }
     elseif ($x['op']==='historical_auto_report_stage') {
         require_once $argv[1].'/src/Finance/ServiceReports.php';
         $db->begin_transaction();
@@ -2031,6 +2036,17 @@ def main():
                     assert sql(f"SELECT COUNT(*) FROM wallet_entries WHERE source_kind='wallet_service_reward' AND userid={uid} AND delta_toman=35")=='1'
                     entry=int(sql(f"SELECT wallet_entry_id FROM discount_redemptions WHERE service_operation_id={op} AND discount_id={rid}"))
                     assert sql(f"SELECT COUNT(*) FROM payment_followup_intents WHERE wallet_entry_id={entry} AND role='customer'")=='1'
+                    notice=int(sql(f"SELECT id FROM payment_followup_intents WHERE wallet_entry_id={entry} AND role='customer'"))
+                    assert php(mode,'followup',id=notice,reward_recipient=uid)=='acknowledged'
+                    assert php(mode,'followup',id=notice,reward_recipient=uid)=='acknowledged'
+                    def reward_notice(intent):
+                        sent,keys=sql(f"SELECT HEX(text),HEX(keys_json) FROM fixture_followup WHERE intent_id={intent} AND recipient='{uid}'").split('\t')
+                        assert json.loads(bytes.fromhex(keys))=={'inline_keyboard':[[dict(text=catalog_message('labels.home'),callback_data='evidenceHome')]]}
+                        return bytes.fromhex(sent).decode()
+                    doc=json.loads(reward_notice(notice))
+                    first,second=doc['blocks'][0]['cells']
+                    assert '35\u00a0' in str(first[0]['text'][1]) and '9,965\u00a0' in second[0]['text'][1]['text'],doc
+                    assert balance()==9965 and len(requests)==wire
                     assert php(mode,'checkout_wallet',hash=h,actor=uid)['status']=='already_funded'
                     sql(f"UPDATE discounts SET is_active=1 WHERE id={rid}")
                     pid3,h3=draft('earned');assert 'service_reward' not in view(pid3)
@@ -2131,6 +2147,10 @@ def main():
                                 report=php(mode,'promotion_report',rule=pr)
                                 assert report['partial']==1 and report['completed']==0 and report['bonus']==17 and report['pending']==0 and report['unknown']==0,report
                                 assert php(mode,'service_reward_settle',id=po,actor=uid)['status']=='credited' and balance()==before-17
+                                plain=int(sql(f"SELECT f.id FROM payment_followup_intents f JOIN discount_redemptions r ON r.wallet_entry_id=f.wallet_entry_id WHERE r.service_operation_id={po} AND r.discount_id={pr} AND f.role='customer'"))
+                                assert php(mode,'followup',id=plain)=='acknowledged'
+                                assert reward_notice(plain)==catalog_message('wallet_promotion.service_reward_credited',bonus='17',balance=f'{before-17:,}')
+                                assert len(requests)==wire and balance()==before-17
                             else:
                                 assert claim(po,pr)=='released:none:45:0'
                                 assert report['partial']==0 and report['completed']==0 and report['bonus']==0 and report['unknown']==0,report

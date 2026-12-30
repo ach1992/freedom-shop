@@ -507,8 +507,9 @@ function showMessage(array $payload, ?int $messageId = null, bool $ownedTransien
         require_once __DIR__.'/../Presentation/Customer.php';
         $rows=json_decode($payload['keyboard'],true)['inline_keyboard']??[];
         $view=\AchBot\Presentation\Customer\subscription($payload['customer'],$rows);
-        $sent=\AchBot\Presentation\Customer\deliver($view,$recipient,$messageId,$ownedTransient);
-        if ($sent!==null) return $sent;
+        $sent=\AchBot\Presentation\Customer\deliver($view,$recipient,$messageId,$ownedTransient,$targetUnavailable);
+        if ($targetUnavailable) $messageId=null;
+        elseif ($sent!==null) return $sent;
     }
     // Only a caller that proved the exact disposable navigation source may
     // retire it. Financial evidence and ordinary read-only callers retain

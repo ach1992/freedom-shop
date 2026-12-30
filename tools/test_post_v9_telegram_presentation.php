@@ -955,6 +955,11 @@ $customerResponse=(object)['ok'=>true,'result'=>(object)['chat'=>(object)['id'=>
 requireSame(true,Customer\deliver($sub,1024,31),'exact target');
 requireSame(false,Customer\deliver($sub,1024,32),'wrong target');
 
+foreach (['message to edit not found','message can not be edited'] as $reason) {
+    $customerResponse=(object)['ok'=>false,'error_code'=>400,'description'=>$reason];
+    requireSame(false,Customer\deliver($sub,1024,31),'do not retry a missing target in another format');
+}
+
 // Full stock coverage is distinct from a Telegram installation's private IDs.
 $map=json_decode(file_get_contents(__DIR__.'/solar_glyphs.json'),true,flags:JSON_THROW_ON_ERROR);
 $line=$outline=$richIcons=$seenGlyphs=[];
@@ -1396,6 +1401,48 @@ foreach (['expired','have_sent','declined','service_superseded'] as $state) {
 }
 achbotPayUxStatusText($pay+['unadmitted_closed'=>true],null,$rich);
 requireSame(null,$rich,'no invoice for closed draft');
+
+// The partner snapshot is already counted by the original keyboard producer.
+$partnerCopy=achbotMessage('legacy_messages.agent_setting_message');
+$partnerRows=[];
+foreach ([0,'۱۴۰۵-۰۲-۰۴ ۰۹:۰۸:۰۷','1405-03-12 13:04:05'] as $k=>$v)
+    $partnerRows[]=[['text'=>$v,'callback_data'=>'wizwizch'],['text'=>'field '.$k,'callback_data'=>'wizwizch']];
+$partnerRows[]=[['text'=>'Back','callback_data'=>'mainMenu']];
+$partnerView=static fn($rows)=>Customer\partner($partnerCopy,json_encode(['inline_keyboard'=>$rows]));
+[$blocks,$actions]=$partnerView($partnerRows);
+requireSame([false,true,false],array_column($blocks,'is_bordered'),'partner heading, facts and visible advice');
+requireSame('0',$blocks[1]['cells'][0][0]['text'][1],'keep zero partner sales');
+requireSame(Layout\deadline('1405-02-04 09:08:07'),$blocks[1]['cells'][1][0],'same Jalali date with seconds');
+requireSame(3,count($blocks[2]['cells']),'keep all partner guidance');
+requireSame([$partnerRows[3]],json_decode($actions,true)['inline_keyboard'],'partner navigation');
+$partnerRows[0][0]['callback_data']='live';
+requireSame(null,$partnerView($partnerRows),'do not remove a new action');
+foreach (['enabled','disabled','enabled_by_admin'] as $state) {
+    $status=achbotMessage('customer_marketing.'.$state);
+    $settings=achbotMessageHtml('customer_marketing.settings',['status'=>$status]);
+    [$blocks,$actions]=Customer\notifications($settings,$status,'unchanged');
+    requireSame('unchanged',$actions,'preference controls');
+    requireSame($status,$blocks[1]['cells'][0][0]['text'][1]['text'],'exact preference status');
+    requireSame(explode("\n\n",$settings)[2],$blocks[2]['cells'][0][0]['text'][1],'essential messages explained');
+}
+foreach (['wallet_gift'=>'gift_success','wallet_service_reward'=>'service_reward_credited',
+    'wallet_topup_bonus'=>'topup_bonus_recovered'] as $source=>$template) {
+    $entry=['source_kind'=>$source,'delta_toman'=>25000,'balance_after'=>-1200];
+    $ordinary=achbotMessageHtml('wallet_promotion.'.$template,['bonus'=>'25,000','balance'=>'-1,200']);
+    requireSame(1,substr_count($ordinary,"\n"),'ordinary credit separates amount and balance');
+    $packet=['text'=>$ordinary,'mode'=>'HTML'];
+    $doc=Payment\reward($entry,$packet);
+    requireSame(false,$doc['is_rtl'],'preserve physical credit columns');
+    requireSame(2,count($doc['blocks'][0]['cells']),'only two confirmed facts');
+    requireSame("25,000\u{00A0}تومان",$doc['blocks'][0]['cells'][0][0]['text'][1],'awarded amount');
+    requireSame("-1,200\u{00A0}تومان",$doc['blocks'][0]['cells'][1][0]['text'][1]['text'],'balance can be negative');
+    requireSame(null,Payment\reward(['balance_after'=>123]+$entry,$packet),'never substitute current balance');
+    requireSame(null,Payment\reward($entry,['text'=>str_replace("\n",'\n',$ordinary)]+$packet),'historical evidence untouched');
+    requireSame(null,Payment\reward($entry,['mode'=>'plain']+$packet),'plain packets remain plain');
+    $GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']=false;
+    requireSame(null,Payment\reward($entry,$packet),'ordinary credit opt-out');
+    $GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']=true;
+}
 
 // The two actor-owned previews share cross-client layout and no-replay delivery.
 require_once __DIR__.'/../src/Presentation/Previews.php';
