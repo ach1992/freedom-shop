@@ -1448,6 +1448,8 @@ foreach (['wallet_gift'=>'gift_success','wallet_service_reward'=>'service_reward
 // preserve clipboard data separately from presentation controls.
 require_once __DIR__.'/../src/Notifications/WarningText.php';
 require_once __DIR__.'/../src/Telegram/Markup.php';
+$warningSettings=$achbotTelegramPresentation;
+$achbotTelegramPresentation=['catalog_emoji_enabled'=>true,'premium_emoji_enabled'=>true,'premium_emoji_ids'=>['💳'=>'11']];
 $clock=1800000000;
 foreach ([[36,null,null],[30,null,'time'],[12,null,'time'],[null,536870912,null],
           [null,536870911,'volume'],[0,null,'time_ended'],[30,0,'volume_ended'],
@@ -1456,11 +1458,14 @@ foreach ([[36,null,null],[30,null,'time'],[12,null,'time'],[null,536870912,null]
     $policyNow=achbotServiceLifecycle($obs,$clock,['time_seconds'=>7200,'volume_bytes'=>214748365]);
     requireSame($expectedWarning===null,$policyNow['warning']==='','only existing warning boundaries');
     if ($expectedWarning===null) continue;
-    $warning=achbotServiceWarningText('<id>&',$obs,$policyNow,$clock);
+    $warning=achbotServiceWarningText('💳 <id>&',$obs,$policyNow,$clock);
     requireSame(true,str_contains($warning,achbotMessage('notifications.warnings.'.$expectedWarning)),'correct near/ended reason');
     requireSame(true,str_contains($warning,'&lt;id&gt;&amp;'),'literal warning login');
     requireSame(true,str_contains($warning,'3 '),'retain approved grace copy');
+    requireSame(2,substr_count($warning,'💳'),'warning advice and literal login');
+    requireSame([strrpos($warning,'💳')],array_keys(CatalogOffsets::read($warning)),'only authored advice uses Premium');
 }
+$achbotTelegramPresentation=$warningSettings;
 $auto=['remark'=>'qa<&> 🔑','amount'=>'120,000','wallet_before'=>'120,000','wallet_after'=>'0',
     'days'=>'30 days','volume'=>achbotMessage('renewal.automatic_renewal.unlimited_volume'),'payment_ref'=>'rn_'.str_repeat('a',32)];
 $low=['remark'=>$auto['remark'],'amount'=>'120,000','wallet'=>'-5,000','shortfall'=>'125,000'];
