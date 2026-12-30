@@ -66,7 +66,7 @@ function achbotBroadcastDispatchContentBlocks(array $job): array {
 function achbotBroadcastDispatchDetail(mysqli $db,int $actor,?int $message,int $id,string $back): void {
     $job=achbotBroadcastDispatchRead($db,$id);
     if (!$job) throw new DomainException('broadcast_report_missing');
-    $blocks=[Rich\heading(\AchBot\Telegram\Presentation\Authored::rich('#'.$id.' — '.($job['title']?:achbotMessage('payment.promotions.draft_untitled')),[]),1),
+    $blocks=[Rich\heading(achbotBroadcastRichTitle($job,'#'.$id.' — ',$job['title']?:achbotMessage('payment.promotions.draft_untitled')),1),
         Rich\facts([[Rich\label('status'),stateFa((int)$job['state'])],
             [Rich\label('type'),achbotBroadcastDispatchPurpose($job)],
             [Rich\label('mode'),achbotBroadcastDispatchMode($job)],
@@ -130,7 +130,8 @@ function achbotBroadcastDispatchList(mysqli $db,int $actor,?int $message,string 
     $rows=[];$facts=[];
     foreach ($items as $job) {
         $name='#'.$job['id'].' — '.($job['title']?:achbotMessage('payment.promotions.draft_untitled'));
-        $facts[]=[stateFa((int)$job['state']),achbotBroadcastDispatchPurpose($job)."\n".achbotBroadcastDispatchMode($job),$name];
+        $facts[]=[stateFa((int)$job['state']),achbotBroadcastDispatchPurpose($job)."\n".achbotBroadcastDispatchMode($job),
+            achbotBroadcastRichTitle($job,'#'.$job['id'].' — ',$job['title']?:achbotMessage('payment.promotions.draft_untitled'))];
         $rows[]=achbotBroadcastCleanupButton(mb_strimwidth($name,0,64,'…','UTF-8'),'broadcastDispatch_'.$job['id'].'_'.($scope==='current'?'c':'h').$page);
     }
     if ($facts) $blocks[]=Rich\table([Rich\label('status'),Rich\label('type'),Rich\label('title')],$facts,['center','right','right']);

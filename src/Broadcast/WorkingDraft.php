@@ -23,6 +23,7 @@ function achbotBroadcastWorkingDraft(?array $rule=null,?array $job=null): array 
         'buttons'=>achbotBroadcastButtonDefinition($job['button_definition']??null),
         'schedule'=>$rule===null?null:achbotAutomationRuleConfig($rule),
         'tracking'=>$job['tracking_seconds']??null,'attribution'=>$job['attribution_seconds']??null];
+    if ($job!==null && ($meta=achbotBroadcastTitleIcons($job))) $draft['title_emoji']=$meta;
     if ($rule!==null && achbotAutomationDraftConfig($job)===$draft['schedule'] && achbotAutomationStartOnActivation($job))
         $draft['schedule_start_on_activation']=true;
     return $draft;
@@ -46,6 +47,7 @@ function achbotBroadcastCopyDraft(array $job,?array $rule=null): array {
         } catch (InvalidArgumentException $e) {}
     }
     $d['title']=achbotPromotionDraftCopyTitle($d['title']!==''?$d['title']:achbotMessage('payment.promotions.draft_untitled'));
+    unset($d['title_emoji']); // Copy titles have a new literal identity.
     $d['copy_new']=true;
     if ($rule!==null) $d['schedule']=achbotAutomationRuleConfig($rule);
     elseif ($job['automation_id']!==null) {
@@ -81,7 +83,7 @@ function achbotBroadcastWorkingJob(array $d,?array $snapshot=null,?array $config
         'delivery_purpose'=>$d['purpose'],'tracking_seconds'=>$d['tracking'],'attribution_seconds'=>$d['attribution'],
         'automation_draft_config'=>$config===null?null:achbotAutomationStoredConfig($config,$activation),
         'button_definition'=>$d['buttons']===null?null:achbotBroadcastSnapshotJson($d['buttons']),
-        'draft_revision'=>$revision,'edit_automation_id'=>$d['id']]+$d['content'];
+        'draft_revision'=>$revision,'edit_automation_id'=>$d['id']]+array_intersect_key($d,['title_emoji'=>true])+$d['content'];
 }
 
 /** Resolve only new content, before the preview token is calculated.
@@ -199,6 +201,7 @@ function achbotBroadcastMaterializeDraftLocked(mysqli $db,array $job): int {
         implode(',',array_fill(0,count($keys),'?')).',0)',array_map(static fn($k)=>$job[$k],$keys));
     $source=(int)$db->insert_id;
     if ($source<=0 || $db->affected_rows!==1 || $db->warning_count!==0) throw new RuntimeException('broadcast_admission_source');
+    if (!empty($job['title_emoji'])) Authored::store($db,'broadcast',$source,'title',$job['title_emoji']);
     return $source;
 }
 

@@ -335,6 +335,10 @@ function textPages(array $sections,array $frame=[]): array {
             $lines=$item['lines'];
             if (!$lines) $lines=[''];
             foreach ($lines as $line) {
+                // Read provenance once, before any split. Never look up the
+                // substring on a page: a literal suffix can equal a label.
+                $positions=\AchBot\Telegram\Presentation\CatalogOffsets::read($line);
+                $from=0;
                 do {
                     $intro=array_merge($sectionPlaced?[]:$sectionIntro,$itemPlaced?[]:$itemIntro);
                     [$c,$u]=cost($intro);
@@ -348,10 +352,28 @@ function textPages(array $sections,array $frame=[]): array {
                     if ($room<0 || !fits($chars+$c+min($n,1),$units+$u+1))
                         throw new \LengthException('admin_rich_context_exceeds_native_limit');
                     $part=$n>$room?mb_substr($line,0,$room,'UTF-8'):$line;
+                    $visible=[];
+                    foreach ($positions as $at=>$_) {
+                        if ($at<$from || $at>=$from+strlen($part)) continue;
+                        $relative=$at-$from;
+                        if ($n>$room && preg_match('/\G\X/u',$line,$match,0,$relative)
+                            && $relative+strlen($match[0])>strlen($part)) {
+                            // Carry a whole mapped grapheme to the next page.
+                            if ($relative===0 && !$page) break;
+                            $part=substr($part,0,$relative);
+                            break;
+                        }
+                        $visible[$relative]=true;
+                    }
+                    if ($part==='' && $line!=='') {
+                        $flush();$sectionPlaced=$itemPlaced=false;
+                        continue;
+                    }
                     $append($intro);
                     $sectionPlaced=$itemPlaced=true;
-                    $append([paragraph($part)]);
-                    $line=$n>$room?mb_substr($line,$room,null,'UTF-8'):'';
+                    $append([paragraph($visible?new RichLabel($part,positions:$visible):$part)]);
+                    $from+=strlen($part);
+                    $line=substr($line,strlen($part));
                     if ($line!=='') {$flush();$sectionPlaced=$itemPlaced=false;}
                 } while ($line!=='');
             }

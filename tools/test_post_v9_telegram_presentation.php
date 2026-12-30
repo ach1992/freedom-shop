@@ -1745,6 +1745,27 @@ $pages=achbotPromotionRichPreviewPages([['heading'=>'sample','lines'=>['line',$c
 $wireCopy=prepare('sendRichMessage',['rich_message'=>['blocks'=>$pages[0]]]);
 requireSame(['104','901'],array_column($wireCopy['rich_message']['blocks'][2]['text'],'custom_emoji_id'),'public copy keeps per-occurrence provenance');
 requireSame('✅ id',achbotPromotionDisplayField(['code'=>'✅ id'],'title','✅ id'),'code unchanged');
+$achbotTelegramPresentation['rich_label_icons']['✅']=['id'=>'104','emoji'=>'☑️'];
+$jobTitle=['title'=>$mixed,'title_emoji'=>$selected];
+$shown=achbotBroadcastRichTitle($jobTitle,'#23 — ','✅ ✅ …');
+$rendered=prepare('sendRichMessage',['rich_message'=>['blocks'=>[AdminRich\heading($shown)]]]);
+$shownParts=$rendered['rich_message']['blocks'][0]['text'];
+requireSame(['104','901'],array_column($shownParts,'custom_emoji_id'),'bound title survives number and display limit');
+requireSame(['☑️','✅'],array_column($shownParts,'alternative_text'),'automatic pack alternative and operator original');
+unset($achbotTelegramPresentation['rich_label_icons']);
+$achbotTelegramPresentation['premium_emoji_ids']+=['👥'=>'314','⚠️'=>'315'];
+$estimate=achbotPromotionPreviewLiteral(achbotMessageHtml('payment.promotions.wallet_estimate',['count'=>'12']));
+$warning=achbotMessage('payment.campaigns.stage_expired_offer_warning');
+$longLine=achbotCompose(str_repeat('a',32800),$warning);
+$inert=achbotPromotionRichPreviewPages([['heading'=>'sample','lines'=>[$estimate,'👥 literal ⚠️',$longLine]]]);
+requireSame(2,count($inert),'split long preview across native pages');
+$projected=prepare('sendRichMessage',['rich_message'=>['blocks'=>array_merge(...$inert)]]);
+$encoded=json_encode($projected,JSON_UNESCAPED_UNICODE);
+requireSame(2,substr_count($encoded,'"custom_emoji_id"'),'estimate and warning survive paging');
+$plain=prepare('sendRichMessage',['rich_message'=>['blocks'=>array_merge(...$inert)]],false);
+requireSame(0,substr_count(json_encode($plain),'"custom_emoji_id"'),'paged estimates keep Unicode when ineligible');
+requireSame(true,str_contains($encoded,'👥 literal ⚠️'),'literal customer data remains literal');
+
 $achbotTelegramPresentation['rich_home_enabled']=true;
 $achbotTelegramPresentation['home_icons']=['🎁'=>['id'=>'88','emoji'=>'🎁']];
 require_once __DIR__.'/../src/Presentation/Home.php';

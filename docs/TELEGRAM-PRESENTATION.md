@@ -145,7 +145,10 @@ message stays intact. Native forwards and copies retain Telegram semantics.
   priority over automatic Outline mapping. No internal marker crosses the
   Bot API boundary. An already acknowledged keyboard remains authoritative.
 - For a new broadcast or campaign stage, resolve managed text, captions and
-  buttons before computing the approval token. Back restores the editable
+  buttons before computing the approval token. Keep explicit staff title
+  choices bound to each send_list title using the same setting sidecar.
+  Template replacement moves this binding and an occurrence copies it.
+  Reset stale bindings on plain edits. Back restores the editable
   original. Confirmation freezes the reviewed representation. Delivery
   retains the original owner eligibility and rejection fallback checks.
   Do not reinterpret previously queued content, unchanged stages, forwards

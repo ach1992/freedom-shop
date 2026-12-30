@@ -218,7 +218,7 @@ def main():
         assert sql("SELECT COUNT(*) FROM promotion_admin_drafts WHERE draft_key='"+key+"'")=='0'
         cases.append('explicit_save_resume_discard_and_physical_delete')
         group_tap('back');call(callback='broadcastStart')
-        tap('title');call(text='Condition service');tap('content');tap('content_input');call(text='Scheduled content');tap('back')
+        tap('title');call(text='✅ Condition service',entities=[dict(type='custom_emoji',offset=0,length=1,custom_emoji_id='901')]);tap('content');tap('content_input');call(text='Scheduled content');tap('back')
         tap('audience');tap('pick_all');tap('audience_confirm')
         tap('schedule');tap('mode');tap('pick_condition');tap('mode_confirm');tap('back')
         tap('purpose');tap('pick_service');tap('purpose_confirm')
@@ -232,10 +232,14 @@ def main():
         rule=sql('SELECT id FROM broadcast_automations')
         rev=sql('SELECT revision FROM broadcast_automations')
         call(callback='broadcastAutoEdit_'+rule+'_'+rev)
+        assert state()['draft']['title_emoji']['icons']==['901']
+        assert sql("SELECT COUNT(*) FROM setting WHERE type LIKE 'emoji:broadcast:%:title'")=='1'
         tap('title');call(text='Updated service');tap('preview');tap('confirm',message_id=502)
         assert sql("SELECT COUNT(*) FROM broadcast_automations")=='1'
         assert sql("SELECT title FROM send_list WHERE state=5")=='Updated service'
         assert sql("SELECT COUNT(*) FROM send_list WHERE state=0")=='0'
+        assert sql("SELECT COUNT(*) FROM setting WHERE type LIKE 'emoji:broadcast:%:title'")=='0'
+        cases.append('explicit_title_reopened_then_reset_by_plain_edit')
         cases.append('rule_edit_replaces_template_without_duplicate_rule')
         sql("UPDATE users SET marketing_consent=0,marketing_reenabled_by=NULL,marketing_revision=marketing_revision+1 WHERE userid=1001")
         r=call(callback='broadcastMarketing')

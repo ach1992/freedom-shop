@@ -366,6 +366,7 @@ function achbotCampaignStageApplyLocked(mysqli $db,int $actor,int $primary,int $
         achbotBroadcastQuery($db,'UPDATE send_list SET '.implode('=?,',$keys).'=? WHERE id=? AND state=5',
             [...array_map(static fn($k)=>$job[$k],$keys),$job['id']]);
         if ($db->warning_count!==0) throw new RuntimeException('campaign_stage_template_write');
+        \AchBot\Telegram\Presentation\Authored::store($db,'broadcast',$job['id'],'title',$job['title_emoji']??[]);
         achbotBroadcastQuery($db,"UPDATE broadcast_automations SET actor=?,actor_row_id=?,revision=?,approval_token=?,start_at=?,grace_seconds=?,
             next_due=?,campaign_stage_position=?,state=?,reason=NULL,updated_at=UTC_TIMESTAMP(6) WHERE id=? AND revision=?",
             [$actor,$owner,bin2hex(random_bytes(16)),$approval,$config['start_at'],$config['grace_seconds'],$next,$position,

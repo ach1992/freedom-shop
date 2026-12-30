@@ -30,7 +30,7 @@ if (achbotAutomationHandle($connection,(int)$from_id,(int)$admin,$userInfo,$upda
  * Keep the unsigned SQL cursor as decimal text; only the route owns scope. */
 function achbotBroadcastActionProgressRows(mysqli_result $res,string $txt,int $page,int $maxPage,
     string $pagePrefix,string $back): array {
-    $kb=[];
+    $kb=[];$txt=CatalogOffsets::escape($txt);
     while ($row=$res->fetch_assoc()) {
         $jid=(int)$row['id'];
         $act=$row['action'];
@@ -44,7 +44,9 @@ function achbotBroadcastActionProgressRows(mysqli_result $res,string $txt,int $p
         $group=achbotBroadcastJobLabel($row);
         $txt=\achbotCompose($txt, \achbotMessage('broadcast.routes.pm_noop.txt.2fbdb8a0e8',['jid'=>$jid,'actFa'=>$actFa,'stFa'=>$stFa,'offx'=>$offx,'okc'=>$okc,'failc'=>$failc]));
         if ((int)($row['unknown_markup_cnt']??0)>0) $txt=\achbotCompose($txt, achbotMessage('broadcast.cta.skipped_unknown',['count'=>(int)$row['unknown_markup_cnt']]), "\n");
-        $txt=\achbotCompose($txt, \achbotMessage('broadcast.routes.pm_noop.title_group.1f33f97a14',['title'=>$title,'group'=>$group]));
+        $txt=\achbotCompose($txt, \achbotMessage('broadcast.routes.pm_noop.title_group.1f33f97a14',[
+            'title'=>\AchBot\Telegram\Presentation\Authored::html($title,achbotBroadcastTitleIcons(['id'=>$row['broadcast_id']])),
+            'group'=>htmlspecialchars($group,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8')]));
         $txt=\achbotCompose($txt, \achbotMessage('broadcast.routes.pm_noop.txt.668fbd01f4'));
         if ($st==1 || $st==2) {
             $kb[]=[\achbotInlineButton(\achbotMessage('broadcast.routes.pm_noop.button.446d9430a8',['jid'=>$jid]),"jobCancel_$jid")];
@@ -143,11 +145,11 @@ if(preg_match('/^pinManageSelect_(\d+)(?:_p([0-9]+))?$/D', $data, $m) && ($from_
 
     $out = 
         \achbotCompose(\achbotMessage('broadcast.routes.pm_noop.out.94647cb3a5', ['bid' => $bid]),
-        \achbotMessage('broadcast.routes.message2_all.text.b00aae4551', ['title' => $title]),
+        \achbotMessage('broadcast.routes.message2_all.text.b00aae4551', ['title' => \AchBot\Telegram\Presentation\Authored::html($title,achbotBroadcastTitleIcons($info))]),
         \achbotMessage('broadcast.routes.pm_noop.text.b59e6ba611', ['tp' => $tp]),
-        \achbotMessage('broadcast.routes.pm_noop.text.daf77714f9', ['g' => $g]),
+        \achbotMessage('broadcast.routes.pm_noop.text.daf77714f9', ['g' => htmlspecialchars($g,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8')]),
         \achbotMessage('broadcast.routes.pm_noop.text.24129349bd', ['dt' => $dt]),
-        \achbotMessage('broadcast.routes.pm_noop.text.bca58ca580', ['previewText' => $previewText]),
+        \achbotMessage('broadcast.routes.pm_noop.text.bca58ca580', ['previewText' => htmlspecialchars($previewText,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8')]),
         \achbotMessage('broadcast.routes.pm_noop.text.d1e67bbdc2', ['total' => $total]),
         \achbotMessage('broadcast.routes.pm_noop.text.dfcfc0a515', ['pinned' => $pinned]),
         \achbotMessage('broadcast.routes.pm_noop.text.6a21ff47a8', ['deleted' => $deleted]),
@@ -181,10 +183,9 @@ if(preg_match('/^pinManageSelect_(\d+)(?:_p([0-9]+))?$/D', $data, $m) && ($from_
     $kb[] = [['text'=>\achbotMessage('legacy_buttons.back_button'), 'callback_data'=>"broadcastDispatch_$bid"]];
 
     require_once __DIR__.'/../Subscription/Presentation.php';
-    $escaped=CatalogOffsets::escape($out);
     $identity=achbotMessage('broadcast.routes.pm_noop.out.94647cb3a5',['bid'=>$bid]);
     $room=4096-\AchBot\Subscription\Presentation\textLength($identity);
-    $parts=\AchBot\Subscription\Presentation\messageParts($escaped,$room);
+    $parts=\AchBot\Subscription\Presentation\messageParts($out,$room);
     $detailPage=min(max(0,$detailPage),count($parts)-1);
     $body=\achbotCompose($detailPage>0?$identity:'',$parts[$detailPage]);
     $nav=[];
@@ -238,7 +239,7 @@ if(preg_match('/^jobsStatusBid_(\d+)_(\d+)$/', $data, $m) && ($from_id == $admin
     $txt = \achbotCompose(\achbotMessage('broadcast.routes.pm_noop.txt.b846cf96a2', ['bid' => $bid]), ($page+1), \achbotMessage('broadcast.routes.pin_manage_all.text.a624a1e41f'), ($maxPage+1), "\n\n");
     [$txt,$kb]=achbotBroadcastActionProgressRows($res,$txt,$page,$maxPage,"jobsStatusBid_{$bid}_","pinManageSelect_$bid");
 
-    sendMessage(CatalogOffsets::escape(CatalogOffsets::trimmed($txt)), json_encode(['inline_keyboard'=>$kb]), 'HTML');
+    sendMessage(CatalogOffsets::trimmed($txt), json_encode(['inline_keyboard'=>$kb]), 'HTML');
 }
 
 if(preg_match('/^editBroadcast(?:Ask|Policy)_(\d+)(?:_(keep|buy|none))?$/D', $data, $m) && ($from_id == $admin || $userInfo['isAdmin'] == true)){
@@ -448,7 +449,7 @@ if(preg_match('/^jobsStatus_(\d+)$/', $data, $m) && ($from_id == $admin || $user
     $txt = \achbotCompose(\achbotMessage('broadcast.routes.pm_noop.txt.c79ae91fbd'), ($page+1), \achbotMessage('broadcast.routes.pin_manage_all.text.a624a1e41f'), ($maxPage+1), "\n\n");
     [$txt,$kb]=achbotBroadcastActionProgressRows($res,$txt,$page,$maxPage,"jobsStatus_",$historyBack);
 
-    sendMessage(CatalogOffsets::escape(CatalogOffsets::trimmed($txt)), json_encode(['inline_keyboard'=>$kb]), 'HTML');
+    sendMessage(CatalogOffsets::trimmed($txt), json_encode(['inline_keyboard'=>$kb]), 'HTML');
 }
 
 if(preg_match('/^jobCancel_(\d+)$/', $data, $m) && ($from_id == $admin || $userInfo['isAdmin'] == true)){

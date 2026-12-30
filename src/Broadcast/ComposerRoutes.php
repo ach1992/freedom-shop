@@ -181,7 +181,7 @@ function achbotBroadcastWorkingView(mysqli $db,array $e,int $now): array {
     } elseif ($screen==='title') {
         $title=achbotMessage('broadcast.composer.title');
         $blocks[] = Rich\catalogParagraph(achbotMessage('broadcast.composer.title_prompt'));
-        if ($d['title']!=='') $blocks[]=Rich\paragraph($d['title']);
+        if ($d['title']!=='') $blocks[]=Rich\paragraph(\AchBot\Telegram\Presentation\Authored::rich($d['title'],$d['title_emoji']??[]));
     } elseif ($screen==='content') {
         $title=achbotMessage('broadcast.composer.content');
         $job=achbotBroadcastWorkingJob($d);

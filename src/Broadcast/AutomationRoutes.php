@@ -35,7 +35,7 @@ function achbotAutomationStatusLabel(string $s): string {
 function achbotAutomationSummaryBlocks(array $job,array $c,array $snapshot,?int $count=null,bool $includeTracking=true): array {
     $group=achbotBroadcastAudienceLabel($snapshot);
     $facts=[
-        [Rich\label('title'),\AchBot\Telegram\Presentation\Authored::rich((string)$job['title'],[]),'right'],[Rich\label('audience'),$group,'right'],
+        [Rich\label('title'),achbotBroadcastRichTitle($job),'right'],[Rich\label('audience'),$group,'right'],
         [Rich\label('type'),achbotMessage($job['delivery_purpose']==='marketing'?'broadcast.auto.purpose_marketing_label':'broadcast.auto.purpose_service_label')],
         [achbotMessage('admin_rich.broadcast_mode'),achbotAutomationModeLabel($c)],
         [achbotMessage('admin_rich.broadcast_start'),Rich\dateTime(achbotAutomationDate($c['start_at']))]
@@ -107,12 +107,13 @@ function achbotAutomationListView(mysqli $db,int $actor,?int $message,string $ty
     $query=($origin['list']['kind']??null)===$type?($origin['list']['query']??''):'';
     [$filter,$params]=achbotBroadcastListFilter($query,'s.title','a.id');
     $where="a.state".($type==='archived'?"='archived'":"<>'archived'").$filter;
-    $q=achbotBroadcastQuery($db,"SELECT a.id,a.state,a.mode,a.period_seconds,s.title,s.delivery_purpose FROM broadcast_automations a JOIN send_list s ON s.id=a.template_job_id WHERE a.id>? AND ".$where." ORDER BY a.id LIMIT 21",array_merge([$after],$params));
+    $q=achbotBroadcastQuery($db,"SELECT a.id,a.state,a.mode,a.period_seconds,s.id AS template_id,s.title,s.delivery_purpose FROM broadcast_automations a JOIN send_list s ON s.id=a.template_job_id WHERE a.id>? AND ".$where." ORDER BY a.id LIMIT 21",array_merge([$after],$params));
     $items=$q->fetch_all(MYSQLI_ASSOC);$q->free();$more=count($items)>20;if ($more) array_pop($items);
     $rows=[];$facts=[];
     foreach ($items as $row) {
         $name=\AchBot\Presentation\Text\namedReference((int)$row['id'],(string)$row['title'],48);
-        $facts[]=[achbotAutomationStatusLabel($row['state']),achbotBroadcastDispatchPurpose($row)."\n".achbotAutomationModeLabel($row),$name];
+        $facts[]=[achbotAutomationStatusLabel($row['state']),achbotBroadcastDispatchPurpose($row)."\n".achbotAutomationModeLabel($row),
+            achbotBroadcastRichTitle(['id'=>$row['template_id'],'title'=>$row['title']],'#'.$row['id'].' — ',substr($name,strlen('#'.$row['id'].' — ')))];
         $rows[]=achbotBroadcastCleanupButton($name.' — '.achbotAutomationStatusLabel($row['state']),'broadcastAutoRule_'.$row['id']);
     }
     $prefix=$type==='archived'?'broadcastAutoArchived_':'broadcastAutoList_';

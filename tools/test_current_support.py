@@ -328,6 +328,9 @@ def main():
             run(mode,cancel=True,mid=base+82,cached_step=st)
             assert step()=='unrelated_newer_editor' and sql("SELECT temp FROM users WHERE userid=1001")=='must stay'
             start(base+83);run(mode,text='Cancel draft',mid=base+84)
+            newer=step()
+            r=run(mode,cancel=True,mid=base+83,rich_home=True)
+            assert step()==newer and not r['events'],r
             r=run(mode,cancel=True,mid=base+85,rich_home=True,cleanup_fail=True)
             assert len(r['events'])==2 and len(removed(r))==1,r
             assert r['events'][1]['body']['blocks'][0]['cells'][0][0]['text'][1]['button']['copy_text']['text']=='1001',r

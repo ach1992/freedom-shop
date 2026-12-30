@@ -19,6 +19,37 @@ require_once __DIR__.'/../Presentation/Text.php';
 require_once __DIR__.'/Attribution.php';
 require_once __DIR__.'/Buttons.php';
 require_once __DIR__.'/Content.php';
+require_once __DIR__.'/../Telegram/Presentation.php';
+
+use AchBot\Telegram\Presentation\Authored;
+
+/** Preserve the title's binding independently of its row number and of
+ * the reviewed recipient payload. Only the original literal owns offsets. */
+function achbotBroadcastTitleIcons(array $job): array {
+    return $job['title_emoji']??Authored::get('broadcast',(int)($job['id']??0));
+}
+function achbotBroadcastRichTitle(array $job,string $prefix='',?string $visible=null): string|array {
+    $title=(string)$job['title'];
+    $visible??=$title;
+    $meta=achbotBroadcastTitleIcons($job);
+    if ($visible!==$title) {
+        $end=str_ends_with($visible,'…')?substr($visible,0,-strlen('…')):$visible;
+        if (!str_starts_with($title,$end)) return $prefix.$visible;
+        $meta=Authored::clip($title,$meta,$visible,strlen($end));
+    }
+    $parts=Authored::rich($visible,$meta);
+    if (is_string($parts)) return $prefix.$parts;
+    return $prefix===''?$parts:[$prefix,...$parts];
+}
+
+/** Transfer only the selected title at the same transaction boundary as
+ * the corresponding template edit or occurrence. Read one row in Cron. */
+function achbotBroadcastCopyTitleIcons(mysqli $db,int $from,int $to,bool $move=false): void {
+    $row=achbotBroadcastQuery($db,'SELECT value FROM setting WHERE type=?',["emoji:broadcast:$from:title"])->fetch_assoc();
+    $meta=$row?json_decode($row['value'],true,8,JSON_THROW_ON_ERROR):[];
+    if ($move || $meta) Authored::store($db,'broadcast',$to,'title',$meta);
+    if ($move && $meta) Authored::store($db,'broadcast',$from,'title',[]);
+}
 
 /** Keep the installed broadcast group meanings; only the shared fact
  * compiler owns their stored-order and agent predicates. */

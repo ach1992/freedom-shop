@@ -86,8 +86,9 @@ final class Authored {
         preg_match_all(DISPLAY_TOKEN,$value,$tokens,PREG_OFFSET_CAPTURE);
         foreach ($tokens[0] as [$glyph,$at]) {
             $id=$explicit[$at]??null;
-            if (!self::validId($id)) $id=$ids[$glyph]??null;
-            if (self::validId($id) && preg_match('/\A\X\z/u',$glyph)) yield [$at,$glyph,$id];
+            $chosen=self::validId($id);
+            if (!$chosen) $id=$ids[$glyph]??null;
+            if (self::validId($id) && preg_match('/\A\X\z/u',$glyph)) yield [$at,$glyph,$id,$chosen];
         }
     }
 
@@ -105,6 +106,14 @@ final class Authored {
         foreach ($icons as $at=>$id)
             if ($at>=$start && $at<$start+strlen($value)) $bound[$at-$start]=$id;
         return [$value,$bound?['hash'=>hash('sha256',$value),'icons'=>$bound]:[]];
+    }
+
+    /** Translate explicit offsets to a truncated display-only prefix. */
+    public static function clip(string $source,array $meta,string $visible,int $bytes): array {
+        $icons=[];
+        foreach (self::spans($source,$meta) as [$at,$glyph,$id])
+            if ($at+strlen($glyph)<=$bytes) $icons[$at]=$id;
+        return $icons?['hash'=>hash('sha256',$visible),'icons'=>$icons]:[];
     }
 
     public static function html(string $value,array $meta,?string $visible=null,bool $automatic=true): string {
@@ -129,9 +138,11 @@ final class Authored {
 
     public static function rich(string $value,array $meta,bool $automatic=true): string|array {
         $parts=[];$start=0;
-        foreach (self::spans($value,$meta,$automatic?'premium_emoji_ids':null) as [$at,$glyph,$id]) {
+        foreach (self::spans($value,$meta,$automatic?'premium_emoji_ids':null) as [$at,$glyph,$id,$chosen]) {
             if ($at>$start) $parts[]=substr($value,$start,$at-$start);
-            $parts[]=new RichLabel($glyph,true,customId:$id);
+            $pack=policy()['rich_label_icons'][$glyph]??null;
+            $alt=!$chosen && ($pack['id']??null)===$id?($pack['emoji']??null):null;
+            $parts[]=new RichLabel($glyph,true,customId:$id,alternative:is_string($alt)?$alt:null);
             $start=$at+strlen($glyph);
         }
         if (!$parts) return $value;

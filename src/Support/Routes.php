@@ -24,6 +24,9 @@ function achbotSupportRoute(mysqli $db,int $actor,$update,array $cached,string $
     $cid=$source->message_id;
     try {
         if ($cancel) {
+            // The last component is the same message floor enforced by
+            // the title, body, reply and category input handlers.
+            if ($cid<=(int)substr($step,strrpos($step,'_')+1)) return true;
             if (achbotTicketLeaveStep($db,$actor,$cached))
                 \AchBot\Presentation\Home\navigate($actor,'reply');
             return true;

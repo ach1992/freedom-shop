@@ -477,7 +477,8 @@ function decoratedMarkup($markup, array $policy, array $ids,array $inline=[]) {
  */
 final readonly class RichLabel implements \JsonSerializable {
     public function __construct(public string $text,public bool $home=false,
-        public ?string $iconName=null,public ?string $customId=null,private ?array $positions=null) {}
+        public ?string $iconName=null,public ?string $customId=null,private ?array $positions=null,
+        private ?string $alternative=null) {}
     public function jsonSerialize(): string {return $this->text;}
 
     /** Preserve a composite staff label's trusted positions through pagination.
@@ -498,7 +499,7 @@ final readonly class RichLabel implements \JsonSerializable {
             if ($this->positions!==null && !isset($this->positions[$offset])) continue;
             if ($this->home || is_array($ids[$glyph]??null)) {
                 $key=$offset===0 && $this->iconName!==null?$this->iconName:$glyph;
-                $icon=$this->customId!==null?['id'=>$this->customId,'emoji'=>$glyph]:($ids[$key]??null);
+                $icon=$this->customId!==null?['id'=>$this->customId,'emoji'=>$this->alternative??$glyph]:($ids[$key]??null);
                 if (!is_array($icon) || !is_string($icon['id']??null) ||
                     !preg_match('/\A[1-9][0-9]{0,19}\z/D',$icon['id']) ||
                     !is_string($icon['emoji']??null) || !preg_match('/\A\X\z/u',$icon['emoji']) ||
