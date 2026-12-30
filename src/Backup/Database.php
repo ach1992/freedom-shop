@@ -6,14 +6,12 @@
  * No real backup is attempted until the existing scheduled rewardReport.php calls it.
  */
 namespace AchBot\Backup\Database;
-require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
-require_once __DIR__ . '/Multipart.php';
-
-
 if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     http_response_code(404);
     exit;
 }
+require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
+require_once __DIR__ . '/Multipart.php';
 
 function reportFailure($reason, $code = null) {
     // Deliberately omit SQL, credentials, command lines, channels, paths and stderr.

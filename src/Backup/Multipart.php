@@ -3,11 +3,10 @@
 namespace AchBot\Backup\Database;
 
 use AchBot\Telegram\Presentation\CatalogOffsets;
-require_once __DIR__.'/../Telegram/Presentation.php';
-
 if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     http_response_code(404);exit;
 }
+require_once __DIR__.'/../Telegram/Presentation.php';
 
 /** Hosted Bot API document uploads: 50 MB. A configured smaller limit
  * also permits bot-based retrieval (getFile has a separate 20 MB cap).

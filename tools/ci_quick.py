@@ -1147,6 +1147,7 @@ REQUIRED_SCENARIOS = {
         'actual_public_content_namespace_exact_and_no_private_values',
         'actual_content_deletion_scope_and_staff_capability',
         'disposable_home_reuses_screen_retained_home_preserves_record',
+        'search_cancel_verified_prompt_one_reply_removal_no_unknown_replay',
         'exemption_cancel_consumes_current_nonce_without_policy_change',
     ),
     "customer_route_catalogue_admin": (
