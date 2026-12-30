@@ -127,9 +127,9 @@ function achbotGatewayReviewCommit(mysqli $db,int $actor,int $attemptId,
                             ['hash'=>$pay['hash_id'],'amount'=>number_format((int)$pay['price'])]),'keys'=>null,'mode'=>'HTML']);
                     achbotFollowupStageAdminReportLocked($db,$id,null,'manual_reject',
                         achbotPaymentEvidencePayFingerprint($pay),$primaryOwner,(string)($GLOBALS['botState']['rewardChannel']??''),
-                        ['text'=>achbotMessageHtml('automatic_gateway_review.rejected_report',[
-                            'id'=>$attemptId,'user'=>$uid,'amount'=>number_format((int)$pay['price']),'hash'=>$pay['hash_id']])."\n".
-                            achbotMessageHtml('operational_reports.actor',['actor'=>$actor]),
+                        ['text'=>\achbotCompose(achbotMessageHtml('automatic_gateway_review.rejected_report',[
+                            'id'=>$attemptId,'user'=>$uid,'amount'=>number_format((int)$pay['price']),'hash'=>$pay['hash_id']]), "\n",
+                            achbotMessageHtml('operational_reports.actor',['actor'=>$actor])),
                             'keys'=>null,'mode'=>'HTML'],$actor);
                 }
                 if (!$db->commit()) throw new RuntimeException('gateway_review_commit');

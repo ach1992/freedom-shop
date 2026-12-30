@@ -36,13 +36,13 @@ function achbotPurchaseReferralPolicyAmount(mysqli $db,string $prefix='referral_
 }
 
 function achbotPurchaseReferralNotice(int $amount,int $before,int $after): string {
-    return \achbotMessage('payment.referral_reward.give_referral_reward.buyer_msg.51caba68b5').
-        number_format($amount).
-        \achbotMessage('payment.referral_reward.give_referral_reward.text.b87aec1eb7').
-        number_format($before).
-        \achbotMessage('payment.referral_reward.give_referral_reward.text.c0780ce268').
-        number_format($after).
-        \achbotMessage('labels.currency_toman_suffix');
+    return \achbotCompose(\achbotMessage('payment.referral_reward.give_referral_reward.buyer_msg.51caba68b5'),
+        number_format($amount),
+        \achbotMessage('payment.referral_reward.give_referral_reward.text.b87aec1eb7'),
+        number_format($before),
+        \achbotMessage('payment.referral_reward.give_referral_reward.text.c0780ce268'),
+        number_format($after),
+        \achbotMessage('labels.currency_toman_suffix'));
 }
 
 /** Stage exactly the existing referral notice and authorized report fanout

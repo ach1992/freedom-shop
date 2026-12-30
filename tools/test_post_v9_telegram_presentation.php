@@ -1553,6 +1553,43 @@ foreach ([true,false] as $eligible) {
 $linkTicket=Previews\ticket('title','category','author','https://example.org/qa',['category'=>[],'lastmsg'=>[]],'{}');
 requireSame('left',$linkTicket[0][2]['cells'][0][0]['align'],'standalone link direction');
 requireSame(true,$linkTicket['skip_entity_detection'],'no synthetic links');
+
+// Exercise real composed notices, including an identical glyph inside a reference.
+require_once __DIR__.'/../src/Finance/PaymentMessages.php';
+require_once __DIR__.'/../src/Presentation/Statistics.php';
+$achbotTelegramPresentation=['catalog_emoji_enabled'=>true,'premium_emoji_enabled'=>true,
+    'premium_emoji_ids'=>array_fill_keys(array_keys(json_decode(file_get_contents(__DIR__.'/solar_glyphs.json'),true)),'9001')];
+[$recovery,$controls]=achbotPayUxRecoveryNotice(['hash_id'=>'🧾<&>','user_id'=>77],21);
+foreach (['editMessageText'=>'text','sendPhoto'=>'caption','editMessageCaption'=>'caption'] as $method=>$field) {
+    $source=[$field=>$recovery,'parse_mode'=>'HTML','reply_markup'=>$controls];
+    $actual=prepare($method,$source);
+    requireSame(3,substr_count($actual[$field],'<tg-emoji'),'recovery title and both reference labels');
+    requireSame(true,str_contains($actual[$field],'<code>🧾&lt;&amp;&gt;</code>'),'protected reference bytes');
+    requireSame($source,prepare($method,$source,false),'recovery fallback');
+}
+$transfer=achbotCompose(achbotMessage('wallet.admin_wallet.admin_wallet_report_result.customer.a5b15e454e'),
+    '10,000',achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.text.ecbce64eed',['from_id'=>77]));
+$queued=CatalogOffsets::freeze(['text'=>achbotCompose('<&> ',$transfer),'keys'=>null]);
+CatalogOffsets::literal($queued['text']);
+$send=static fn()=>prepare('sendMessage',['text'=>$queued['text']]);
+requireSame(1,substr_count(CatalogOffsets::duringDelivery($queued,$send)['text'],'<tg-emoji'),'escaped queued transfer');
+requireSame(['text'=>$queued['text']],CatalogOffsets::duringDelivery([],$send),'old envelope stays plain');
+$metric=achbotMessage('admin_settings.config.get_bot_report_keys.button.674417d275');
+$report=\AchBot\Presentation\Statistics\overview(achbotMessage('labels.admin_sales_stats'),
+    [[$metric,'1'],['heading'=>achbotMessage('labels.admin_subscription_stats'),'collapsed'=>true,'plain_metrics'=>false],
+    ['👤 raw','2']],[],'stats_users',0);
+$rich=['rich_message'=>$report['body']];
+$view=json_encode(prepare('sendRichMessage',$rich),JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+requireSame(3,substr_count($view,'"custom_emoji_id"'),'staff title, metric and disclosure');
+requireSame(true,str_contains($view,'👤 raw'),'unmarked metric remains literal');
+requireSame($rich,prepare('sendRichMessage',$rich,false),'staff fallback');
+$literalName='✅ <&> 💰';
+$display=achbotMessage('bot.bot.manage_panel.msg.5db5d59c90',['first_name'=>$literalName]);
+$view=prepare('sendRichMessage',['rich_message'=>AdminRich\document([AdminRich\catalogParagraph($display)])]);
+requireSame(2,substr_count(json_encode($view),'"custom_emoji_id"'),'no decoration of interpolated names');
+$escape=CatalogOffsets::escape(achbotCompose('&amp; ',$display,' &amp;'));
+requireSame(2,substr_count(prepare('sendMessage',['text'=>$escape,'parse_mode'=>'HTML'])['text'],'<tg-emoji'),'escaped boundaries do not hide labels');
+
 echo json_encode(['status'=>'PASS','cases'=>$cases,'pass'=>true,
     'scope'=>'isolated-presentation-no-network','default_unchanged'=>true],
     JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),"\n";

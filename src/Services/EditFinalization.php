@@ -61,9 +61,9 @@ function achbotServiceEditCustomerPacketLocked(mysqli $db,array $op,array $quote
         };
     }
     if ($kind==='ADD_TIME' && $q['volume']>0)
-        $text.="\n".achbotMessage('renewal.extensions.cross_bonus_volume',['volume'=>$q['volume']]);
+        $text=\achbotCompose($text, "\n", achbotMessage('renewal.extensions.cross_bonus_volume',['volume'=>$q['volume']]));
     if ($kind==='ADD_VOLUME' && $q['days']>0)
-        $text.="\n".achbotMessage('renewal.extensions.cross_bonus_days',['days'=>$q['days']]);
+        $text=\achbotCompose($text, "\n", achbotMessage('renewal.extensions.cross_bonus_days',['days'=>$q['days']]));
     return ['kind'=>'text','text'=>$text,'mode'=>$mode,'uid'=>(int)$op['userid'],
         'keys'=>\AchBot\Telegram\Markup\inlineKeyboard($rows)];
 }

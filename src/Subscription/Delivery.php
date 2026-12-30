@@ -28,7 +28,7 @@ function achbotPurchaseRenderPacket(string $provider,array $native,array $botSta
             $chunks[] = $presentation['subscription_html'];
         }
         if ($presentation['backup_html'] !== '') {
-            $chunks[] = "\n" . $presentation['backup_html'];
+            $chunks[] = \achbotCompose("\n", $presentation['backup_html']);
         }
         if ($presentation['subscription_url'] !== '') {
             $chunks[] = \achbotMessage('subscription.buy_helpers.build_links_and_send_qr.acc_text.a2bb8da6b7');
@@ -37,7 +37,7 @@ function achbotPurchaseRenderPacket(string $provider,array $native,array $botSta
             }
         }
         if ($presentation['notice_html'] !== '') {
-            $chunks[] = "\n\n" . $presentation['notice_html'];
+            $chunks[] = \achbotCompose("\n\n", $presentation['notice_html']);
         }
 
         return CatalogOffsets::join('',$chunks);

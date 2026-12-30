@@ -57,8 +57,8 @@ if (is_string($data??null) && ($data==='userAccess' || preg_match('/\AchannelExe
             $page=min((int)$exemptPage[1],max(0,intdiv(count($ids)-1,20)));
             $slice=array_slice($ids,$page*20,20);
             $body=achbotMessage('admin_settings.user_access.list',['count'=>count($ids)]);
-            foreach ($slice as $id) $body.="\n<code>".$id."</code>";
-            if (!$slice) $body.="\n".achbotMessage('admin_settings.user_access.empty');
+            foreach ($slice as $id) $body=\achbotCompose($body, "\n<code>", $id, "</code>");
+            if (!$slice) $body=\achbotCompose($body, "\n", achbotMessage('admin_settings.user_access.empty'));
             $keys=[[['text'=>achbotMessage('admin_settings.user_access.add'),'callback_data'=>'addExemptUser'],
                 ['text'=>achbotMessage('admin_settings.user_access.remove'),'callback_data'=>'removeExemptUser']]];
             $nav=[];
@@ -210,10 +210,10 @@ if ($isStart) {
         $oldWallet = $awarded['old_wallet'];
         $newWallet = $awarded['new_wallet'];
         $actualReward = $awarded['amount'];
-        $inviterMsg = \achbotMessage('bot.bot.webhook_ingress_authenticated.inviter_msg.0a64da8ef5')
-            . \achbotMessage('bot.bot.webhook_ingress_authenticated.text.750b1aaad1') . number_format($actualReward) . \achbotMessage('bot.bot.webhook_ingress_authenticated.text.81a62ff6c6')
-            . \achbotMessage('bot.bot.webhook_ingress_authenticated.text.87d0794e8e') . number_format($oldWallet) . \achbotMessage('bot.bot.webhook_ingress_authenticated.text.81a62ff6c6')
-            . \achbotMessage('bot.bot.webhook_ingress_authenticated.text.447278518a') . number_format($newWallet) . \achbotMessage('labels.currency_toman_suffix');
+        $inviterMsg = \achbotCompose(\achbotMessage('bot.bot.webhook_ingress_authenticated.inviter_msg.0a64da8ef5'),
+            \achbotMessage('bot.bot.webhook_ingress_authenticated.text.750b1aaad1'), number_format($actualReward), \achbotMessage('bot.bot.webhook_ingress_authenticated.text.81a62ff6c6'),
+            \achbotMessage('bot.bot.webhook_ingress_authenticated.text.87d0794e8e'), number_format($oldWallet), \achbotMessage('bot.bot.webhook_ingress_authenticated.text.81a62ff6c6'),
+            \achbotMessage('bot.bot.webhook_ingress_authenticated.text.447278518a'), number_format($newWallet), \achbotMessage('labels.currency_toman_suffix'));
         // This notice belongs to the already committed registration,
         // even if the subsequent actor projection could not be admitted.
         sendMessage($inviterMsg, null, 'html', $inviter);
@@ -356,9 +356,9 @@ if(isset($update->message) && !isset($update->callback_query) && preg_match('/^s
 if (isset($data) && $data == "custom_sales_date" && ($from_id == $admin || $userInfo['isAdmin'] == true)) {
     if (!setUser("awaitingDateRange", "step")) return;
     sendMessage(
-        \achbotMessage('bot.bot.webhook_ingress_authenticated.message.4e0fd88f4b') .
-        \achbotMessage('bot.bot.webhook_ingress_authenticated.message.9c3afd43bd') .
-        \achbotMessage('bot.bot.webhook_ingress_authenticated.message.312da09ba8'),
+        \achbotCompose(\achbotMessage('bot.bot.webhook_ingress_authenticated.message.4e0fd88f4b'),
+        \achbotMessage('bot.bot.webhook_ingress_authenticated.message.9c3afd43bd'),
+        \achbotMessage('bot.bot.webhook_ingress_authenticated.message.312da09ba8')),
         $cancelKey,
         "HTML"
     );
@@ -811,7 +811,7 @@ if($data=="myInfo"){
         $accountBlocks=\AchBot\Presentation\Customer\account((int)$from_id,(string)$first_name,(string)$username,$myWallet,$totalBuys,achbotPhoneProfileLine($userInfo,true));
         if (\AchBot\Presentation\Customer\deliver([$accountBlocks,$keys],(int)$from_id,(int)$message_id)!==null) return;
     }
-    editText($message_id, \achbotMessage('bot.bot.my_info.message.4fb6af58ae', ['from_id' => $from_id, 'username' => $username, 'first_name' => $first_name, 'myWallet' => $myWallet, 'totalBuys' => $totalBuys])."\n".achbotPhoneProfileLine($userInfo),
+    editText($message_id, \achbotCompose(\achbotMessage('bot.bot.my_info.message.4fb6af58ae', ['from_id' => $from_id, 'username' => $username, 'first_name' => $first_name, 'myWallet' => $myWallet, 'totalBuys' => $totalBuys]), "\n", achbotPhoneProfileLine($userInfo)),
             $keys,"html");
 }
 if (($achbotV8Result = require __DIR__ . '/src/Finance/Routes/WalletTransfer.php') === null) return;
@@ -1235,8 +1235,8 @@ if (is_string($userInfo['step']??null) &&
     }
     achbotOperationalReportDispatch($connection,'direct:'.$directClaim['id']);
     try {
-        sendMessage(\achbotMessage('bot.bot.gift_volume_and_day.message.df8d2180ae').
-            $directClaim['id'].').',$removeKeyboard, 'HTML');
+        sendMessage(\achbotCompose(\achbotMessage('bot.bot.gift_volume_and_day.message.df8d2180ae'),
+            $directClaim['id'], ').'),$removeKeyboard, 'HTML');
         sendMessage(\achbotCurrentMessage('reached_main_menu'), getMainKeys(), 'HTML');
     } catch (Throwable $noticeFailure) {
         error_log('direct_gift_success_notice_unconfirmed');
@@ -1520,10 +1520,10 @@ if($data == "managePanel" and (($from_id == $admin || $userInfo['isAdmin'] == tr
         \AchBot\Telegram\Conversation\removeReplyKeyboard(achbotMessage('legacy_messages.operation_canceled'),(int)$from_id);
     $msg = \achbotMessage('bot.bot.manage_panel.msg.5db5d59c90', ['first_name' => $first_name]);
     if ($walletPanelOutcome === 'canceled') {
-        $msg .= \achbotMessage('bot.bot.manage_panel.msg.7d8f330c92');
+        $msg=\achbotCompose($msg, \achbotMessage('bot.bot.manage_panel.msg.7d8f330c92'));
     } elseif ($walletPanelCancellation) {
         // Stale/ambiguous database state is NOT proof of cancellation.
-        $msg .= \achbotMessage('bot.bot.manage_panel.msg.19a94a73a2');
+        $msg=\achbotCompose($msg, \achbotMessage('bot.bot.manage_panel.msg.19a94a73a2'));
     }
     editText($message_id, $msg, getAdminKeys());
 }

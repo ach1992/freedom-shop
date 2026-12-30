@@ -6,6 +6,8 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
 }
 use AchBot\Telegram\Presentation\Authored;
 
+use AchBot\Telegram\Presentation\CatalogOffsets;
+require_once __DIR__.'/../Telegram/Presentation.php';
 require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
 
 
@@ -115,7 +117,7 @@ if(preg_match('/\AselectCustomePlan(?<planId>[1-9][0-9]*)_(?<categoryId>[1-9][0-
         !\AchBot\Telegram\Conversation\transitionEditor($connection,(int)$from_id,$userInfo,
             "selectCustomPlanGB".$match[1]."_".$match[2]."_".$match['buyType'],update:$update)) return;
     [$price]=achbotAgencyPrice($userInfo,$botState,(int)$plan['id'],(int)$plan['server_id'],(int)$botState['gbPrice']);
-    $prompt=sendMessage(str_replace("VOLUME-PRICE", $price, \achbotMessage('legacy_messages.customer_custome_plan_volume')),$cancelKey, 'HTML');
+    $prompt=sendMessage(CatalogOffsets::replace(\achbotMessage('legacy_messages.customer_custome_plan_volume'),['VOLUME-PRICE'=>$price]),$cancelKey, 'HTML');
     if (\AchBot\Telegram\Conversation\acknowledgedMessage($prompt,(int)$from_id)!==null)
         try {delMessage();}catch(Throwable $ignored) {}
     return;
@@ -154,7 +156,7 @@ if(isset($update->message->text) && \AchBot\Telegram\Conversation\source($update
         [$price]=achbotAgencyPrice($userInfo,$botState,$id,(int)$plan['server_id'],(int)$botState['dayPrice']);
         if (!\AchBot\Telegram\Conversation\transitionEditor($connection,(int)$from_id,$userInfo,
             "selectCustomPlanDay".$id."_".$match['categoryId']."_".$units."_".$match['buyType'])) return;
-        sendMessage(str_replace("DAY-PRICE", $price, \achbotMessage('legacy_messages.customer_custome_plan_day')), $cancelKey, 'HTML');
+        sendMessage(CatalogOffsets::replace(\achbotMessage('legacy_messages.customer_custome_plan_day'),['DAY-PRICE'=>$price]), $cancelKey, 'HTML');
         return;
     }
     if (!\AchBot\Telegram\Conversation\transitionEditor($connection,(int)$from_id,$userInfo,

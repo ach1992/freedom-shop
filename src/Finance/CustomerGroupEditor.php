@@ -56,7 +56,7 @@ function achbotGroupHtml(string $text): string {
     return htmlspecialchars($text,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
 }
 function achbotGroupViewText(string $title,array $lines,array $rows): array {
-    $text=$title.($lines?"\n\n".implode("\n",$lines):'');
+    $text=\achbotCompose($title, ($lines?\achbotCompose("\n\n", implode("\n",$lines)):''));
     return [achbotGroupHtml(achbotPromotionLiteralExcerpt($text,4096)),achbotPromotionKeyboard($rows)];
 }
 function achbotGroupMetrics(): array {
@@ -544,7 +544,7 @@ function achbotPromotionDraftsView(mysqli $db,int $actor,int $primary,string|arr
     if ($more) $rows[]=[achbotPromotionButton(achbotMessage('payment.promotions.next'),'promoDrafts_'.end($items)['draft_key'])];
     if ($after!==null) $rows[]=[achbotPromotionButton(achbotMessage('payment.promotions.first'),'promoDrafts_0')];
     $rows[]=[achbotPromotionButton(achbotMessage('legacy_buttons.back_button'),'promoHome')];
-    return [($notice===null?'':$notice."\n\n").achbotMessage('payment.promotions.drafts'),achbotPromotionKeyboard($rows)];
+    return [\achbotCompose(($notice===null?'':$notice."\n\n"), achbotMessage('payment.promotions.drafts')),achbotPromotionKeyboard($rows)];
 }
 /** Preserve the general promotion draft list's original sort position
  * across a broadcast detail, discard or completed admission. */

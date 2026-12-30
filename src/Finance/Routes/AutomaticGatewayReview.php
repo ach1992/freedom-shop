@@ -272,10 +272,10 @@ if (preg_match('/^attention(?:Inbox(?:_[1-9][0-9]{0,17})?|(?:Open)?Case_[1-9][0-
             $rows[]=[['text'=>achbotMessage('labels.back_to_admin'),
                 'callback_data'=>'managePanel']];
             $body=achbotMessage('automatic_gateway_review.title');
-            if (!$items) $body.="\n".achbotMessage('automatic_gateway_review.empty');
+            if (!$items) $body=\achbotCompose($body, "\n", achbotMessage('automatic_gateway_review.empty'));
             else $body=Rich\document([Rich\heading($body,1),
                 Rich\table([Rich\label('amount'),Rich\label('customer_id'),Rich\label('type'),Rich\label('id')],$facts),
-                Rich\paragraph(Rich\label('case_table_note'))]);
+                Rich\catalogParagraph(Rich\label('case_table_note'))]);
         } else {
             $payId=(int)$case[1];
             answerCallbackQuery($callbackId);

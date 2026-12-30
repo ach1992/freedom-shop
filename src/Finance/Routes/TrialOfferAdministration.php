@@ -387,7 +387,7 @@ function achbotTrialAdminRoute(array $cached,?array $state,bool $callback,string
         }
         $parent=$state['trial_return']??null;
         $view=$parent===null?achbotTrialAdminList($connection,0):achbotTrialAdminParentView($connection,$parent,$now);
-        if (is_string($view[0])) $view[0]=achbotMessage('payment.customer_groups.draft_saved')."\n\n".$view[0];
+        if (is_string($view[0])) $view[0]=\achbotCompose(achbotMessage('payment.customer_groups.draft_saved'), "\n\n", $view[0]);
         if (!achbotPromotionEditorTransition($cached,$parent,static fn(mysqli $db)=>
             achbotPromotionWorkingSaveLocked($db,(int)$from_id,(int)$admin,$working),
             !empty($parent['broadcast_session'])?'broadcastCompose':'promoEdit'))

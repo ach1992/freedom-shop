@@ -128,8 +128,8 @@ function achbotPayUxClaimRecoveryRequest(mysqli $db,int $marker,int $updateId,bo
 }
 
 function achbotPayUxRecoveryNotice(array $pay,int $marker): array {
-    return [achbotMessage('legacy_messages.operation_canceled')."\n\n".
-        achbotPayUxReference($pay).achbotMessage('payment.payment_lifecycle.cancelled_recovery'),
+    return [\achbotCompose(achbotMessage('legacy_messages.operation_canceled'), "\n\n",
+        achbotPayUxReference($pay), achbotMessage('payment.payment_lifecycle.cancelled_recovery')),
         inlineKeyboard([[['text'=>achbotMessage('payment.payment_lifecycle.previous_payment_review'),
             'callback_data'=>'rv_'.$marker]]])];
 }

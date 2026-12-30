@@ -2,6 +2,8 @@
 /** Current agency request and decision routes. The original application
  * generation, state change and notifications share the existing journal. */
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
+use AchBot\Telegram\Presentation\CatalogOffsets;
+require_once __DIR__.'/../Telegram/Presentation.php';
 require_once __DIR__.'/../../messages/loader.php';
 require_once __DIR__.'/../Telegram/Conversation.php';
 require_once __DIR__.'/../Telegram/UserEvents.php';
@@ -51,7 +53,7 @@ function achbotAgencyRequest(mysqli $db,int $uid,int $generation,string $name,st
             ['text'=>achbotMessage('legacy_buttons.approve'),'callback_data'=>'agencyApprove'.$uid.'_'.$generation],
             ['text'=>achbotMessage('legacy_buttons.decline'),'callback_data'=>'agencyDecline'.$uid.'_'.$generation]
         ]]],JSON_THROW_ON_ERROR);
-        $msg=strtr(achbotMessage('legacy_messages.request_agency_message'),[
+        $msg=CatalogOffsets::replace(achbotMessage('legacy_messages.request_agency_message'),[
             'USERNAME'=>$username,'NAME'=>$name,'USERID'=>(string)$uid]);
         achbotUserEventStageLocked($db,$event,'operational_report',$msg,$keys);
         if (!$db->commit()) throw new RuntimeException('agency_request_commit');

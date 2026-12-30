@@ -82,13 +82,13 @@ function achbotBroadcastOpenInlinePrompt(mysqli $db,int $actor,int $primary,arra
 function achbotBroadcastCleanupDependencyPage(array $dependent,int $page,string $prefix): array {
     $blocks=[];$rows=[];
     if ($dependent) {
-        $blocks[]=Rich\paragraph(achbotMessage('payment.campaigns.stage_cleanup_warning',['count'=>number_format(count($dependent))]));
+        $blocks[]=Rich\catalogParagraph(achbotMessage('payment.campaigns.stage_cleanup_warning',['count'=>number_format(count($dependent))]));
         $pairs=[];
         foreach ($dependent as $stage) foreach ($stage['occurrences'] as $occurrence)
             $pairs[]=[$stage['id'],$stage['title'],$occurrence];
         $page=min($page,intdiv(count($pairs)-1,10));
         foreach (array_slice($pairs,$page*10,10) as [$stage,$title,$occurrence])
-            $blocks[]=Rich\paragraph(achbotMessage('payment.campaigns.stage_cleanup_pair',
+            $blocks[]=Rich\catalogParagraph(achbotMessage('payment.campaigns.stage_cleanup_pair',
                 ['stage'=>$stage,'title'=>mb_strimwidth($title,0,64,'…','UTF-8'),'occurrence'=>$occurrence]));
         if ($page>0) $rows[]=achbotBroadcastCleanupButton('‹ '.$page,$prefix.($page-1));
         if (($page+1)*10<count($pairs)) $rows[]=achbotBroadcastCleanupButton(($page+2).' ›',$prefix.($page+1));
@@ -116,14 +116,14 @@ function achbotBroadcastCleanupShowPreview(mysqli $db,int $actor,int $primary,?i
             [$labelKey('empty_jobs'),number_format($p['empty'])],
             [$labelKey('estimated_size'),$size]
         ],'right'),Rich\paragraph($labelKey('cleanup_note'))];
-        if ($p['tracked_entries'] || $p['automated']) $blocks[]=Rich\paragraph(achbotMessage('broadcast.auto.cleanup_preserved',[
+        if ($p['tracked_entries'] || $p['automated']) $blocks[]=Rich\catalogParagraph(achbotMessage('broadcast.auto.cleanup_preserved',[
             'tracked'=>number_format($p['tracked_entries']),'automated'=>number_format($p['automated'])]));
         require_once __DIR__.'/CampaignStages.php';
         $dependent=achbotCampaignStageCleanupDependencies($db,array_column($p['jobs'],'id'));
         $advisory=achbotBroadcastCleanupDependencyPage($dependent,$page,'broadcastCleanPreview_'.$mode.'_'.$scope.'_p');
         array_push($blocks,...$advisory['blocks']);array_push($rows,...$advisory['rows']);
         if ($mode===2) {
-            $blocks[]=Rich\paragraph(achbotMessage('broadcast.routes.cleanup_deep_warning'));
+            $blocks[]=Rich\catalogParagraph(achbotMessage('broadcast.routes.cleanup_deep_warning'));
             $blocks[]=Rich\facts([
                 [$labelKey('pinned'),number_format($p['retained_pinned'])],
                 [$labelKey('pin_unknown'),number_format($p['retained_uncertain'])]
@@ -131,7 +131,7 @@ function achbotBroadcastCleanupShowPreview(mysqli $db,int $actor,int $primary,?i
         }
         if ($p['jobs']) $rows[]=achbotBroadcastCleanupButton(achbotMessage('broadcast.routes.cleanup_confirm'),
             'broadcastCleanGo_'.$mode.'_'.$scope.'_'.$p['token']);
-        else $blocks[]=Rich\paragraph(achbotMessage('broadcast.routes.cleanup_no_data'));
+        else $blocks[]=Rich\catalogParagraph(achbotMessage('broadcast.routes.cleanup_no_data'));
         $body=Rich\document($blocks);
     }
     $rows[]=achbotBroadcastCleanupButton(achbotMessage('broadcast.routes.cleanup_refresh'),'broadcastCleanPreview_'.$mode.'_'.$scope);
@@ -204,10 +204,10 @@ function achbotBroadcastCleanupHandle(mysqli $db,int $actor,int $primary,array $
         $all=$r->fetch_all(MYSQLI_ASSOC);$r->free();$more=count($all)>10;if ($more) array_pop($all);
         $body=achbotMessage('broadcast.routes.cleanup_requests_title');$rows=[];
         foreach ($all as $row) {
-            $body.="\n\n".achbotMessageHtml('broadcast.routes.cleanup_requests_row',[
-                'id'=>$row['broadcast_id'],'title'=>mb_strimwidth((string)$row['title'],0,48,'…','UTF-8')])."\n".achbotBroadcastCleanupStatusText($row);
+            $body=\achbotCompose($body, "\n\n", achbotMessageHtml('broadcast.routes.cleanup_requests_row',[
+                'id'=>$row['broadcast_id'],'title'=>mb_strimwidth((string)$row['title'],0,48,'…','UTF-8')]), "\n", achbotBroadcastCleanupStatusText($row));
         }
-        if (!$all) $body.="\n\n".achbotMessage('broadcast.routes.cleanup_requests_empty');
+        if (!$all) $body=\achbotCompose($body, "\n\n", achbotMessage('broadcast.routes.cleanup_requests_empty'));
         if ($page>0) $rows[]=achbotBroadcastCleanupButton(achbotMessage('broadcast.routes.broadcast_start.button.4210cf7432'),'broadcastCleanupRequests_'.($page-1));
         if ($more) $rows[]=achbotBroadcastCleanupButton(achbotMessage('broadcast.routes.broadcast_start.button.876ba507e6'),'broadcastCleanupRequests_'.($page+1));
         $rows[]=achbotBroadcastCleanupButton(achbotMessage('legacy_buttons.back_button'),'broadcastCleanup');

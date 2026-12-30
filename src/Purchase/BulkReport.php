@@ -52,15 +52,15 @@ function achbotBulkReportBuild(string $base,array $proof,bool $html=false,int $r
     if ($expected<=0 || $known<0 || $known>$expected ||
         !is_array($proof['accounts']??null) || count($proof['accounts'])!==$known)
         throw new InvalidArgumentException('bulk_report_projection_invalid');
-    $head="\n\n".achbotMessage(($proof['resolved']??false)
+    $head=\achbotCompose("\n\n", achbotMessage(($proof['resolved']??false)
         ?'bulk_reporting.resolved_retained':(($proof['complete']??false)
         ?'bulk_reporting.complete':'bulk_reporting.needs_review'),
-        ['confirmed'=>$known,'requested'=>$expected]);
-    if ($known>0)$head.="\n".achbotMessage('bulk_reporting.names');
+        ['confirmed'=>$known,'requested'=>$expected]));
+    if ($known>0)$head=\achbotCompose($head, "\n", achbotMessage('bulk_reporting.names'));
     // strlen is a conservative bound for UTF-16 Telegram characters.
     $limit=4000-$reservedBytes;
     if ($limit<=0) throw new InvalidArgumentException('bulk_report_reserved_bytes');
-    $body=CatalogOffsets::appendLiteral($base,$head);$shown=0;
+    $body=\achbotCompose($base,$head);$shown=0;
     $lines=[];
     foreach ($proof['accounts'] as $account) {
         $name=(string)($account['name']??'');

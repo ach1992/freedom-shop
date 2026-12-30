@@ -1225,7 +1225,7 @@ function getBotReportKeys($data = null, string|array|null &$reportBody=null, int
             sendMessage($body,null,'HTML',$from_id);
     };
     // Keep report facts and actionable destinations independent of rendering.
-    $fact=static fn($label,$value)=>[(string)$label,(string)$value];
+    $fact=static fn($label,$value)=>[$label,(string)$value];
     $heading=static fn($label,bool $collapsed=false,bool $plainMetrics=false)=>
         ['heading'=>$label,'collapsed'=>$collapsed,'plain_metrics'=>$plainMetrics];
     $render=static function(array $lines,array $actions) use($data,$page,&$reportBody): string {
@@ -1409,7 +1409,7 @@ function getBotReportKeys($data = null, string|array|null &$reportBody=null, int
             LEFT JOIN orders_list o ON o.server_id=s.id AND ".achbotStatisticsScope('o.userid',$excluded)." GROUP BY s.id,s.title ORDER BY s.id")->fetch_all(MYSQLI_ASSOC);
         $serverFacts=[];
         foreach ($servers as $server) {
-            $serverFacts[]=$fact($server['title'].' (#'.$server['id'].')',
+            $serverFacts[]=$fact(\AchBot\Presentation\Statistics\namedMetric('server',(int)$server['id'],$server['title']),
                 achbotMessage('admin_settings.config.get_bot_report_keys.button.e6e825f918',['serverSubscriptions'=>$server['subscriptions']]));
         }
         return $render([
@@ -1521,9 +1521,9 @@ function getBotReportKeys($data = null, string|array|null &$reportBody=null, int
 
         $money=static fn($v)=>number_format($v).achbotMessage('labels.currency_toman_suffix');
         $serverFacts=static function(array $totals) use($servers,$money,$fact): array {
-            return array_map(static fn($server)=>$fact($server['title'].' (#'.$server['id'].')',$money($totals[$server['id']]??0)),$servers);
+            return array_map(static fn($server)=>$fact(\AchBot\Presentation\Statistics\namedMetric('server',(int)$server['id'],$server['title']),$money($totals[$server['id']]??0)),$servers);
         };
-        $planFacts=static fn($plans)=>array_map(static fn($plan)=>$fact($getPlanTitle($plan['plan_id']).' (#'.$plan['plan_id'].')',$money($plan['total'])),$plans);
+        $planFacts=static fn($plans)=>array_map(static fn($plan)=>$fact(\AchBot\Presentation\Statistics\namedMetric('plan',(int)$plan['plan_id'],$getPlanTitle($plan['plan_id'])),$money($plan['total'])),$plans);
         return $render([
             $fact(\achbotMessage('admin_settings.config.get_plan_title.button.878127aca8'),number_format($salesTotal) . \achbotMessage('labels.currency_toman_suffix')),
             $fact(achbotMessage('admin_settings.config.sales_operation_count'),number_format($t['operation_count'])),
@@ -1664,8 +1664,8 @@ function calculateSalesBetweenDates($startDate, $endDate,?array $editor=null): b
 
     if ($editor!==null && !\AchBot\Telegram\Conversation\transitionEditor($connection,(int)$editor['userid'],$editor)) return false;
     sendMessage(
-        \achbotMessage('admin_settings.config.calculate_sales_between_dates.message.020a3bcea9') . date("Y-m-d", $startTimestamp) . \achbotMessage('admin_settings.config.calculate_sales_between_dates.message.bd8ed16d1e') . date("Y-m-d", $endTimestamp) . \achbotMessage('admin_settings.config.calculate_sales_between_dates.message.28ec14e2c0') . number_format($totalSales) . \achbotMessage('admin_settings.config.calculate_sales_between_dates.text.9944ee4dd6') .
-        \achbotMessage('admin_settings.config.calculate_sales_between_dates.text.dd92eb2ae0') . number_format($totalPayments) . "</b>",
+        \achbotCompose(\achbotMessage('admin_settings.config.calculate_sales_between_dates.message.020a3bcea9'), date("Y-m-d", $startTimestamp), \achbotMessage('admin_settings.config.calculate_sales_between_dates.message.bd8ed16d1e'), date("Y-m-d", $endTimestamp), \achbotMessage('admin_settings.config.calculate_sales_between_dates.message.28ec14e2c0'), number_format($totalSales), \achbotMessage('admin_settings.config.calculate_sales_between_dates.text.9944ee4dd6'),
+        \achbotMessage('admin_settings.config.calculate_sales_between_dates.text.dd92eb2ae0'), number_format($totalPayments), "</b>"),
         $removeKeyboard,
         "HTML"
     );

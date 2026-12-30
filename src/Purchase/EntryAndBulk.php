@@ -233,8 +233,8 @@ if (
             'plan'=>(string)($plan['title']??$fidFromStep),
             'days'=>$days,'volume'=>$volume]);
         if ($deliveryReview)
-            $base.="\n".achbotMessage('bulk_reporting.delivery_needs_review',
-                ['count'=>count($deliveryReview)]);
+            $base=\achbotCompose($base, "\n", achbotMessage('bulk_reporting.delivery_needs_review',
+                ['count'=>count($deliveryReview)]));
         $report=achbotBulkReportBuild($base,$proof,true);
         return ['proof'=>$proof,'text'=>$report['summary'],'pages'=>$report['pages']];
     };
@@ -287,8 +287,8 @@ if (
                 $date,0,true);
             achbotLinkNonPaymentAccountEffect($connection,$effectId,$orderId);
             $deliveryId=achbotNonpaidDeliveryInsertLocked($connection,$effectId,$orderId,$delivery['packet']);
-            $line=achbotMessageHtml('bulk_reporting.continuation',['page'=>$i,'reference'=>$bulkSource]).
-                "\n".$i.'. <code>'.htmlspecialchars($remark,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</code> (#'.$orderId.')';
+            $line=\achbotCompose(achbotMessageHtml('bulk_reporting.continuation',['page'=>$i,'reference'=>$bulkSource]),
+                "\n", $i, '. <code>', htmlspecialchars($remark,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'), '</code> (#', $orderId, ')');
             achbotOperationalReportStageLocked($connection,$bulkSource,$uid,$uid,'operations',
                 $line,null,[],'operational_report_p'.$i);
             if ($connection->commit()!==true)

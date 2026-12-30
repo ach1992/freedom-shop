@@ -109,7 +109,7 @@ function achbotPromoPatternView(array $e): array {
         }
         $blocks[]=Rich\facts($facts,'right');
         if (isset($row['threshold'])&&$row['effects']) $add(achbotMessage('payment.promotions.pattern_save_row'),'pattern_save_row');
-        else $blocks[]=Rich\paragraph(achbotMessage('payment.promotions.pattern_row_missing'));
+        else $blocks[]=Rich\catalogParagraph(achbotMessage('payment.promotions.pattern_row_missing'));
         $add(achbotMessage('payment.promotions.pattern_compact'),'pattern_compact');
     } elseif ($screen==='pattern_effect') {
         $f=$n['effect_field'];$effect=$n['row']['effects'][$f]??null;
@@ -127,7 +127,7 @@ function achbotPromoPatternView(array $e): array {
         return [Rich\document($blocks),achbotPromotionKeyboard($rows)];
     } elseif ($screen==='pattern_cycle_form') {
         $c=$n['cycle'];$blocks[]=Rich\heading(achbotMessage('payment.promotions.pattern_cycle_set'),1);
-        $blocks[]=Rich\paragraph(achbotMessage('payment.promotions.pattern_cycle_help'));
+        $blocks[]=Rich\catalogParagraph(achbotMessage('payment.promotions.pattern_cycle_help'));
         $blocks[]=Rich\facts([
             [achbotMessage('payment.promotions.start'),isset($c['anchor'])?(new DateTimeImmutable('@'.$c['anchor']))->setTimezone(new DateTimeZone('Asia/Tehran'))->format('Y-m-d H:i'):achbotMessage('payment.promotions.guide_unset')],
             [achbotMessage('broadcast.composer.duration'),isset($c['seconds'])?achbotPromotionDurationLabel($c['seconds']):achbotMessage('payment.promotions.guide_unset')]

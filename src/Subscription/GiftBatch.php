@@ -188,7 +188,7 @@ function achbotGiftStageReportLocked(mysqli $db,string $reference,string $remark
         'reference_count'=>count($references),
         'recipient_count'=>count(achbotGiftReferenceProof($references)['recipient_userids'])
     ]);
-    if ($actor>0) $text.="\n".achbotMessageHtml('operational_reports.actor',['actor'=>$actor]);
+    if ($actor>0) $text=\achbotCompose($text, "\n", achbotMessageHtml('operational_reports.actor',['actor'=>$actor]));
     achbotOperationalReportStageLocked($db,$reference,0,$actor,'operations',$text);
     $customerMessage=\achbotMessage('jobs.gift2all.message.1bf0942a3d',[
         'remark'=>htmlspecialchars($remark,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'),
@@ -223,9 +223,9 @@ function achbotGiftReportActor(mysqli $db,array $receipt): int {
 
 function achbotGiftCustomerText(int $volume,int $days): string {
     $text='';
-    if ($volume>0) $text.=\achbotMessage('jobs.gift2all.gift_text.8f714dee13',['volume'=>$volume]);
-    if ($days>0) $text.=($text===''?'':\achbotMessage('jobs.gift2all.text.1a51e219ec')).
-        \achbotMessage('jobs.gift2all.text.b70363d685',['day'=>$days]);
+    if ($volume>0) $text=\achbotCompose($text, \achbotMessage('jobs.gift2all.gift_text.8f714dee13',['volume'=>$volume]));
+    if ($days>0) $text=\achbotCompose($text, ($text===''?'':\achbotMessage('jobs.gift2all.text.1a51e219ec')),
+        \achbotMessage('jobs.gift2all.text.b70363d685',['day'=>$days]));
     return $text;
 }
 

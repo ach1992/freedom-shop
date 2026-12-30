@@ -42,7 +42,7 @@ function achbotAttentionCaseView(mysqli $connection,int $payId,bool $retained=fa
      * Raw persisted facts remain unchanged for all subsequent validations.
      */
     $gatewayFitCase=static function(string $core,array $optional,string $footer) use ($gatewayTextLength): string {
-        $notice="\n".achbotMessage('automatic_gateway_review.truncated');
+        $notice=\achbotCompose("\n", achbotMessage('automatic_gateway_review.truncated'));
         // Reserve a notice even when it turns out unnecessary. This keeps the
         // budget exact for both editMessageText and fallback sendMessage.
         $budget=4096-$gatewayTextLength($notice);
@@ -53,10 +53,10 @@ function achbotAttentionCaseView(mysqli $connection,int $payId,bool $retained=fa
             $value=(string)$value;
             if ($value==='') continue;
             $line=static fn(string $v): string =>
-                "\n".achbotMessageHtml($key,[$param=>$v]);
+                \achbotCompose("\n", achbotMessageHtml($key,[$param=>$v]));
             $complete=$line($value);
             if ($gatewayTextLength($core.$added.$complete.$footer)<=$budget) {
-                $added.=$complete;
+                $added=\achbotCompose($added, $complete);
                 continue;
             }
             $trimmed=true;
@@ -69,9 +69,9 @@ function achbotAttentionCaseView(mysqli $connection,int $payId,bool $retained=fa
                 else $high=$mid-1;
             }
             if ($low>0)
-                $added.=$line(mb_substr($value,0,$low,'UTF-8').'…');
+                $added=\achbotCompose($added, $line(mb_substr($value,0,$low,'UTF-8').'…'));
         }
-        $result=$core.$added.($trimmed?$notice:'').$footer;
+        $result=\achbotCompose($core, $added, ($trimmed?$notice:''), $footer);
         if ($gatewayTextLength($result)>4096)
             throw new RuntimeException('gateway_review_message_budget_invalid');
         return $result;
@@ -179,53 +179,53 @@ function achbotAttentionCaseView(mysqli $connection,int $payId,bool $retained=fa
         'result'=>$outcome==='rejected'?achbotMessage('automatic_gateway_review.status_rejected'):
             achbotCheckoutReceiptOutcomeText($outcome??'unknown')]):
         achbotMessage('automatic_gateway_review.case_title');
-    $body=$title.
-        "\n\n<b>".achbotMessage('admin_rich.case_identity')."</b>\n".achbotMessageHtml('automatic_gateway_review.customer',['id'=>$item['user_id']]).
-        "\n".achbotMessageHtml('automatic_gateway_review.amount',[
-            'amount'=>number_format((int)$item['price'])]).
-        "\n".achbotMessageHtml('automatic_gateway_review.gateway',[
-            'provider'=>$labels[$item['provider']]??$item['provider']]).
-        "\n".achbotMessageHtml('automatic_gateway_review.subject',['subject'=>$subject]).
-        ($orderName!==''?"\n".achbotMessageHtml('automatic_gateway_review.username',
-            ['username'=>$orderName]):'').
-        ($orderId>0?"\n".achbotMessageHtml('automatic_gateway_review.order',
-            ['id'=>$orderId]):'').
+    $body=\achbotCompose($title,
+        "\n\n<b>", achbotMessage('admin_rich.case_identity'), "</b>\n", achbotMessageHtml('automatic_gateway_review.customer',['id'=>$item['user_id']]),
+        "\n", achbotMessageHtml('automatic_gateway_review.amount',[
+            'amount'=>number_format((int)$item['price'])]),
+        "\n", achbotMessageHtml('automatic_gateway_review.gateway',[
+            'provider'=>$labels[$item['provider']]??$item['provider']]),
+        "\n", achbotMessageHtml('automatic_gateway_review.subject',['subject'=>$subject]),
+        ($orderName!==''?\achbotCompose("\n", achbotMessageHtml('automatic_gateway_review.username',
+            ['username'=>$orderName])):''),
+        ($orderId>0?\achbotCompose("\n", achbotMessageHtml('automatic_gateway_review.order',
+            ['id'=>$orderId])):''),
         (($type==='BUY_SUB' && (int)$item['agent_count']>1)
-            ?"\n".achbotMessageHtml('automatic_gateway_review.quantity',
-                ['quantity'=>$item['agent_count']]):'').
+            ?\achbotCompose("\n", achbotMessageHtml('automatic_gateway_review.quantity',
+                ['quantity'=>$item['agent_count']])):''),
         ($type==='BUY_SUB'
-            && (int)$item['day']>0?"\n".achbotMessageHtml(
-                'automatic_gateway_review.duration',['days'=>$item['day']]):'').
+            && (int)$item['day']>0?\achbotCompose("\n", achbotMessageHtml(
+                'automatic_gateway_review.duration',['days'=>$item['day']])):''),
         ($type==='BUY_SUB'
-            && (int)$item['volume']>0?"\n".achbotMessageHtml(
-                'automatic_gateway_review.quota',['gb'=>$item['volume']]):'').
-        "\n".achbotMessageHtml('automatic_gateway_review.request_time',
-            ['date'=>$requested]).
+            && (int)$item['volume']>0?\achbotCompose("\n", achbotMessageHtml(
+                'automatic_gateway_review.quota',['gb'=>$item['volume']])):''),
+        "\n", achbotMessageHtml('automatic_gateway_review.request_time',
+            ['date'=>$requested]),
         ($walletCase?'':(
-            "\n\n<b>".achbotMessage('admin_rich.case_provider')."</b>\n".achbotMessageHtml(
+            \achbotCompose("\n\n<b>", achbotMessage('admin_rich.case_provider'), "</b>\n", achbotMessageHtml(
                 in_array($item['provider'],['bank_transfer','gift_card'],true)
                     ?'automatic_gateway_review.api_quote'
                     :'automatic_gateway_review.merchant_quote',[
-                'amount'=>$item['quote_amount'],'currency'=>$item['quote_currency']]).
-            "\n".achbotMessageHtml('automatic_gateway_review.invoice',
-                ['reference'=>$item['provider_reference']]).
-            "\n".achbotMessageHtml('automatic_gateway_review.payment',
+                'amount'=>$item['quote_amount'],'currency'=>$item['quote_currency']]),
+            "\n", achbotMessageHtml('automatic_gateway_review.invoice',
+                ['reference'=>$item['provider_reference']]),
+            "\n", achbotMessageHtml('automatic_gateway_review.payment',
                 ['reference'=>$item['payment_id']?:
-                    achbotMessage('automatic_gateway_review.unknown')]))).
-        "\n\n<b>".achbotMessage('admin_rich.case_status')."</b>\n".achbotMessageHtml('automatic_gateway_review.reference',
-            ['hash'=>$item['hash_id']]).
-        "\n".achbotMessageHtml('automatic_gateway_review.status',[
+                    achbotMessage('automatic_gateway_review.unknown')])))),
+        "\n\n<b>", achbotMessage('admin_rich.case_status'), "</b>\n", achbotMessageHtml('automatic_gateway_review.reference',
+            ['hash'=>$item['hash_id']]),
+        "\n", achbotMessageHtml('automatic_gateway_review.status',[
             'stage'=>$item['state'].' / '.($operation['stage']??$item['stage']??
                 achbotMessage('automatic_gateway_review.unknown')),
             'status'=>$status!==''?$status:
-                achbotMessage('automatic_gateway_review.unknown')]).
-        "\n".achbotMessageHtml('automatic_gateway_review.updated',[
-            'date'=>$item['updated_at']??$requested]);
+                achbotMessage('automatic_gateway_review.unknown')]),
+        "\n", achbotMessageHtml('automatic_gateway_review.updated',[
+            'date'=>$item['updated_at']??$requested]));
     foreach ($latest as $observed) {
-        $body.="\n".achbotMessageHtml('automatic_gateway_review.merchant_observation',[
+        $body=\achbotCompose($body, "\n", achbotMessageHtml('automatic_gateway_review.merchant_observation',[
             'payment'=>$observed['payment_id'],
             'status'=>$observed['observed_status'],
-            'date'=>$observed['received_at']]);
+            'date'=>$observed['received_at']]));
     }
     $method=achbotCreditMethodDefinition((string)$item['provider']);
     $manualCase=isset($method['manual_quote']);
@@ -235,34 +235,34 @@ function achbotAttentionCaseView(mysqli $connection,int $payId,bool $retained=fa
     $apiCase=$manualCase && isset($method['api_checker']) && !empty($apiAttempt['evidence_profile']);
     if ($apiCase) {
         $item['evidence_state']=$apiAttempt['evidence_state']??null;
-        $body.="\n".achbotMessageHtml('automatic_gateway_review.api_status',[
+        $body=\achbotCompose($body, "\n", achbotMessageHtml('automatic_gateway_review.api_status',[
             'evidence'=>$item['evidence_state']?:achbotMessage('automatic_gateway_review.unknown'),
-            'fulfillment'=>($operation['stage']??null)?:achbotMessage('automatic_gateway_review.unknown')]);
+            'fulfillment'=>($operation['stage']??null)?:achbotMessage('automatic_gateway_review.unknown')]));
     }
     if ($type==='BUY_SUB') {
-        $body.="\n".achbotMessageHtml('automatic_gateway_review.native_count',[
-            'count'=>$nativeTotal]);
+        $body=\achbotCompose($body, "\n", achbotMessageHtml('automatic_gateway_review.native_count',[
+            'count'=>$nativeTotal]));
         foreach ($native as $effect) {
-            $body.="\n".achbotMessageHtml('automatic_gateway_review.native_effect',[
+            $body=\achbotCompose($body, "\n", achbotMessageHtml('automatic_gateway_review.native_effect',[
                 'id'=>$effect['id'],'ordinal'=>$effect['ordinal'],
                 'username'=>$effect['remote_username']?:achbotMessage('automatic_gateway_review.unknown'),
                 'state'=>$effect['state'],
                 'provider_state'=>$effect['provider_state']?:achbotMessage('automatic_gateway_review.unknown'),
                 'operation'=>$effect['operation_id'],
                 'server'=>$effect['target_server_id'],
-                'order'=>$effect['order_id']?:achbotMessage('automatic_gateway_review.unknown')]);
+                'order'=>$effect['order_id']?:achbotMessage('automatic_gateway_review.unknown')]));
         }
         if ($nativeTotal>count($native))
-            $body.="\n".achbotMessageHtml('automatic_gateway_review.native_more',[
-                'remaining'=>$nativeTotal-count($native)]);
+            $body=\achbotCompose($body, "\n", achbotMessageHtml('automatic_gateway_review.native_more',[
+                'remaining'=>$nativeTotal-count($native)]));
         if ($nativeTotal>0)
-            $body.="\n".achbotMessage('automatic_gateway_review.native_errors');
+            $body=\achbotCompose($body, "\n", achbotMessage('automatic_gateway_review.native_errors'));
     }
-    $footer=$terminal?'':"\n\n".achbotMessage($walletCase
+    $footer=$terminal?'':\achbotCompose("\n\n", achbotMessage($walletCase
         ?'automatic_gateway_review.wallet_review_warning'
         :($apiCase?'automatic_gateway_review.api_warning'
           :($manualCase?'automatic_gateway_review.manual_warning'
-                       :'automatic_gateway_review.warning')));
+                       :'automatic_gateway_review.warning'))));
     $attempt=(int)$item['attempt_id'];
     $actions=[];$recover=false;
     if (!$manualCase && !$walletCase) {
@@ -318,7 +318,7 @@ function achbotAttentionCaseView(mysqli $connection,int $payId,bool $retained=fa
             'callback_data'=>'attentionReportC_'.$report['id']]];
     $q->close();
     if (!$terminal && !$actions && !$recover)
-        $footer.="\n".achbotMessage('automatic_gateway_review.manual_hold');
+        $footer=\achbotCompose($footer, "\n", achbotMessage('automatic_gateway_review.manual_hold'));
     $body=$gatewayFitCase($body,$optional,$footer);
     $rows[]=[['text'=>achbotMessage('automatic_gateway_review.back_list'),
         'callback_data'=>'attentionInbox']];

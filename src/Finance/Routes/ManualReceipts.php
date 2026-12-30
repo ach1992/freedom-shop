@@ -212,22 +212,22 @@ if (preg_match('/^declineActionReason_(.+)_(\d+)$/', (string)($userInfo['step']?
     // it in full; only a display-only subscription name may be shortened.
     $payId=(int)$payInfo['id'];
     $customerNotice=static function(string $name) use ($reason,$price,$hash_id): string {
-        return \achbotMessage('manual_payment.manual_receipts.message.bc0155976d',
-            ['reason'=>$reason]).
+        return \achbotCompose(\achbotMessage('manual_payment.manual_receipts.message.bc0155976d',
+            ['reason'=>$reason]),
             \achbotMessage('manual_payment.manual_receipts.message.c4d810a7d3',
-                ['price'=>$price]).
+                ['price'=>$price]),
             \achbotMessageHtml('manual_payment.manual_receipts.message.61d75413a2',
-                ['remark'=>$name]).
+                ['remark'=>$name]),
             \achbotMessageHtml('manual_payment.manual_receipts.message.df4f415ed5',
-                ['hash_id'=>$hash_id]);
+                ['hash_id'=>$hash_id]));
     };
     $operatorNotice=static function(string $name) use ($payId,$uid,$payInfo,$hash_id,$from_id): string {
-        return \achbotMessage('manual_receipt_final.status_rejected')."\n".
+        return \achbotCompose(\achbotMessage('manual_receipt_final.status_rejected'), "\n",
             \achbotMessageHtml('manual_receipt_final.rejected_report',[
                 'id'=>$payId,'user'=>(int)$uid,
-                'amount'=>number_format((int)$payInfo['price']),'hash'=>$hash_id])."\n".
+                'amount'=>number_format((int)$payInfo['price']),'hash'=>$hash_id]), "\n",
             \achbotMessageHtml('manual_payment.manual_receipts.message.61d75413a2',
-                ['remark'=>$name])."\n".achbotMessageHtml('operational_reports.actor',['actor'=>(int)$from_id]);
+                ['remark'=>$name]), "\n", achbotMessageHtml('operational_reports.actor',['actor'=>(int)$from_id]));
     };
     // Telegram bounds parsed HTML in UTF-16 units (4096); escaping an
     // otherwise valid reason/name can exceed that limit. Never COMMIT a
@@ -262,8 +262,8 @@ if (preg_match('/^declineActionReason_(.+)_(\d+)$/', (string)($userInfo['step']?
             // The reason itself is too large. Keep the editor open and ask
             // for a shorter message BEFORE any irreversible financial state.
             // The persisted editor remains open; no unconditional rewrite.
-            sendMessage(\achbotMessage('broadcast.routes.pm_noop.message.72fe3f7c5d')."\n".
-                \achbotMessage('manual_payment.manual_receipts.message.a757d0e2a6'),$cancelKey, 'HTML');
+            sendMessage(\achbotCompose(\achbotMessage('broadcast.routes.pm_noop.message.72fe3f7c5d'), "\n",
+                \achbotMessage('manual_payment.manual_receipts.message.a757d0e2a6')),$cancelKey, 'HTML');
             return;
         }
     }

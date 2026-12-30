@@ -42,7 +42,7 @@ try {
             $body=$decision==='closed'?achbotMessage('automatic_gateway_review.service_close_confirm'):
                 achbotMessageHtml('automatic_gateway_review.service_refund_confirm',['amount'=>number_format($plan['refund'])]);
             if ($decision==='refunded') foreach ($plan['unlinked'] as $e)
-                $body.="\n".achbotMessageHtml('automatic_gateway_review.service_unlinked',['name'=>$e['username']]);
+                $body=\achbotCompose($body, "\n", achbotMessageHtml('automatic_gateway_review.service_unlinked',['name'=>$e['username']]));
             $callback='attentionService'.($decision==='closed'?'CloseS':'RefundS').'_'.$id.'_'.$token;
             if (strlen($callback)>64) throw new RuntimeException('service_resolution_callback_limit');
             $rows[]=[['text'=>achbotMessage('automatic_gateway_review.service_confirm'),'callback_data'=>$callback]];
@@ -99,7 +99,7 @@ try {
             achbotDiagnosticEvent('achbot.service.attention_preview',['service_operation_id'=>$id,
                 'reason'=>achbotServiceExecutionReason($e),'class'=>get_class($e)],'error');
         }
-        if (!$plan) $blocks[]=Rich\paragraph(achbotMessage('automatic_gateway_review.unavailable'));
+        if (!$plan) $blocks[]=Rich\catalogParagraph(achbotMessage('automatic_gateway_review.unavailable'));
         if ($plan && $op['kind']==='BUY') $blocks[]=Rich\paragraph(Rich\catalogLiteral(achbotMessageHtml('automatic_gateway_review.service_details',[
             'quantity'=>$plan['retained']+$plan['cancel_count'],'retained'=>$plan['retained'],'amount'=>number_format($plan['refund'])])));
         if ($plan && $plan['can_close']) $rows[]=[['text'=>achbotMessage('automatic_gateway_review.service_close'),'callback_data'=>'attentionServiceCloseC_'.$id]];

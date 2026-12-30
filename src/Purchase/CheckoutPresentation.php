@@ -286,7 +286,7 @@ function achbotServicePaymentOffersText(array $pay,array $available,?string $sel
             $lines[]=$line.$tail.$caption;
         }
     }
-    return $lines?achbotMessage('payment.discounts.method_offer_heading')."\n".implode("\n",$lines):'';
+    return $lines?\achbotCompose(achbotMessage('payment.discounts.method_offer_heading'), "\n", CatalogOffsets::join("\n",$lines)):'';
 }
 
 /** Render one commercial summary from the already checked original quote.
@@ -304,7 +304,7 @@ function achbotCheckoutBenefitCard(array $view,bool $noMethod,bool $rejectionSho
         'day'=>achbotMessage('payment.discounts.card_day')
     };
     $heading=htmlspecialchars($title,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
-    $title='<b>'.$heading.'</b>';
+    $title=\achbotCompose('<b>',$heading,'</b>');
     $plan=$view['plan'];$amount=(int)$pay['price'];
     $context=$buy?achbotCatalogueContextLines($view['server_title']??null,$view['category']['title']??null,$plan):[];
     $planId=(int)($plan['id']??$pay['plan_id']??0);
@@ -416,10 +416,10 @@ function achbotRenderCheckoutDraft(mysqli $db,array $view,string $botUrl,bool $o
     }
     else {
         if ($amount===0) $msg=achbotMessage('renewal.free_confirmation.prompt');
-        elseif ($renew) $msg=achbotMessageHtml('renewal.renewal_checkout.message.24ae8c4399',['amount'=>number_format($amount)]).
-            ($noMethod && !$discountRejectionAlreadyShown?"\n\n".$notice:'');
-        else $msg=achbotMessageHtml('renewal.extensions.amount',['amount'=>number_format($amount)])."\n\n".
-            achbotMessage($noMethod?'payment.no_available_method':'payment.select_method');
+        elseif ($renew) $msg=\achbotCompose(achbotMessageHtml('renewal.renewal_checkout.message.24ae8c4399',['amount'=>number_format($amount)]),
+            ($noMethod && !$discountRejectionAlreadyShown?"\n\n".$notice:''));
+        else $msg=\achbotCompose(achbotMessageHtml('renewal.extensions.amount',['amount'=>number_format($amount)]), "\n\n",
+            achbotMessage($noMethod?'payment.no_available_method':'payment.select_method'));
         $rich=Commerce\simple($view,$msg);
     }
     return achbotCheckoutPublishSelector($db,$pay,$msg,json_encode(['inline_keyboard'=>$keyboard]),$preferredSelector,$appendAfterInput,$rich);

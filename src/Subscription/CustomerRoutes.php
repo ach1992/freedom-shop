@@ -194,7 +194,7 @@ if (preg_match('/^(updateConfigConnectionLink|changAccountConnectionLink)([1-9][
     if ($result==='shown') {
         $heading=$rotate?achbotMessage('subscription.customer_routes.cancel_search_keyboard.success_message.eb1ae135ff'):
             achbotMessage('subscription.customer_routes.cancel_search_keyboard.success_message.6d1ad0af39');
-        sendMessage($heading."\n\n".achbotMessage('subscription.customer_routes.link_update_advice'),null,'HTML');
+        sendMessage(\achbotCompose($heading, "\n\n", achbotMessage('subscription.customer_routes.link_update_advice')),null,'HTML');
     } elseif ($result==='denied') {
         sendMessage(achbotMessage('subscription.customer_routes.cancel_search_keyboard.alert.724ff90245'),null,'HTML');
     } elseif ($result==='view_unconfirmed') {
@@ -202,9 +202,9 @@ if (preg_match('/^(updateConfigConnectionLink|changAccountConnectionLink)([1-9][
     } elseif ($rotate) {
         sendMessage(achbotMessage('subscription.customer_routes.cancel_search_keyboard.alert.001c06ff23'),null,'HTML');
     } else {
-        sendMessage(achbotMessage('subscription.customer_routes.cancel_search_keyboard.error_message.496a7eede8').
-            achbotMessage('subscription.customer_routes.cancel_search_keyboard.text.fd5bccf56e').
-            achbotMessage('subscription.customer_routes.cancel_search_keyboard.text.0d78481f3e'),null,'HTML');
+        sendMessage(\achbotCompose(achbotMessage('subscription.customer_routes.cancel_search_keyboard.error_message.496a7eede8'),
+            achbotMessage('subscription.customer_routes.cancel_search_keyboard.text.fd5bccf56e'),
+            achbotMessage('subscription.customer_routes.cancel_search_keyboard.text.0d78481f3e')),null,'HTML');
     }
     return;
 }

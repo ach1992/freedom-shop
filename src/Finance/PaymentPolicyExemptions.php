@@ -216,7 +216,7 @@ function achbotMethodPolicyExemptionDeltaPages(array $e,array $frame,array $edit
             Rich\paragraph($label($before).' ← '.$label($after))],'items'=>$items];
     }
     return Rich\textPages($sections,[...$frame,Rich\pageIndicatorReserve(),
-        Rich\paragraph(achbotMessage('method_policy.prompt_refreshed'))]);
+        Rich\catalogParagraph(achbotMessage('method_policy.prompt_refreshed'))]);
 }
 function achbotMethodPolicyExemptionView(array $e,array $editors): array {
     $rows=[];$x=$e['exemption'];$screen=$e['screen'];$page=$e['page'];
@@ -225,9 +225,9 @@ function achbotMethodPolicyExemptionView(array $e,array $editors): array {
     };
     $blocks=[Rich\heading(achbotPayUxAudienceMethods()[$e['method']],1),
         Rich\heading(achbotMessage('method_policy.exempt_users')),
-        Rich\paragraph(achbotMessage('method_policy.exempt_help'))];
-    if (achbotMethodPolicyEditorDirty($e)) $blocks[]=Rich\paragraph(achbotMessage('method_policy.draft'));
-    if ($x['no_change']??false) $blocks[]=Rich\paragraph(achbotMessage('method_policy.exempt_no_change'));
+        Rich\catalogParagraph(achbotMessage('method_policy.exempt_help'))];
+    if (achbotMethodPolicyEditorDirty($e)) $blocks[]=Rich\catalogParagraph(achbotMessage('method_policy.draft'));
+    if ($x['no_change']??false) $blocks[]=Rich\catalogParagraph(achbotMessage('method_policy.exempt_no_change'));
     $nav=static function(int $page,int $pages) use($add):void {
         if ($page>0) $add('‹ '.achbotMessage('payment.promotions.first'),'page_'.($page-1));
         if ($page+1<$pages) $add(achbotMessage('payment.promotions.next').' ›','page_'.($page+1));
@@ -235,8 +235,8 @@ function achbotMethodPolicyExemptionView(array $e,array $editors): array {
     if ($screen==='exempt_select') {
         $paths=achbotMethodPolicyExemptionPaths($e['draft']);
         $pages=max(1,(int)ceil(count($paths)/10));$page=min($page,$pages-1);
-        $blocks[]=Rich\paragraph(achbotMessage('method_policy.exempt_select'));
-        $blocks[]=Rich\paragraph(achbotMessage('phone_admin.page',['page'=>$page+1,'pages'=>$pages]));
+        $blocks[]=Rich\catalogParagraph(achbotMessage('method_policy.exempt_select'));
+        $blocks[]=Rich\catalogParagraph(achbotMessage('phone_admin.page',['page'=>$page+1,'pages'=>$pages]));
         foreach (array_slice($paths,$page*10,10,true) as $index=>$p) {
             $label=achbotMethodPolicyExemptionPathLabel($p,$index,$editors);
             $blocks[]=Rich\paragraph(achbotPromotionLiteralExcerpt($label,120)."\n".achbotPaymentSelectedUserSummary($p['expression']['args']['ids']));
@@ -249,7 +249,7 @@ function achbotMethodPolicyExemptionView(array $e,array $editors): array {
         if ($entry===null) throw new DomainException('payment_policy_editor_stale');
         $blocks[]=Rich\paragraph(achbotPromotionLiteralExcerpt(achbotMethodPolicyExemptionPathLabel($entry['path'],$entry['index'],$editors),120));
         $blocks[]=Rich\paragraph(achbotPaymentSelectedUserSummary($entry['path']['expression']['args']['ids']));
-        $blocks[]=Rich\paragraph(achbotMessage('method_policy.exempt_paused'));
+        $blocks[]=Rich\catalogParagraph(achbotMessage('method_policy.exempt_paused'));
         $add(achbotMessage('method_policy.exempt_enable'),'exempt_enable');
         $add(achbotMessage('method_policy.exempt_new'),'exempt_new');
     } else {
@@ -260,11 +260,11 @@ function achbotMethodPolicyExemptionView(array $e,array $editors): array {
         if ($screen==='exempt_list') {
             $shown=$x['query']?array_values(array_intersect($ids,$x['query'])):$ids;
             $pages=max(1,(int)ceil(count($shown)/20));$page=min($page,$pages-1);
-            $blocks[]=Rich\paragraph(Rich\label('selected_count').': '.count($ids));
-            $blocks[]=Rich\paragraph(achbotMessage('phone_admin.page',['page'=>$page+1,'pages'=>$pages]));
+            $blocks[]=Rich\catalogParagraph(Rich\label('selected_count').': '.count($ids));
+            $blocks[]=Rich\catalogParagraph(achbotMessage('phone_admin.page',['page'=>$page+1,'pages'=>$pages]));
             foreach (array_slice($shown,$page*20,20) as $id)
                 $blocks[]=Rich\paragraph(\AchBot\Presentation\Text\isolateLtr((string)$id));
-            if (!$shown) $blocks[]=Rich\paragraph(achbotMessage('method_policy.no_items'));
+            if (!$shown) $blocks[]=Rich\catalogParagraph(achbotMessage('method_policy.no_items'));
             $nav($page,$pages);
             $add(achbotMessage('method_policy.exempt_add'),'exempt_add_input');
             if ($ids) {

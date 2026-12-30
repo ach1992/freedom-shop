@@ -676,8 +676,8 @@ function achbotPromotionDependencyLines(array $deps): array {
         $counts[$kind]=($counts[$kind]??0)+1;
     }
     $lines=[];
-    foreach ($counts as $kind=>$n) $lines[]=($kind==='campaign_stage'?achbotMessage('payment.campaigns.stages'):achbotPromotionKindLabel($kind)).': '.number_format($n);
-    if ($deps['private_drafts']) $lines[]=achbotMessage('payment.promotions.drafts').': '.number_format($deps['private_drafts']);
+    foreach ($counts as $kind=>$n) $lines[]=\achbotCompose(($kind==='campaign_stage'?achbotMessage('payment.campaigns.stages'):achbotPromotionKindLabel($kind)), ': ', number_format($n));
+    if ($deps['private_drafts']) $lines[]=\achbotCompose(achbotMessage('payment.promotions.drafts'), ': ', number_format($deps['private_drafts']));
     $history=count(array_filter($deps['references'],static fn($r)=>!$r['future']));
     if ($history) $lines[]=achbotMessage('payment.promotions.dependency_history',['count'=>number_format($history)]);
     return $lines?:[achbotMessage('payment.promotions.no_dependencies')];
@@ -930,7 +930,7 @@ function achbotPromotionPreviewSections(mysqli $db,array $draft,?array $row,arra
             }
         }
         if ($key==='benefits' && isset($d['config']['trial']))
-            $lines[]=achbotMessage('trial_admin.menu').' — '.achbotCampaignTrialLabel($d['config']['trial']);
+            $lines[]=\achbotCompose(achbotMessage('trial_admin.menu'), ' — ', achbotCampaignTrialLabel($d['config']['trial']));
         if ($key==='scope' && array_intersect($fs,['servers','plans','categories']))
             $lines[]=achbotMessage('phone_admin.scope_and');
         if ($scalarFacts) $sections[]=achbotPromotionSavedFactSection($heading,$scalarFacts,$lines);
@@ -989,7 +989,7 @@ function achbotPromotionRichPreviewPages(array $sections,array $displayReserve=[
 function achbotPromotionContentView(array $pages,array $rows,int $page,callable $pageRow): array {
     $page=min(max(0,$page),count($pages)-1);$blocks=$pages[$page];
     if (count($pages)>1) {
-        $blocks[]=\AchBot\Presentation\AdminRich\paragraph(achbotMessage('phone_admin.page',['page'=>$page+1,'pages'=>count($pages)]));
+        $blocks[]=\AchBot\Presentation\AdminRich\catalogParagraph(achbotMessage('phone_admin.page',['page'=>$page+1,'pages'=>count($pages)]));
         if ($page>0) array_unshift($rows,$pageRow('‹ '.$page,$page-1));
         if ($page+1<count($pages)) array_unshift($rows,$pageRow(($page+2).' ›',$page+1));
     }
@@ -1165,7 +1165,7 @@ function achbotPromotionDetailSnapshot(mysqli $db,string $mode,int $id,int $page
                 if ($mode!=='coupon' && (!in_array($status,['ended','archived'],true)||$postEnd) && $preview['token']!==null && !(int)$r['is_active'])
                     $rows[]=[achbotPromotionButton(achbotMessage($mode==='campaign'?($status==='paused'||$postEnd?'payment.campaigns.resume':'payment.campaigns.enable'):'payment.promotions.enable'),'promoState_enable_'.$id.'_'.$preview['token'])];
             } catch (DomainException|InvalidArgumentException|JsonException $e) {
-                $body.="\n".achbotPromotionCurrentRuleQuota($r,$now)."\n".achbotMessage('payment.promotions.invalid');
+                $body=\achbotCompose($body, "\n", achbotPromotionCurrentRuleQuota($r,$now), "\n", achbotMessage('payment.promotions.invalid'));
             }
         if ($mode==='coupon') {
             $rows[]=[achbotPromotionButton(achbotMessage('payment.coupons.report'),'promoReport_'.$id)];
@@ -1220,7 +1220,7 @@ function achbotPromotionDetailSnapshot(mysqli $db,string $mode,int $id,int $page
             $remaining===-1?achbotMessage('payment.promotions.none'):number_format($remaining)];
         $blocks=[\AchBot\Presentation\AdminRich\heading(achbotMessage(match($mode){'coupon'=>'payment.coupons.saved_title','campaign'=>'payment.campaigns.saved_title',default=>'payment.promotions.wallet_view'})),
             \AchBot\Presentation\AdminRich\facts($savedCampaignFacts,'right'),
-            \AchBot\Presentation\AdminRich\paragraph(achbotMessage('payment.promotions.invalid'))];
+            \AchBot\Presentation\AdminRich\catalogParagraph(achbotMessage('payment.promotions.invalid'))];
         if ($mode==='coupon') $blocks[]=\AchBot\Presentation\AdminRich\paragraph(achbotPromotionCouponUsage($db,$r));
         if ($durationNote!==null) array_splice($blocks,2,0,[\AchBot\Presentation\AdminRich\paragraph($durationNote)]);
         return [\AchBot\Presentation\AdminRich\document($blocks),achbotPromotionKeyboard($rows)];

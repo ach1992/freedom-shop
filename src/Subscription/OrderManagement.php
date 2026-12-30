@@ -194,8 +194,8 @@ function achbotOrderWarningPresentation(array $order): array {
         $label=\achbotMessage('admin_settings.management.warning_unknown');
         $detail=$label;
     }
-    return ['label'=>$label,'detail'=>$detail."\n\n".
-        \achbotMessage('admin_settings.management.warning_explanation')];
+    return ['label'=>$label,'detail'=>\achbotCompose($detail, "\n\n",
+        \achbotMessage('admin_settings.management.warning_explanation'))];
 }
 
 function showOrderManagementPanel($order, $msgId = null,string $notice=''){
@@ -262,7 +262,7 @@ function showOrderManagementPanel($order, $msgId = null,string $notice=''){
     $orderId=(int)$order['id'];$stmt->bind_param('i',$orderId);$stmt->execute();$context=$stmt->get_result()->fetch_assoc()??[];$stmt->close();
     $escape=static fn($v)=>htmlspecialchars((string)$v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
     $msg = \achbotMessage('subscription.order_management.show_order_management_panel.msg.4292e04017', ['order_userid' => $order['userid'], 'order_remark' => $escape($order['remark'])]);
-    $msg.=\achbotMessage('admin_settings.management.order_context',[
+    $msg=\achbotCompose($msg, \achbotMessage('admin_settings.management.order_context',[
         'order_id'=>(string)$orderId,
         'server'=>$escape($context['server_title']??$order['server_id']),
         'plan'=>$escape($context['plan_title']??$order['fileid']),
@@ -271,9 +271,9 @@ function showOrderManagementPanel($order, $msgId = null,string $notice=''){
             \achbotMessage('subscription.account_deletion.no_dont_delete.text.5e6ee5eaa1'),
             \achbotMessage('admin_settings.config.get_bot_report_keys.text.f07a81a062'),
             achbotSupportsProviderType($provider))
-    ]);
+    ]));
 
-    if ($notice!=='') $msg.="\n\n".$notice;
+    if ($notice!=='') $msg=\achbotCompose($msg, "\n\n", $notice);
 
     if ($msgId) {
         editText($msgId, $msg, json_encode(['inline_keyboard' => $keyboard]), "html");

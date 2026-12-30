@@ -411,8 +411,8 @@ function achbotBroadcastOutcomeText(array $report): string {
         'deferred'=>number_format($c['deferred']),'rejected'=>number_format($c['rejected']),
         'unknown'=>number_format($c['unknown']),'skipped'=>number_format($c['skipped']),
         'cancelled'=>number_format($c['cancelled'])]);
-    if ($report['total']===null) $text.="\n".achbotMessage('broadcast.routes.outcome_legacy_note');
-    if (!empty($report['downgraded'])) $text.="\n".achbotMessage('broadcast.routes.outcome_downgraded',['count'=>number_format($report['downgraded'])]);
+    if ($report['total']===null) $text=\achbotCompose($text, "\n", achbotMessage('broadcast.routes.outcome_legacy_note'));
+    if (!empty($report['downgraded'])) $text=\achbotCompose($text, "\n", achbotMessage('broadcast.routes.outcome_downgraded',['count'=>number_format($report['downgraded'])]));
     return $text;
 }
 /** Native staff report from the same authoritative outcome snapshot.
@@ -428,7 +428,7 @@ function achbotBroadcastOutcomeBlocks(array $report): array {
     $blocks=[\AchBot\Presentation\AdminRich\heading($label('delivery')),
         \AchBot\Presentation\AdminRich\facts($facts,'right'),
         \AchBot\Presentation\AdminRich\paragraph($label('delivery_note'))];
-    if ($report['total']===null) $blocks[]=\AchBot\Presentation\AdminRich\paragraph(achbotMessage('broadcast.routes.outcome_legacy_note'));
+    if ($report['total']===null) $blocks[]=\AchBot\Presentation\AdminRich\catalogParagraph(achbotMessage('broadcast.routes.outcome_legacy_note'));
     if (!empty($report['downgraded'])) $blocks[]=\AchBot\Presentation\AdminRich\paragraph(
         achbotMessage('broadcast.routes.outcome_downgraded',['count'=>number_format($report['downgraded'])]));
     return $blocks;

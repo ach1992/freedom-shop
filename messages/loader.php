@@ -75,6 +75,16 @@ function achbotMessage(string $key, array $values = []): string {
     return $rendered;
 }
 
+/** Concatenate rendered copy and presentation fragments without losing the
+ * positions recorded before substitution. Use message parameters for user data. */
+function achbotCompose(mixed ...$parts): string {
+    if (($GLOBALS['achbotTelegramPresentation']['catalog_emoji_enabled']??false)!==true ||
+        ($GLOBALS['achbotTelegramPresentation']['premium_emoji_enabled']??false)!==true)
+        return implode('', $parts);
+    require_once __DIR__.'/../src/Telegram/Presentation.php';
+    return \AchBot\Telegram\Presentation\CatalogOffsets::join('', $parts);
+}
+
 /** For new HTML callers whose explicit parameters are entirely untrusted. */
 function achbotMessageHtml(string $key, array $values = []): string {
     foreach ($values as $name => $value) {

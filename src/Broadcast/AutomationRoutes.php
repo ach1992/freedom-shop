@@ -56,7 +56,7 @@ function achbotAutomationSummaryBlocks(array $job,array $c,array $snapshot,?int 
     $blocks[]=Rich\paragraph($job['type']==='forwardall'?achbotMessage('broadcast.auto.forward_unmeasurable'):
         ($w===null?achbotMessage('broadcast.auto.tracking_off'):achbotMessage('broadcast.auto.tracking_on',[
             'track'=>achbotAutomationDuration($w['track']),'attribute'=>achbotAutomationDuration($w['attribute'])])));
-    if ($w!==null && !achbotBroadcastHasPurchaseButton($job)) $blocks[]=Rich\paragraph(achbotMessage('broadcast.cta.tracking_without_buy'));
+    if ($w!==null && !achbotBroadcastHasPurchaseButton($job)) $blocks[]=Rich\catalogParagraph(achbotMessage('broadcast.cta.tracking_without_buy'));
     return $blocks;
 }
 function achbotAutomationApprovalBody(array $f): array {
@@ -67,7 +67,7 @@ function achbotAutomationApprovalBody(array $f): array {
             ...achbotCampaignStageDependencyReview($f['snapshot']['stage_key'],$f['campaign_stages'],false)] as $line)
             $blocks[]=Rich\paragraph($line);
     }
-    $blocks[]=Rich\paragraph(achbotMessage('broadcast.auto.preview_note'));
+    $blocks[]=Rich\catalogParagraph(achbotMessage('broadcast.auto.preview_note'));
     return Rich\document($blocks);
 }
 /** Reply to the exact private content ACK for inspection or approval.
@@ -124,9 +124,9 @@ function achbotAutomationListView(mysqli $db,int $actor,?int $message,string $ty
     $rows[]=achbotBroadcastCleanupButton(achbotMessage('legacy_buttons.back_button'),$type==='archived'?'broadcastAutoList_0':achbotBroadcastRootAction($db,$actor));
     $blocks=[Rich\heading(achbotMessage($type==='archived'?'broadcast.auto.archive_list':'broadcast.auto.rules'),1)];
     if ($notice!==null) $blocks[]=Rich\paragraph($notice);
-    if ($query!=='') $blocks[]=Rich\paragraph(achbotMessage('payment.promotions.search_results',['query'=>$query]));
+    if ($query!=='') $blocks[]=Rich\catalogParagraph(achbotMessage('payment.promotions.search_results',['query'=>$query]));
     if ($facts) $blocks[]=Rich\table([Rich\label('status'),Rich\label('type'),Rich\label('title')],$facts,['center','right','right']);
-    else $blocks[]=Rich\paragraph(achbotMessage($query===''?'broadcast.auto.empty':'broadcast.manage.no_match'));
+    else $blocks[]=Rich\catalogParagraph(achbotMessage($query===''?'broadcast.auto.empty':'broadcast.manage.no_match'));
     achbotBroadcastCleanupEmit($actor,$message,Rich\document($blocks),$rows);
 }
 /** One actor-private rule cursor shared by inspection, lifecycle actions
@@ -159,7 +159,7 @@ function achbotAutomationRuleView(mysqli $db,int $actor,?int $message,int $id,?i
                 $rule['state']!=='active' || $rule['next_due']===null?achbotMessage('broadcast.auto.no_future_dispatch'):Rich\dateTime(achbotAutomationDate((int)$rule['next_due']))],
             [Rich\label('skipped_occurrences'),number_format((int)$rule['skipped_occurrences'])]
         ],'right')];
-    if ($rule['state']==='review') $blocks[]=Rich\paragraph(achbotMessage(match($rule['reason']??null) {
+    if ($rule['state']==='review') $blocks[]=Rich\catalogParagraph(achbotMessage(match($rule['reason']??null) {
         'authorization_changed'=>'broadcast.auto.review_actor_changed',
         'definition_changed'=>'broadcast.auto.review_definition_changed',
         default=>'broadcast.auto.review_required'
@@ -168,7 +168,7 @@ function achbotAutomationRuleView(mysqli $db,int $actor,?int $message,int $id,?i
         $snapshot=achbotBroadcastDraftSnapshot($job);
         if ($snapshot!==null && $snapshot['kind']==='segment') {
             $current=achbotBroadcastSnapshot($db,achbotBroadcastSnapshotGroup($snapshot),time());
-            if ($current!==$snapshot) $blocks[]=Rich\paragraph(achbotMessage('broadcast.auto.review_definition_changed'));
+            if ($current!==$snapshot) $blocks[]=Rich\catalogParagraph(achbotMessage('broadcast.auto.review_definition_changed'));
         }
     }
     $body=Rich\document($blocks);

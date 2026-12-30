@@ -384,12 +384,12 @@ if (!function_exists('achbotAdminWalletReportResult')) {
         global $removeKeyboard, $from_id;        if ($result === 'debt_required' && $operation !== null) {
             $token = achbotAdminWalletDebtCallback((int)$from_id,
                 $operation['pending_step']);
-            sendMessage(\achbotMessage('wallet.admin_wallet.admin_wallet_report_result.message.eb04c96492') .
-                \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.message.9573fb5f6d') . $operation['target'] . "\n" .
-                \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.message.ed76c199b7') . number_format($operation['amount']) . \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.81a62ff6c6') .
-                \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.b2b0f14f77') . number_format($operation['before']) . \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.81a62ff6c6') .
-                \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.1228d2c9db') . number_format($operation['after']) . \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.81a62ff6c6') .
-                \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.bacd083a7f'),
+            sendMessage(\achbotCompose(\achbotMessage('wallet.admin_wallet.admin_wallet_report_result.message.eb04c96492'),
+                \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.message.9573fb5f6d'), $operation['target'], "\n",
+                \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.message.ed76c199b7'), number_format($operation['amount']), \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.81a62ff6c6'),
+                \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.b2b0f14f77'), number_format($operation['before']), \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.81a62ff6c6'),
+                \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.1228d2c9db'), number_format($operation['after']), \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.81a62ff6c6'),
+                \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.bacd083a7f')),
                 json_encode(['inline_keyboard' => [
                     [['text' => \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.button.5b56135d41'),
                       'callback_data' => 'walletDebtYes:' . $token]],
@@ -401,18 +401,18 @@ if (!function_exists('achbotAdminWalletReportResult')) {
             // Never re-read users.wallet after COMMIT: another operation may
             // already have changed it. Reconciled outcomes use journal facts.
             $verb = $operation['kind'] === 'credit' ? \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.82c078bc71') : \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.e818e354c3');
-            $customer = \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.customer.a5b15e454e') . number_format($operation['amount']) .
-                \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.bfb7221456') . ($operation['kind'] === 'credit' ?
-                    \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.cac43b05c7') : \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.587ace91f5')) .
-                \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.25f7017bbb') .
-                number_format($operation['after']) . \achbotMessage('labels.currency_toman_suffix');
+            $customer = \achbotCompose(\achbotMessage('wallet.admin_wallet.admin_wallet_report_result.customer.a5b15e454e'), number_format($operation['amount']),
+                \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.bfb7221456'), ($operation['kind'] === 'credit' ?
+                    \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.cac43b05c7') : \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.587ace91f5')),
+                \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.25f7017bbb'),
+                number_format($operation['after']), \achbotMessage('labels.currency_toman_suffix'));
             $notices = [
-                ['operator_confirmation', [\achbotMessage('wallet.admin_wallet.admin_wallet_report_result.customer.a5b15e454e') .
-                    number_format($operation['amount']) . \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.bfb7221456') . $verb .
-                    \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.a3e148be80') . $operation['target'] .
-                    \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.dff0fbb433') . number_format($operation['before']) .
-                    \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.a3e128be40') . number_format($operation['after']) .
-                    \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.4a74d658e8') . $operation['correlation'], $removeKeyboard, 'HTML']],
+                ['operator_confirmation', [\achbotCompose(\achbotMessage('wallet.admin_wallet.admin_wallet_report_result.customer.a5b15e454e'),
+                    number_format($operation['amount']), \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.bfb7221456'), $verb,
+                    \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.a3e148be80'), $operation['target'],
+                    \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.dff0fbb433'), number_format($operation['before']),
+                    \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.a3e128be40'), number_format($operation['after']),
+                    \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.4a74d658e8'), $operation['correlation']), $removeKeyboard, 'HTML']],
                 ['operator_menu', [\achbotCurrentMessage('reached_main_menu'), getMainKeys(), 'HTML']],
                 ['target_notice', [$customer, \AchBot\Telegram\Markup\evidenceHome(), 'HTML', $operation['target']]]
             ];
@@ -433,16 +433,16 @@ if (!function_exists('achbotAdminWalletReportResult')) {
                 }
             }
         } elseif ($result === 'balance_changed') {
-            sendMessage(\achbotMessage('wallet.admin_wallet.admin_wallet_report_result.message.b996aa6de3') .
-                \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.message.8e316dfa3e'),
+            sendMessage(\achbotCompose(\achbotMessage('wallet.admin_wallet.admin_wallet_report_result.message.b996aa6de3'),
+                \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.message.8e316dfa3e')),
                 $removeKeyboard, 'HTML');
         } elseif ($result === 'stale') {
             sendMessage(\achbotMessage('wallet.admin_wallet.admin_wallet_report_result.message.ce5d096603'), null, 'HTML');
         } elseif ($result === 'invalid') {
             sendMessage(\achbotMessage('wallet.admin_wallet.admin_wallet_report_result.message.c3cca2f742'), null, 'HTML');
         } else {
-            sendMessage(\achbotMessage('wallet.admin_wallet.admin_wallet_report_result.message.472c52debf') .
-                $updateId . \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.message.1601e8a95b'), null, 'HTML');
+            sendMessage(\achbotCompose(\achbotMessage('wallet.admin_wallet.admin_wallet_report_result.message.472c52debf'),
+                $updateId, \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.message.1601e8a95b')), null, 'HTML');
         }
     }
 }
@@ -517,8 +517,8 @@ if ($achbotWalletCanAdmin && $achbotWalletFreshText !== null &&
         // Older/out-of-order private messages cannot provide its reason.
         if (!setUser('achbotWalletReason:' . $kind . ':' . $target . ':' . $amount
             . ':' . $update->message->message_id . ':' . $update->update_id)) return;
-        sendMessage(\achbotMessage('wallet.admin_wallet.admin_wallet_report_result.message.b890d4f5e3')
-            . \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.message.e8ac1326af'), null, 'HTML');
+        sendMessage(\achbotCompose(\achbotMessage('wallet.admin_wallet.admin_wallet_report_result.message.b890d4f5e3'),
+            \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.message.e8ac1326af')), null, 'HTML');
         return;
     }
 }

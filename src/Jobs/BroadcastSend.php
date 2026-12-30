@@ -57,8 +57,8 @@ function achbotBroadcastSend(mysqli $connection,string $botUsername,int $primary
             $ackCount=achbotBroadcastAckCount($connection,$sendId);
             $msg=$type==='forwardall'?achbotMessage('jobs.broadcast_send.text.2c23963c7c'):
                 achbotMessage('jobs.broadcast_send.text.684e7d6efc');
-            $msg.=achbotMessage('jobs.broadcast_send.text.f9f933d21b',['count'=>$ackCount]).
-                achbotMessage('jobs.broadcast_send.text.2e434e30b2')."\n\n".achbotBroadcastOutcomeText(achbotBroadcastOutcomeCounts($connection,$sendId));
+            $msg=\achbotCompose($msg, achbotMessage('jobs.broadcast_send.text.f9f933d21b',['count'=>$ackCount]),
+                achbotMessage('jobs.broadcast_send.text.2e434e30b2'), "\n\n", achbotBroadcastOutcomeText(achbotBroadcastOutcomeCounts($connection,$sendId)));
             // Commit the state before the optional notification. Cancellation
             // wins if already recorded, and a report failure cannot reopen it.
             $completed=markFinished($connection,'send_list',$sendId);

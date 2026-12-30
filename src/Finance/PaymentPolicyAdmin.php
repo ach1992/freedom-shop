@@ -80,7 +80,7 @@ function achbotMethodPolicyAdminList(array $state,int $now): array {
         $rows[]=[achbotPromotionButton($label,'gr|p|open_'.$method)];
     }
     $rows[]=[achbotPromotionButton(achbotMessage('legacy_buttons.back_button'),'userAccess')];
-    return [Rich\document([Rich\heading($title,1),Rich\paragraph(achbotMessage('method_policy.intro')),
+    return [Rich\document([Rich\heading($title,1),Rich\catalogParagraph(achbotMessage('method_policy.intro')),
         Rich\table([Rich\label('active_paths'),Rich\label('availability'),Rich\label('method')],$facts)]),
         achbotGatewayAdminMarkup($rows)];
 }
@@ -91,7 +91,7 @@ function achbotMethodPolicyAdminDetail(mysqli $db,array $state,string $method,in
     if ($policy===null) throw new DomainException('payment_policy_unknown_method');
     $editors=achbotMethodPolicyEditors(achbotMethodPolicyDefinitions($now));
     $frame=[Rich\heading(achbotPayUxAudienceMethods()[$method],1),
-        Rich\paragraph(achbotMessage('method_policy.test_current')),
+        Rich\catalogParagraph(achbotMessage('method_policy.test_current')),
         Rich\facts([[Rich\label('availability'),achbotGatewayAdminMethodFlags($method,$state)]])];
     $pages=achbotMethodPolicyEditorPreview($db,$policy,$editors,$frame,false);
     $page=min($page,count($pages)-1);$rows=[];
@@ -105,7 +105,7 @@ function achbotMethodPolicyAdminDetail(mysqli $db,array $state,string $method,in
     $add(achbotMessage('method_policy.edit'),'edit');
     $add(achbotMessage('method_policy.test'),'test');
     $rows[]=[achbotPromotionButton(achbotMessage('legacy_buttons.back_button'),'gatewayAudienceSettings')];
-    return [Rich\document([...$frame,Rich\paragraph(achbotMessage('phone_admin.page',['page'=>$page+1,'pages'=>count($pages)])),
+    return [Rich\document([...$frame,Rich\catalogParagraph(achbotMessage('phone_admin.page',['page'=>$page+1,'pages'=>count($pages)])),
         ...$pages[$page]]),achbotGatewayAdminMarkup($rows)];
 }
 function achbotMethodPolicyAdminEmit(array $view,int $actor,int $message): void {

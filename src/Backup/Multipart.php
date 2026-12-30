@@ -180,8 +180,8 @@ function deliverMultipart(string $dir,array $state,callable $deliver,$channelId)
         if ($actual===false) throw new \RuntimeException('backup_multipart_part_hash_read_failed');
         if ($actual!==$state['digests'][$next])
             throw new \RuntimeException('backup_multipart_part_integrity_failed');
-        $caption=$state['caption']."\n".\achbotMessage('backup.database.multipart_part',[
-            'id'=>$state['id'],'part'=>$next+1,'total'=>$total,'sha256'=>$state['sha256']]);
+        $caption=\achbotCompose($state['caption'], "\n", \achbotMessage('backup.database.multipart_part',[
+            'id'=>$state['id'],'part'=>$next+1,'total'=>$total,'sha256'=>$state['sha256']]));
         $result=backupDeliveryResult($deliver($part,$caption,$channelId),(string)$channelId);
         if ($result!==true) {
             error_log('[AChBot backup] multipart_upload_failed id='.$state['id'].' part='.($next+1).' total='.$total);

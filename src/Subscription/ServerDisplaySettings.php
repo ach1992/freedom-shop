@@ -332,12 +332,12 @@ function achbotServerDisplayShow(mysqli $db,int $serverId,string $prefix=''): vo
         $body=\achbotMessage('subscription.server_display_settings.server_display_show.body.e2f9302913');
         $keys=achbotServerDisplayKeys($serverId);
     }
-    sendMessage($prefix.\achbotMessage('admin_settings.management.display_context',['title'=>htmlspecialchars((string)$server['title'],ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8')]).$body,$keys,'HTML');
+    sendMessage(\achbotCompose($prefix, \achbotMessage('admin_settings.management.display_context',['title'=>htmlspecialchars((string)$server['title'],ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8')]), $body),$keys,'HTML');
 }
 function achbotServerDisplayPrompt(string $field): string {
     if (in_array($field,['dconfigs','vconfigs'],true)) {
         $context=($field[0]==='d'?\achbotMessage('admin_settings.display.simple_delivery'):\achbotMessage('admin_settings.display.simple_view'));
-        return $context."\n\n".\achbotMessage('admin_settings.display.simple_names');
+        return \achbotCompose($context, "\n\n", \achbotMessage('admin_settings.display.simple_names'));
     }
     $contextFields=['dprotocols'=>'protocols','vprotocols'=>'protocols','dnames'=>'names','vnames'=>'names'];
     if (isset($contextFields[$field])) {
@@ -354,15 +354,15 @@ function achbotServerDisplayPrompt(string $field): string {
 }
 function achbotServerDisplayGuide(string $provider): string {
     $example=json_encode(achbotServerDisplayDefault(),JSON_UNESCAPED_UNICODE|JSON_PRETTY_PRINT);
-    $guide=\achbotMessage('subscription.server_display_settings.server_display_guide.guide.80a3795e36').
-        \achbotMessage('subscription.server_display_settings.server_display_guide.mode_native_policy.4b6249e7e9').
-        \achbotMessage('subscription.server_display_settings.server_display_guide.text.07b6a43417').
-        \achbotMessage('subscription.server_display_settings.server_display_guide.text.effa069ca6').
-        \achbotMessage('subscription.server_display_settings.server_display_guide.text.c45066e46f').
-        \achbotMessage('subscription.server_display_settings.server_display_guide.text.37cb4134e8').
-        \achbotMessage('subscription.server_display_settings.server_display_guide.text.700a492c3b').
-        \achbotMessage('subscription.server_display_settings.server_display_guide.text.a585d74e4d').
-        \achbotMessage('subscription.server_display_settings.server_display_guide.text.9cc423134a').\AchBot\Subscription\Presentation\escape($example)."</pre>";
+    $guide=\achbotCompose(\achbotMessage('subscription.server_display_settings.server_display_guide.guide.80a3795e36'),
+        \achbotMessage('subscription.server_display_settings.server_display_guide.mode_native_policy.4b6249e7e9'),
+        \achbotMessage('subscription.server_display_settings.server_display_guide.text.07b6a43417'),
+        \achbotMessage('subscription.server_display_settings.server_display_guide.text.effa069ca6'),
+        \achbotMessage('subscription.server_display_settings.server_display_guide.text.c45066e46f'),
+        \achbotMessage('subscription.server_display_settings.server_display_guide.text.37cb4134e8'),
+        \achbotMessage('subscription.server_display_settings.server_display_guide.text.700a492c3b'),
+        \achbotMessage('subscription.server_display_settings.server_display_guide.text.a585d74e4d'),
+        \achbotMessage('subscription.server_display_settings.server_display_guide.text.9cc423134a'), \AchBot\Subscription\Presentation\escape($example), "</pre>");
     return $guide;
 }
 function achbotHandleServerDisplayAdmin(): bool {
@@ -421,8 +421,8 @@ function achbotHandleServerDisplayAdmin(): bool {
                          ['text'=>\achbotMessage('subscription.server_display_settings.server_display_summary.text.571525117a'),'callback_data'=>"serverDisplaySet{$sid}_{$prefix}select_none_{$revision}"]],
                     ];
                     $context=\achbotMessage($prefix==='d'?'admin_settings.display.delivery_configs':'admin_settings.display.view_configs');
-                    $body=\achbotMessage('admin_settings.display.editing_context',['context'=>$context])."\n\n".
-                        \achbotMessage('subscription.server_display_settings.handle_server_display_admin.body.dc1a09d9ef');
+                    $body=\achbotCompose(\achbotMessage('admin_settings.display.editing_context',['context'=>$context]), "\n\n",
+                        \achbotMessage('subscription.server_display_settings.handle_server_display_admin.body.dc1a09d9ef'));
                 } else throw new RuntimeException('display_action_invalid');
                 $keys[]=[['text'=>\achbotMessage('subscription.server_display_settings.handle_server_display_admin.button.63b4398cc3'),'callback_data'=>(in_array($action,['SelectD','SelectV'],true)?'serverDisplaySelect':'serverDisplay').$sid]];
                 sendMessage($body,json_encode(['inline_keyboard'=>$keys],JSON_UNESCAPED_UNICODE), 'HTML');

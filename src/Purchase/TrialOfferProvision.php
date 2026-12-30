@@ -193,8 +193,8 @@ function achbotTrialOfferProvisionOwned(mysqli $db,int $userid,int $claimId,bool
                 'remark'=>$remark,'volume'=>achbotUnitLabel($volume,'volume',true),
                 'days'=>achbotUnitLabel($days,'days')]);
             $reportRef='trial_offer:'.$effectId;
-            $message.="\n".achbotMessageHtml('operational_reports.service_order',['order'=>$orderId])."\n".
-                achbotMessageHtml('operational_reports.source_reference',['reference'=>$reportRef]);
+            $message=\achbotCompose($message, "\n", achbotMessageHtml('operational_reports.service_order',['order'=>$orderId]), "\n",
+                achbotMessageHtml('operational_reports.source_reference',['reference'=>$reportRef]));
             achbotOperationalReportStageLocked($db,$reportRef,$userid,0,'operations',$message);
             if (!$db->commit()) throw new RuntimeException('trial_offer_order_commit_unknown');
         } catch (Throwable $e) {

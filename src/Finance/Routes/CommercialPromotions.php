@@ -42,7 +42,7 @@ function achbotCommercialPreviewFacts(mysqli $db,int $actor,int $primary,array $
     } else $facts=achbotPromotionWorkingFacts($db,$actor,$primary,$e,$action,$now,$measure);
     if (!$measure) $facts['count']=$facts['count_available']?($e['preview']['count']??null):null;
     $sections=!empty($e['draft']['stage_only'])?
-        [['heading'=>achbotMessage('payment.campaigns.stages').' — '.$facts['candidate']['title'],
+        [['heading'=>\achbotCompose(achbotMessage('payment.campaigns.stages'), ' — ', $facts['candidate']['title']),
             'lines'=>[achbotMessage('payment.campaigns.stage_only_note')]]]:
         achbotPromotionPreviewSections($db,$e['draft'],$facts['candidate'],$facts,$now,
             $resume?achbotPromotionStatusLabel(achbotPromotionAdminStatus($facts['candidate'],$now)):

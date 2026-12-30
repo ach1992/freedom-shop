@@ -3,12 +3,23 @@ declare(strict_types=1);
 
 namespace AchBot\Presentation\Statistics;
 
+use AchBot\Telegram\Presentation\Authored;
+use AchBot\Telegram\Presentation\RichLabel;
+use AchBot\Presentation\AdminRich;
+
 require_once __DIR__.'/AdminRich.php';
+
+/** Keep the ID suffix out of the authored title and its position map. */
+function namedMetric(string $kind,int $id,string $name): string|array {
+    $suffix=' (#'.$id.')';
+    $label=Authored::rich($name,Authored::get($kind,$id));
+    return is_array($label)?[...$label,$suffix]:$name.$suffix;
+}
 
 /** The three approved admin overviews share a native Rich block projection.
  * Query/role ownership stays with the existing statistics routes.
  * Only static metric groups opt into removing their leading emoji; dynamic
- * server and plan names are literal data, never transformed or auto-linked.
+ * server and plan names retain their complete text, including leading icons.
  */
 function overview(string $title,array $lines,array $actions,string $view,int $page): array {
     $groups=[['heading'=>'','collapsed'=>false,'plain_metrics'=>false,'rows'=>[]]];
@@ -29,7 +40,7 @@ function overview(string $title,array $lines,array $actions,string $view,int $pa
     $valueHeader=\achbotMessage('admin_settings.config.stats.value');
     $metricHeader=\achbotMessage('admin_settings.config.stats.metric');
     $empty=\achbotMessage('admin_settings.config.stats.empty');
-    $titleBlock=['type'=>'heading','size'=>1,'text'=>$title];
+    $titleBlock=['type'=>'heading','size'=>1,'text'=>RichLabel::catalog($title)];
     $titleLength=$length($title);
     // Use native blocks rather than a second HTML parser: actual QA
     // readback of long, valid HTML tables lost rows despite a successful
@@ -42,9 +53,9 @@ function overview(string $title,array $lines,array $actions,string $view,int $pa
         'is_striped'=>true,'is_compact'=>true,'cells'=>array_merge([$header],$rows)];
     $append=static function(array &$body,array $group,array $content): void {
         if ($group['collapsed']) {
-            $body[]=['type'=>'details','summary'=>$group['heading'],'blocks'=>[$content]];
+            $body[]=['type'=>'details','summary'=>RichLabel::catalog($group['heading']),'blocks'=>[$content]];
         } else {
-            if ($group['heading']!=='') $body[]=['type'=>'heading','size'=>3,'text'=>$group['heading']];
+            if ($group['heading']!=='') $body[]=['type'=>'heading','size'=>3,'text'=>RichLabel::catalog($group['heading'])];
             $body[]=$content;
         }
     };
@@ -67,7 +78,7 @@ function overview(string $title,array $lines,array $actions,string $view,int $pa
             if (!$fits($chars+$extraChars,$blocks+$extraBlocks)) $flush();
             if (!$fits($chars+$extraChars,$blocks+$extraBlocks))
                 throw new \LengthException('statistics_empty_group_exceeds_rich_message_limit');
-            $append($body,$group,['type'=>'paragraph','text'=>$empty]);
+            $append($body,$group,['type'=>'paragraph','text'=>RichLabel::catalog($empty)]);
             $chars+=$extraChars;$blocks+=$extraBlocks;
             continue;
         }
@@ -79,7 +90,7 @@ function overview(string $title,array $lines,array $actions,string $view,int $pa
                 $label=preg_replace('/^(?:\p{Extended_Pictographic}[\x{FE0F}\x{FE0E}]?(?:\x{200D}\p{Extended_Pictographic}[\x{FE0F}\x{FE0E}]?)*)\s*/u','',$label);
                 if ($label===null) throw new \UnexpectedValueException('statistics_invalid_metric_label');
             }
-            $rowChars=$length($label)+$length($value);
+            $rowChars=AdminRich\textLength($label)+$length($value);
             $extraChars=$rowChars+(!$rows?$headerChars:0);
             $extraBlocks=1+(!$rows?$headerBlocks:0);
             if (!$fits($chars+$extraChars,$blocks+$extraBlocks)) {
@@ -96,7 +107,7 @@ function overview(string $title,array $lines,array $actions,string $view,int $pa
                     throw new \LengthException('statistics_fact_exceeds_rich_message_limit');
             }
             $chars+=$extraChars;$blocks+=$extraBlocks;
-            $rows[]=[$cell(['type'=>'bold','text'=>$value]),$cell($label)];
+            $rows[]=[$cell(['type'=>'bold','text'=>RichLabel::catalog($value)]),$cell(RichLabel::catalog($label))];
         }
         $append($body,$group,$table($rows));
     }

@@ -81,7 +81,7 @@ function achbotTicketHistory(mysqli $db,int $actor,int $id,bool $staff): void {
     $body='';
     foreach ($rows as $row) {
         $content=achbotTicketContent($row);
-        $text=$content['photo']===null?$content['text']:achbotMessage('support.queue_and_history.all_tickets.text.61cf036058').$row['id'];
+        $text=$content['photo']===null?$content['text']:\achbotCompose(achbotMessage('support.queue_and_history.all_tickets.text.61cf036058'), $row['id']);
         $meta=$content['photo']===null?Authored::get('chat'.$id,(int)$row['id'],'reply'):[];
         $body.='<i>['.achbotTicketAuthor($row['msg_type'])."]</i>\n".Authored::html($text,$meta)."\n\n";
     }

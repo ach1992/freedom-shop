@@ -8,21 +8,24 @@ use AchBot\Telegram\Presentation\RichLabel;
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
 require_once __DIR__.'/../../messages/loader.php';
 require_once __DIR__.'/Text.php';
+require_once __DIR__.'/../Telegram/Presentation.php';
 
 /** Shared literal, native staff presentation primitives. No business, query
  * or navigation ownership; structured RichText is never interpreted as HTML. */
 function heading(string|array|RichLabel $text,int $size=3): array {
-    return ['type'=>'heading','size'=>$size,'text'=>$text];
+    return ['type'=>'heading','size'=>$size,'text'=>RichLabel::catalog($text)];
 }
 /** Keep arbitrary report names outside the icon-bearing prefix. */
 function reportHeading(string $label,string $suffix): array {
     if (($GLOBALS['achbotTelegramPresentation']['catalog_emoji_enabled']??false)!==true ||
         ($GLOBALS['achbotTelegramPresentation']['premium_emoji_enabled']??false)!==true)
         return heading($label.$suffix,1);
-    require_once __DIR__.'/../Telegram/Presentation.php';
     return heading([new RichLabel($label),$suffix],1);
 }
 function paragraph(string|array|RichLabel $text): array {return ['type'=>'paragraph','text'=>$text];}
+function catalogParagraph(string|array|RichLabel $text): array {
+    return paragraph(RichLabel::catalog($text));
+}
 function cell(string|array|RichLabel $text,bool $header=false,string $align='center'): array {
     return ['text'=>$text,'align'=>$align,'valign'=>'middle']+($header?['is_header'=>true]:[]);
 }
@@ -33,7 +36,7 @@ function cellValue(mixed $value): string|array|RichLabel {
     return is_array($value) || $value instanceof RichLabel ? $value : (string)$value;
 }
 function table(array $headers,array $rows,array $align=[]): array {
-    $cells=[array_map(static fn($h)=>cell(cellValue($h),true),$headers)];
+    $cells=[array_map(static fn($h)=>cell(RichLabel::catalog(cellValue($h)),true),$headers)];
     foreach ($rows as $row) {
         $line=[];
         foreach (array_values($row) as $i=>$value)
@@ -209,15 +212,15 @@ function label(string $key): string {
 }
 function facts(array $rows,string $labelAlign='center'): array {
     $result=table([label('value'),label('metric')],
-        array_map(static fn($r)=>[$r[1],$r[0]],$rows),['center',$labelAlign]);
+        array_map(static fn($r)=>[$r[1],RichLabel::catalog($r[0])],$rows),['center',$labelAlign]);
     foreach (array_values($rows) as $i=>$r)
         if (isset($r[2])) $result['cells'][$i+1][0]['align']=$r[2];
     return $result;
 }
 function notice(string|array $body,string $text,bool $prepend=true): string|array {
-    if (is_string($body)) return $prepend?$text."\n\n".$body:$body."\n\n".$text;
-    if ($prepend) array_unshift($body['blocks'],paragraph($text));
-    else $body['blocks'][]=paragraph($text);
+    if (is_string($body)) return $prepend?\achbotCompose($text,"\n\n",$body):\achbotCompose($body,"\n\n",$text);
+    if ($prepend) array_unshift($body['blocks'],catalogParagraph($text));
+    else $body['blocks'][]=catalogParagraph($text);
     return $body;
 }
 /** For bot-owned HTML catalog templates only (use escaped substitutions).

@@ -238,9 +238,9 @@ function prepareOrderDetail(\mysqli $db,array $order,array $botState,?object $pr
         $facts[]=[\achbotMessage('legacy_buttons.expire_date'),$expire_date];
         $facts[]=[\achbotMessage('legacy_buttons.volume_left'),$leftgb];
     }
-    $factHtml=implode("\n",array_map(
-        static fn(array $fact): string=>'<b>'.\AchBot\Subscription\Presentation\escape($fact[0]).'</b> '.
-            \AchBot\Subscription\Presentation\escape($fact[1]),$facts));
+    $factHtml=CatalogOffsets::join("\n",array_map(
+        static fn(array $fact): string=>\achbotCompose('<b>',\AchBot\Subscription\Presentation\escape($fact[0]),'</b> ',
+            \AchBot\Subscription\Presentation\escape($fact[1])),$facts));
     // Read the order's actual service and its current plan/category separately.
     // Historical/imported orders may lack catalogue rows; show unknown, not a guessed name.
     $identity=\achbotProviderRow($db,'SELECT si.title AS server_title,p.title AS plan_title,p.catid,c.title AS category_title
@@ -259,14 +259,14 @@ function prepareOrderDetail(\mysqli $db,array $order,array $botState,?object $pr
     $planHtml=CatalogOffsets::join("\n",[
         \achbotMessage('purchase.catalogue.context_service',['service'=>Authored::html($service,$serverIcons)]),
         \achbotMessage('purchase.catalogue.context_category',['category'=>Authored::html($category,$categoryIcons)]),
-        '<b>'.\AchBot\Subscription\Presentation\escape(\achbotMessage('legacy_buttons.plan_name')).'</b> '.
-        Authored::html($planName,$planIcons)]);
+        \achbotCompose('<b>', \AchBot\Subscription\Presentation\escape(\achbotMessage('legacy_buttons.plan_name')), '</b> ',
+        Authored::html($planName,$planIcons))]);
     // Guidance is shown only if the existing change-plan action is present.
     $canChangePlan=!$uncertain && $actionable && $mutationEligible &&
         (!$customerView || ($planActions['choose'] && (canReadAdminOrderDetails() ||
             ($botState['changePlanState']??'on')==='on')));
     if ($canChangePlan)
-        $planHtml.="\n".\achbotMessage('subscription.presentation.config_message.text.359fef2e2b');
+        $planHtml=\achbotCompose($planHtml, "\n", \achbotMessage('subscription.presentation.config_message.text.359fef2e2b'));
     // Snapshot only the policy-selected view before applying the ordinary
     // 4096-character budget. QR and raw provider data never enter Rich text.
     $customer=null;
@@ -286,10 +286,10 @@ function prepareOrderDetail(\mysqli $db,array $order,array $botState,?object $pr
     $msg = \AchBot\Subscription\Presentation\fitMessage($presentation,
         static function(array $p) use ($enableText,$remark,$serverType,$uncertain,$planActions,$factHtml,$planHtml): string {
             $msg=buildConfigMessage($enableText,$remark,$p['config_html'],$p['subscription_html'],$p['backup_html'],$serverType);
-            if ($p['notice_html']!=='') $msg.="\n\n".$p['notice_html'];
-            if ($uncertain && !str_contains($msg,$enableText)) $msg.="\n\n".$enableText;
-            if (!$planActions['certain']) $msg.="\n\n".\achbotMessage('subscription.account_details.get_order_status_text.label.ff02acf7a2');
-            return CatalogOffsets::join("\n\n",array_filter([$factHtml,rtrim($msg),$planHtml],static fn($s)=>$s!==''));
+            if ($p['notice_html']!=='') $msg=\achbotCompose($msg, "\n\n", $p['notice_html']);
+            if ($uncertain && !str_contains($msg,$enableText)) $msg=\achbotCompose($msg, "\n\n", $enableText);
+            if (!$planActions['certain']) $msg=\achbotCompose($msg, "\n\n", \achbotMessage('subscription.account_details.get_order_status_text.label.ff02acf7a2'));
+            return CatalogOffsets::join("\n\n",array_filter([$factHtml,CatalogOffsets::slice($msg,0,strlen(rtrim($msg))),$planHtml],static fn($s)=>$s!==''));
         });
 
     return compact('planActions','mutationEligible','found','enableBool','leftgb',

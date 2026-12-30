@@ -114,16 +114,16 @@ function achbotPaymentApiAdminPage(string $method,bool $advanced=false): array {
         achbotMessage('payment_settings.api.no_live_test');
     $rows=[];
     if ($keys===null) {
-        $text.="\n".achbotMessage('payment_settings.api.read_unavailable');
+        $text=\achbotCompose($text, "\n", achbotMessage('payment_settings.api.read_unavailable'));
     } else {
         $urlField=$sms?'smsApiUrl':'giftApiUrl';
         $url=$keys[$urlField]??'';
         if (is_string($url) && $url!=='' &&
             achbotPaymentEvidenceNormalizeSetting($urlField,$url)===$url)
-            $text.="\n\n".achbotMessage('payment_settings.api.field.'.$urlField).
-                "\n<code>".htmlspecialchars($url,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8')."</code>";
-        $text.="\n".achbotMessage(achbotPaymentEvidenceSettingsValid($method,$keys)
-            ? 'payment_settings.api.complete_guidance' : 'payment_settings.api.incomplete_guidance');
+            $text=\achbotCompose($text, "\n\n", achbotMessage('payment_settings.api.field.'.$urlField),
+                "\n<code>", htmlspecialchars($url,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'), "</code>");
+        $text=\achbotCompose($text, "\n", achbotMessage(achbotPaymentEvidenceSettingsValid($method,$keys)
+            ? 'payment_settings.api.complete_guidance' : 'payment_settings.api.incomplete_guidance'));
         foreach (achbotPaymentApiAdminFieldMap() as $field=>$meta) {
             if ($meta!==[$method,$advanced] || !achbotPaymentApiAdminIsField($field)) continue;
             $rows[]=[

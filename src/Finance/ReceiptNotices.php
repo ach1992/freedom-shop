@@ -255,18 +255,18 @@ function achbotReceiptRequestView(mysqli $db,int $id,int $actor,int $updateId,in
         $key=achbotFollowupIntentKey('receipt_admitted',$role,'send',(string)$actor,null);
         $r=achbotProviderRow($db,'SELECT id,pay_fingerprint FROM payment_followup_intents WHERE pay_row_id=? AND intent_key=?','is',[$id,$key]);
         if (!$r) {
-            $body=achbotMessage('automatic_gateway_review.case_title')."\n".
-                achbotMessageHtml('automatic_gateway_review.customer',['id'=>$pay['user_id']])."\n".
-                achbotMessageHtml('automatic_gateway_review.amount',['amount'=>number_format((int)$pay['price'])])."\n".
-                achbotMessageHtml('automatic_gateway_review.reference',['hash'=>$pay['hash_id']])."\n".
-                achbotMessageHtml('automatic_gateway_review.api_quote',['amount'=>$a['quote_amount'],'currency'=>$a['quote_currency']]);
+            $body=\achbotCompose(achbotMessage('automatic_gateway_review.case_title'), "\n",
+                achbotMessageHtml('automatic_gateway_review.customer',['id'=>$pay['user_id']]), "\n",
+                achbotMessageHtml('automatic_gateway_review.amount',['amount'=>number_format((int)$pay['price'])]), "\n",
+                achbotMessageHtml('automatic_gateway_review.reference',['hash'=>$pay['hash_id']]), "\n",
+                achbotMessageHtml('automatic_gateway_review.api_quote',['amount'=>$a['quote_amount'],'currency'=>$a['quote_currency']]));
             $keys=inlineKeyboard([[
                 ['text'=>achbotMessage('legacy_buttons.decline'),'callback_data'=>'declineAction_'.$pay['hash_id']],
                 ['text'=>achbotMessage('legacy_buttons.approve'),'callback_data'=>achbotManualApprovalCallbackData($pay)]
             ],[['text'=>achbotMessage('automatic_gateway_review.open_case'),'callback_data'=>'attentionOpenCase_'.$id]]]);
             $packet=['text'=>$body,'keys'=>$keys,'mode'=>'HTML'];
             if ($proof['kind']==='typed')
-                $packet['text'].="\n<code>".htmlspecialchars($proof['value'],ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</code>';
+                $packet['text']=\achbotCompose($packet['text'], "\n<code>", htmlspecialchars($proof['value'],ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'), '</code>');
             else $packet['photo']=$proof['value'];
             achbotFollowupStoreLocked($db,$id,null,'receipt_admitted',$role,'send',(string)$actor,null,$proof['fingerprint'],$packet);
             $r=achbotProviderRow($db,'SELECT id,pay_fingerprint FROM payment_followup_intents WHERE pay_row_id=? AND intent_key=?','is',[$id,$key]);

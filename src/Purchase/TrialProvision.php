@@ -104,8 +104,8 @@ if (preg_match('/\AfreeTrial([1-9][0-9]*)_normal\z/D',(string)$data,$match)) {
 
         $channelMessage = \achbotMessageHtml('purchase.trial_provision.channel_message.d22e3c7448', ['userId' => $userId, 'fullName' => $fullName, 'usernameText' => $usernameText, 'remark' => $remark, 'volume' => achbotUnitLabel($volume,'volume',true), 'days' => achbotUnitLabel($days,'days')]);
 
-        $channelMessage.="\n".achbotMessageHtml('operational_reports.service_order',['order'=>$orderId])."\n".
-            achbotMessageHtml('operational_reports.source_reference',['reference'=>'trial:'.$effectId]);
+        $channelMessage=\achbotCompose($channelMessage, "\n", achbotMessageHtml('operational_reports.service_order',['order'=>$orderId]), "\n",
+            achbotMessageHtml('operational_reports.source_reference',['reference'=>'trial:'.$effectId]));
         $reportRef='trial:'.$effectId;
         achbotOperationalReportStageLocked($connection,$reportRef,(int)$from_id,
             (int)$from_id===(int)$admin?(int)$admin:0,'operations',$channelMessage);
@@ -130,8 +130,8 @@ if (preg_match('/\AfreeTrial([1-9][0-9]*)_normal\z/D',(string)$data,$match)) {
             preg_replace('/[^A-Za-z0-9_:]/','',$trialSource).
             ' class='.get_class($error));
         try {
-            (achbotNotifyAdmins('sendMessage', ['text'=>\achbotMessage('purchase.trial_provision.message.30b8933da5').
-                \achbotMessage('purchase.trial_provision.message.922f2b9906'),
+            (achbotNotifyAdmins('sendMessage', ['text'=>\achbotCompose(\achbotMessage('purchase.trial_provision.message.30b8933da5'),
+                \achbotMessage('purchase.trial_provision.message.922f2b9906')),
                     'reply_markup'=>null,'parse_mode'=>null],
                     ['primary'=>$admin,'report_channel'=>null])[0]['response']??null);
         } catch (Throwable $ignored) {}

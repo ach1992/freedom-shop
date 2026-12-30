@@ -136,9 +136,9 @@ function achbotTicketClose(mysqli $db,int $actor,int $id,bool $staff,array $cach
         $n=$s->affected_rows;$s->close();
         if ($n!==1) throw new RuntimeException('ticket_close_conflict');
         $ref='ticket:'.$id.':close';
-        $body=($staff?'['.achbotTicketEscape($ticket['title']).'] <i>'.achbotTicketEscape($ticket['category'])."</i>\n\n":
-            achbotMessageHtml('support.customer_conversation.user_all_tickets.title_category.f58d7d9818',['title'=>$ticket['title'],'category'=>$ticket['category']])).
-            achbotMessage('support.customer_conversation.user_all_tickets.text.54487cb6cb');
+        $body=\achbotCompose(($staff?'['.achbotTicketEscape($ticket['title']).'] <i>'.achbotTicketEscape($ticket['category'])."</i>\n\n":
+            achbotMessageHtml('support.customer_conversation.user_all_tickets.title_category.f58d7d9818',['title'=>$ticket['title'],'category'=>$ticket['category']])),
+            achbotMessage('support.customer_conversation.user_all_tickets.text.54487cb6cb'));
         achbotTicketStageLocked($db,$ticket,$actor,$ref,achbotTicketPackets($body,achbotTicketRateKeys($id)),false);
         if (!$staff) {
             $keys=achbotTicketKeys([

@@ -389,7 +389,7 @@ function achbotMethodPolicyEditorPreview(mysqli $db,array $draft,array $editors,
         $sections[]=['intro'=>$intro,'items'=>$items];
     }
     // Account for the current frame, page indicator and optional refresh notice.
-    $budget=[...$frame,Rich\pageIndicatorReserve(),Rich\paragraph(achbotMessage('method_policy.prompt_refreshed'))];
+    $budget=[...$frame,Rich\pageIndicatorReserve(),Rich\catalogParagraph(achbotMessage('method_policy.prompt_refreshed'))];
     $pages=Rich\textPages($sections,$budget);
     foreach (achbotAudienceIdDetailSections($allDetails) as $detail)
         array_push($pages,...Rich\textPages([['intro'=>[Rich\heading($detail['heading'])],'items'=>$detail['items']]],$budget));
@@ -470,9 +470,9 @@ function achbotMethodPolicyEditorView(mysqli $db,array $state,array $e,int $now,
             $facts[]=[$name,achbotMessage('method_policy.enabled').': '.$active.' | '.achbotMessage('method_policy.paused').': '.($n-$active)];
             $add($name.' ('.$n.')','section_'.$key);
         }
-        $frame=[Rich\heading($label,1),Rich\paragraph(achbotMessage('method_policy.draft')),
-            Rich\paragraph(achbotMessage('method_policy.help_home')),
-            Rich\paragraph(Rich\label('payment_count')),Rich\facts($facts)];
+        $frame=[Rich\heading($label,1),Rich\catalogParagraph(achbotMessage('method_policy.draft')),
+            Rich\catalogParagraph(achbotMessage('method_policy.help_home')),
+            Rich\catalogParagraph(Rich\label('payment_count')),Rich\facts($facts)];
         $rich=Rich\document($frame);
         $add(achbotMessage('method_policy.test'),'test');
         $add(achbotMessage('method_policy.preview'),'preview');
@@ -577,12 +577,12 @@ function achbotMethodPolicyEditorView(mysqli $db,array $state,array $e,int $now,
             $rows[]=achbotMethodPolicyEditorRow($e,achbotMessage('payment.customer_groups.back'),'back');
         return [$body,achbotGatewayAdminMarkup($rows)];
     } elseif ($screen==='preview') {
-        $frame=[Rich\heading($label,1),Rich\paragraph(achbotMessage('method_policy.draft'))];
+        $frame=[Rich\heading($label,1),Rich\catalogParagraph(achbotMessage('method_policy.draft'))];
         $pages=achbotMethodPolicyEditorPreview($db,$draft,$editors,$frame);
         if (($e['mode']??null)==='exemption') $pages=[...achbotMethodPolicyExemptionDeltaPages($e,$frame,$editors),...$pages];
         $page=min($e['page'],count($pages)-1);
         $rich=Rich\document([...$frame,
-            Rich\paragraph(achbotMessage('phone_admin.page',['page'=>$page+1,'pages'=>count($pages)])),...$pages[$page]]);
+            Rich\catalogParagraph(achbotMessage('phone_admin.page',['page'=>$page+1,'pages'=>count($pages)])),...$pages[$page]]);
         $detailHeading=achbotMessage('payment.promotions.full_user_ids');
         if ($page>0) $add('‹ '.achbotMessage('payment.promotions.first'),'page_'.($page-1));
         if ($page+1<count($pages)) {
@@ -598,15 +598,15 @@ function achbotMethodPolicyEditorView(mysqli $db,array $state,array $e,int $now,
     }
     elseif ($screen==='test_result') {
         $frame=[Rich\heading($label.' — '.achbotMessage('method_policy.test'),1),
-            Rich\paragraph(achbotMessage('payment.promotions.check_subject',['id'=>$e['test']['actor']])),
-            Rich\paragraph(achbotMessage('method_policy.amount').': '.number_format($e['test']['amount'])),
-            Rich\paragraph(achbotMessage('method_policy.route').': '.achbotMethodPolicyRouteLabels()[$e['test']['route']]),
-            Rich\paragraph(achbotMessage('method_policy.test_scope')),Rich\paragraph(achbotMessage('method_policy.test_individual'))];
+            Rich\catalogParagraph(achbotMessage('payment.promotions.check_subject',['id'=>$e['test']['actor']])),
+            Rich\catalogParagraph(achbotMessage('method_policy.amount').': '.number_format($e['test']['amount'])),
+            Rich\catalogParagraph(achbotMessage('method_policy.route').': '.achbotMethodPolicyRouteLabels()[$e['test']['route']]),
+            Rich\catalogParagraph(achbotMessage('method_policy.test_scope')),Rich\catalogParagraph(achbotMessage('method_policy.test_individual'))];
         $pages=Rich\textPages(achbotMethodPolicyEditorTest($db,$state,$e,$now),[...$frame,Rich\pageIndicatorReserve(),
-            Rich\paragraph(achbotMessage('method_policy.prompt_refreshed'))]);
+            Rich\catalogParagraph(achbotMessage('method_policy.prompt_refreshed'))]);
         $page=min($e['page'],count($pages)-1);
         $rich=Rich\document([...$frame,
-            Rich\paragraph(achbotMessage('phone_admin.page',['page'=>$page+1,'pages'=>count($pages)])),...$pages[$page]]);
+            Rich\catalogParagraph(achbotMessage('phone_admin.page',['page'=>$page+1,'pages'=>count($pages)])),...$pages[$page]]);
         $nav($page,count($pages));
     }
     else throw new DomainException('payment_policy_editor_stale');

@@ -8,6 +8,8 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     exit;
 }
 
+require_once __DIR__.'/../Telegram/Presentation.php';
+
 function achbotApiPaymentPresentation(mysqli $db,array $pay,array $attempt): array {
     $type=(string)($pay['type']??'');
     $uid=(int)($pay['user_id']??0);
@@ -114,12 +116,11 @@ function achbotApiPaymentPresentation(mysqli $db,array $pay,array $attempt): arr
         $template='';
     $typeWord=achbotManualLabel((string)($attempt['provider']??''));
     if ($template!=='') {
-        $template=str_replace(
+        $template=\AchBot\Telegram\Presentation\CatalogOffsets::replace($template,array_combine(
             ['USER-ID','USERNAME','NAME','PRICE','SERVERNAME','REMARK','VOLUME','DAYS','INCREASE','TYPE'],
             [(string)$uid,$escape($userHandle),$escape($userName),(string)(int)($pay['price']??0),
              $escape($serverName),$escape($subject),(string)$volume,(string)$days,
-             (string)(int)($terms['units']??0),$escape($typeWord)],
-            $template);
+             (string)(int)($terms['units']??0),$escape($typeWord)]));
     }
     return ['subject'=>$display,'details'=>$template,'account_count'=>$count,
         'confirmed_accounts'=>$recordedCount];

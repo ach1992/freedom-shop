@@ -6,14 +6,14 @@ require_once __DIR__.'/../Finance/PromotionGuidedEditor.php';
 use AchBot\Presentation\AdminRich as Rich;
 
 function achbotBroadcastPreferenceBlocks(?array $p,int $scope): array {
-    if ($p===null) return [Rich\paragraph(achbotMessage('broadcast.preference.unavailable'))];
+    if ($p===null) return [Rich\catalogParagraph(achbotMessage('broadcast.preference.unavailable'))];
     return [Rich\heading($scope===0?achbotMessage('labels.all_users_button'):
         \AchBot\Presentation\Text\namedReference($scope,$p['title']??'')),
         Rich\facts([
             [achbotMessage('broadcast.preference.enabled_effective'),number_format($p['enabled'])],
             [achbotMessage('broadcast.preference.disabled_effective'),number_format($p['disabled'])],
             [achbotMessage('broadcast.preference.excluded_effective'),number_format($p['excluded'])]
-        ],'right'),Rich\paragraph(achbotMessage('broadcast.preference.stats_note'))];
+        ],'right'),Rich\catalogParagraph(achbotMessage('broadcast.preference.stats_note'))];
 }
 function achbotBroadcastPreferenceList(mysqli $db,int $actor,?int $message,string $kind,int $after): void {
     $nav=achbotBroadcastNavigationFor($db,$actor);$scope='preference_'.$kind;
@@ -31,8 +31,8 @@ function achbotBroadcastPreferenceList(mysqli $db,int $actor,?int $message,strin
     if ($query!=='') $rows[]=achbotBroadcastCleanupButton(achbotMessage('payment.promotions.search_reset'),'broadcastListReset_'.$scope);
     $rows[]=achbotBroadcastCleanupButton(achbotMessage('legacy_buttons.back_button'),'broadcastMarketing');
     $blocks=[Rich\heading(achbotMessage($kind==='stats'?'broadcast.preference.stats':'broadcast.preference.restore_menu'))];
-    if ($query!=='') $blocks[]=Rich\paragraph(achbotMessage('payment.promotions.search_results',['query'=>$query]));
-    if (!$items) $blocks[]=Rich\paragraph(achbotMessage('broadcast.auto.empty'));
+    if ($query!=='') $blocks[]=Rich\catalogParagraph(achbotMessage('payment.promotions.search_results',['query'=>$query]));
+    if (!$items) $blocks[]=Rich\catalogParagraph(achbotMessage('broadcast.auto.empty'));
     achbotBroadcastCleanupEmit($actor,$message,Rich\document($blocks),$rows);
 }
 function achbotBroadcastPreferenceHandle(mysqli $db,int $actor,int $primary,$update): bool {
@@ -69,9 +69,9 @@ function achbotBroadcastPreferenceHandle(mysqli $db,int $actor,int $primary,$upd
         array_push($blocks,...achbotBroadcastPreferenceBlocks($p,$scope));
         if (!$stats && $p!==null) {
             if ($p['disabled']) {
-                $blocks[]=Rich\paragraph(achbotMessage('broadcast.preference.warning'));
+                $blocks[]=Rich\catalogParagraph(achbotMessage('broadcast.preference.warning'));
                 $rows[]=achbotBroadcastCleanupButton(achbotMessage('broadcast.preference.confirm'),'broadcastMarketingGo_'.$scope.'_'.$p['token']);
-            } else $blocks[]=Rich\paragraph(achbotMessage('broadcast.preference.empty'));
+            } else $blocks[]=Rich\catalogParagraph(achbotMessage('broadcast.preference.empty'));
         }
         $kind=$stats?'stats':'restore';$nav=achbotBroadcastNavigationFor($db,$actor);
         $after=($nav['list']['kind']??null)==='preference_'.$kind?(int)($nav['list']['page']??0):0;

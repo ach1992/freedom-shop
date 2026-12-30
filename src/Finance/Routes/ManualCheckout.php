@@ -186,9 +186,9 @@ if ($isMenu || $isPick) {
             foreach ($options as $tag=>$option)
                 $keyboard[]=[achbotPhoneCheckoutButton($tag,$hashId,(string)$GLOBALS['botUrl'],$needed)];
             $keyboard[]=[['text'=>achbotMessage('labels.home'),'callback_data'=>'dc_'.$hashId]];
-            $body=achbotMessage('manual_payment.manual_crypto.message.d05b7cfc7d').
-                achbotMessage('manual_payment.manual_crypto.text.0a49531de8').
-                achbotMessage('manual_payment.manual_crypto.text.ee4ae4b0c7');
+            $body=\achbotCompose(achbotMessage('manual_payment.manual_crypto.message.d05b7cfc7d'),
+                achbotMessage('manual_payment.manual_crypto.text.0a49531de8'),
+                achbotMessage('manual_payment.manual_crypto.text.ee4ae4b0c7'));
             $wallet=$pay['type']==='INCREASE_WALLET';
             if ($wallet) {
                 require_once __DIR__.'/../WalletPromotions.php';
@@ -198,7 +198,7 @@ if ($isMenu || $isPick) {
                 $offers=achbotServicePaymentOffersText($pay,$available,null,array_keys($options),methodRows:$rows);
             }
             $rich=\AchBot\Presentation\Payment\networks($body,$wallet,$rows);
-            if ($offers!=='') $body.="\n\n".$offers;
+            if ($offers!=='') $body=\achbotCompose($body, "\n\n", $offers);
             $keys=json_encode(['inline_keyboard'=>$keyboard],JSON_UNESCAPED_UNICODE);
             $result=achbotPayUxApplyProjection($connection,$ref,$body,$keys,false,$rich);
             if ($result==='retired' && !achbotPayUxSelectorReplacementPending($connection,$payId,$actor)) {
