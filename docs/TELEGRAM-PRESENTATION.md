@@ -382,6 +382,21 @@ packets, staff notices, media captions and short callback answers unchanged.
   credited total and resulting balance only from the verified ledger
   projection. Preserve pending and released explanations.
 
+### Customer subscription and ticket previews
+
+Use the [cross-client layout](#cross-client-rich-layout) and customer opt-in.
+For an external subscription, replace only the seven informational pairs
+with the same verified facts. Keep the existing heading, all ownership
+instructions, original time precision, unlimited values, Add and Back.
+Never include the submitted link or token in the preview or callback.
+
+Both ordinary and Rich actions belong to one stored preview of one actor.
+Replace the action on every new preview, consume the staff selection action
+when entering recipient input and issue a fresh confirmation for that
+recipient. A superseded or unbound button should direct the actor to the
+latest preview without importing or clearing it. The existing transaction,
+role, provider proof and duplicate checks still own attachment.
+
 ### Optional structured labels and navigation rows
 
 Use the existing private per-bot policy. In a PHP structured document,
@@ -523,6 +538,12 @@ identity; `Categories.php` owns category management; `QueueAndHistory.php`
 owns scoped lists, history and attachments; `Presentation.php` renders
 messages; `Notices.php` owns durable private recipient intents. Preserve
 the router's ordered handling and current actor/role checks.
+
+In the customer list, group subject and category in two rows above the
+author and full literal last message. Keep authored emoji scoped to their
+fields. Preserve closed actions, five-item pages and the original multipart
+fallback with controls on its last part. Staff lists, photos, attachments,
+history and private notifications keep their original delivery paths.
 
 Tickets use `chats`, messages use `chats_info`, categories use
 `TICKETS_CATEGORY` settings, and active editor state belongs to the

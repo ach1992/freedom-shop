@@ -132,6 +132,8 @@ function extractUsernameFromLink($text) {
 }
 
 if ($userInfo['step'] == "showAccount" && $text != \achbotMessage('legacy_buttons.cancel')) {
+    // Let the confirmation route answer stale clicks while a new link is awaited.
+    if (achbotImportCallback((string)$data)!==null) return 1;
     try {require_once __DIR__.'/GiftBatch.php';achbotGiftTelegramSource($update,$from_id,$chat_id,$message_id,$text);}
     catch (Throwable $error) {return;}
     date_default_timezone_set('Asia/Tehran');
@@ -219,12 +221,14 @@ if ($userInfo['step'] == "showAccount" && $text != \achbotMessage('legacy_button
         ],
     ];
 
-    if ($from_id == $admin || $userInfo['isAdmin'] == true) {
+    $staffPreview=$from_id == $admin || $userInfo['isAdmin'] == true;
+    $configLocation['import_action']=achbotImportAction($serverId,$staffPreview);
+    if ($staffPreview) {
         if (empty($userInfo['addToCustomerClicked']) || $userInfo['addToCustomerClicked'] != true) {
-            $keyboard[] = [['text' => \achbotMessage('subscription.external_accounts.extract_username_from_link.button.8ce785e9a5'), 'callback_data' => "addSubscriptionToCustomer" . $serverId]];
+            $keyboard[] = [['text' => \achbotMessage('subscription.external_accounts.extract_username_from_link.button.8ce785e9a5'), 'callback_data' => $configLocation['import_action']]];
         }
     } else {
-        $keyboard[] = [['text' => \achbotMessage('subscription.external_accounts.extract_username_from_link.button.387c334ec1'), 'callback_data' => "addToOrders" . $serverId]];
+        $keyboard[] = [['text' => \achbotMessage('subscription.external_accounts.extract_username_from_link.button.387c334ec1'), 'callback_data' => $configLocation['import_action']]];
     }
 
     $keyboard[] = [['text' => \achbotMessage('subscription.external_accounts.extract_username_from_link.button.a4ebab2a7b'), 'callback_data' => "mainMenu"]];
@@ -239,6 +243,12 @@ if ($userInfo['step'] == "showAccount" && $text != \achbotMessage('legacy_button
     }
     $userInfo['step']='none';$userInfo['temp']=json_encode($configLocation,JSON_UNESCAPED_UNICODE);
 
-    sendMessage(\achbotMessage('subscription.external_accounts.extract_username_from_link.message.b2f5ea228c'), $keys, "HTML");
+    $copy=\achbotMessage('subscription.external_accounts.extract_username_from_link.message.b2f5ea228c');
+    if (!$staffPreview && ($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true) {
+        require_once __DIR__.'/../Presentation/Previews.php';
+        $view=\AchBot\Presentation\Previews\subscription($copy,$keyboard);
+        if (\AchBot\Presentation\Customer\deliver($view,(int)$from_id,null)!==null) return;
+    }
+    sendMessage($copy,$keys,'HTML');
 }
 

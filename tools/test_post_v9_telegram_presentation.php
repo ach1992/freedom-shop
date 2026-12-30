@@ -1385,6 +1385,58 @@ foreach (['expired','have_sent','declined','service_superseded'] as $state) {
 }
 achbotPayUxStatusText($pay+['unadmitted_closed'=>true],null,$rich);
 requireSame(null,$rich,'no invoice for closed draft');
+
+// The two actor-owned previews share cross-client layout and no-replay delivery.
+require_once __DIR__.'/../src/Presentation/Previews.php';
+require_once __DIR__.'/../src/Subscription/ImportPreview.php';
+use AchBot\Presentation\Previews;
+foreach ([false,true] as $selectRecipient) {
+    $action=achbotImportAction(2147483647,$selectRecipient);
+    requireSame(true,strlen($action)<=64,'preview callback fits');
+    requireSame(true,\AchBot\Telegram\Presentation\catalogAction($action),'preview button decorator');
+    requireSame('2147483647',achbotImportCallback($action)[2],'server identity');
+    requireSame(false,$action===achbotImportAction(2147483647,$selectRecipient),'new preview identity');
+    requireSame(null,achbotImportCallback($action.'x'),'trailing callback data');
+}
+$copy=achbotMessage('subscription.external_accounts.extract_username_from_link.message.b2f5ea228c');
+$login=str_repeat('account_',18).'✅ <&>';
+$pairs=[];
+foreach (['✅ active',$login,'1.25 GB','2 GB','768 MB','1405-10-09 21:30:00',0] as $i=>$value)
+    $pairs[]=[['text'=>$value,'callback_data'=>'wizwizch'],['text'=>'📦 '.$i,'callback_data'=>'wizwizch']];
+$actions=[[['text'=>'Add','callback_data'=>achbotImportAction(2)]],[['text'=>'Back','callback_data'=>'mainMenu']]];
+$view=Previews\subscription($copy,[...$pairs,...$actions]);
+requireSame($actions,json_decode($view[1],true)['inline_keyboard'],'only actionable rows in source order');
+requireSame([false,true,false],array_column($view[0],'is_bordered'),'ownership advice visible');
+requireSame(3,count($view[0][2]['cells']),'all existing guidance lines');
+requireSame(7,count($view[0][1]['cells']),'seven observed facts');
+requireSame(true,str_contains($wire($view[0]),$login),'literal long username');
+requireSame(true,str_contains($wire($view[0]),"1.25\u{00A0}GB"),'traffic unit stays with value');
+requireSame("\u{200E}1405-10-09\u{200E}\n\u{200E}21:30:00\u{200E}",$view[0][1]['cells'][5][0]['text'],'original date and seconds');
+requireSame('center',$view[0][1]['cells'][6][0]['align'],'zero remaining days');
+foreach ([3,4,5,6] as $index) $pairs[$index][0]['text']='unlimited';
+requireSame(4,substr_count($wire(Previews\subscription($copy,[...$pairs,...$actions])[0]),'unlimited'),'no invented expiry');
+$pairs[0][0]['callback_data']='live';
+requireSame(null,Previews\subscription($copy,[...$pairs,...$actions]),'never discard real actions');
+
+$GLOBALS['achbotTelegramPresentation']=$savedPolicy;
+$literal="✅ literal <b>&\n✅ next";
+$meta=['hash'=>hash('sha256',$literal),'icons'=>[0=>'732']];
+$ticket=Previews\ticket('✅ subject',$literal,'author',$literal,['category'=>$meta,'lastmsg'=>$meta],'{}');
+requireSame(2,count($ticket[0][0]['cells']),'ticket subject and category');
+requireSame('right',$ticket[0][2]['cells'][0][0]['align'],'right aligned message');
+foreach ([true,false] as $eligible) {
+    $observed=[];
+    dispatch('sendRichMessage',['rich_message'=>['blocks'=>$ticket[0]]],static function($packet) use(&$observed,$wire) {
+        $observed[]=$wire($packet['rich_message']);
+        return (object)['ok'=>true];
+    },static fn()=>$eligible);
+    requireSame($eligible?2:0,substr_count($observed[0],'"custom_emoji_id":"732"'),'exact authored category and reply');
+    requireSame(5,substr_count($observed[0],'✅'),'no extra icons');
+    requireSame(2,substr_count($observed[0],'literal <b>&'),'unparsed message');
+}
+$linkTicket=Previews\ticket('title','category','author','https://example.org/qa',['category'=>[],'lastmsg'=>[]],'{}');
+requireSame('left',$linkTicket[0][2]['cells'][0][0]['align'],'standalone link direction');
+requireSame(true,$linkTicket['skip_entity_detection'],'no synthetic links');
 echo json_encode(['status'=>'PASS','cases'=>$cases,'pass'=>true,
     'scope'=>'isolated-presentation-no-network','default_unchanged'=>true],
     JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),"\n";

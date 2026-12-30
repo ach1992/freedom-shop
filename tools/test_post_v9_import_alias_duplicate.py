@@ -24,7 +24,23 @@ import php_fixture as bodies
 
 ROOT = Path(__file__).resolve().parents[1]
 DB = owned.NAMES[1]
-DRIVER = imports.PHP.replace(" } else throw new RuntimeException('fixture_op_missing');", r"""
+DRIVER = imports.PHP.replace("$events=[];", """$events=[];
+$GLOBALS['achbotTelegramPresentation']=['rich_customer_enabled'=>!empty($spec['rich'])];""").replace(
+    " return(object)['ok'=>$GLOBALS['spec']['telegram_ok']??true,", """
+ if (is_array($text) && isset($GLOBALS['spec']['rich_failure'])) {
+  if ($GLOBALS['spec']['rich_failure']==='unknown') return null;
+  return (object)['ok'=>false,'error_code'=>400,'description'=>'Bad Request: unsupported rich message'];
+ }
+ return(object)['ok'=>$GLOBALS['spec']['telegram_ok']??true,""").replace(" } else throw new RuntimeException('fixture_op_missing');", r"""
+ } elseif($op==='leave_preview'){
+  require_once $root.'/src/Telegram/Conversation.php';
+  if (!empty($spec['cancel'])) {
+   $update->message->text=achbotMessage('legacy_buttons.cancel');
+   if (!\AchBot\Telegram\Conversation\source($update,$from_id,false))
+    throw new RuntimeException('fixture_cancel_source');
+  } elseif (!\AchBot\Telegram\Conversation\homeRequested($update,$from_id))
+   throw new RuntimeException('fixture_home_source');
+  $out=\AchBot\Telegram\Conversation\transitionEditor($connection,$from_id,$userInfo,update:$update)!==null;
  } elseif($op==='storage_preview' || $op==='storage_execute'){
   require_once $root.'/src/Storage/Maintenance.php';
   if ($op==='storage_preview') {
@@ -106,10 +122,15 @@ def run() -> list[str]:
                 assert result.returncode==0, (provider,op,'php',result.returncode,result.stderr[-1200:])
                 output=json.loads(result.stdout)
                 assert 'fixture_error' not in output,(provider,op,output,result.stderr[-1200:])
+                lines=[re.sub(r'^\[[^\]]+\] ', '', item) for item in result.stderr.splitlines()]
+                if op=='external' and args.get('rich_failure')=='unknown':
+                    expected='achbot_customer_rich_unconfirmed result=unknown'
+                    assert lines.count(expected)==1,lines
+                    lines.remove(expected)
                 assert all(line.startswith(('achbot_existing_subscription_import_deferred reason=',
                     'achbot_existing_subscription_lookup_deferred',
                     '[AChBot] {"event":"achbot.finance.draft_creation_deferred"',
-                    'achbot_shared_transfer_committed','[AChBot] {"event":"achbot.delivery.followup_result"')) for line in (re.sub(r'^\[[^\]]+\] ', '', item) for item in result.stderr.splitlines())), (
+                    'achbot_shared_transfer_committed','[AChBot] {"event":"achbot.delivery.followup_result"')) for line in lines), (
                         provider,op,'unexpected_logs',result.stderr[-1400:])
                 return output, result.stderr
 
@@ -124,20 +145,46 @@ def run() -> list[str]:
                     'SELECT id,ucount FROM server_info ORDER BY id;'
                     'SELECT * FROM increase_order ORDER BY id;')
 
-            def preview(actor, token=None):
-                output,_=call('external',actor=actor,data='showUUIDLeft')
-                response,_=call('external',actor=actor,text=token or bearer)
-                assert 'addToOrders2' in json.dumps(response) or 'addSubscriptionToCustomer2' in json.dumps(response),(
-                    provider,'preview',response)
+            actions={}
+            def capture(actor,response,prefix):
+                keyboard=json.loads(response['events'][-1]['keyboard'])['inline_keyboard']
+                buttons=[b['callback_data'] for row in keyboard for b in row]
+                action=next(key for key in buttons if key.startswith(prefix))
+                assert re.fullmatch(prefix+r'2_[a-f0-9]{24}',action) and len(action)<=64
+                actions[actor]=action
+                return buttons
+            def preview(actor,token=None,rich=False,**kw):
+                call('external',actor=actor,data='showUUIDLeft')
+                response,_=call('external',actor=actor,text=token or bearer,rich=rich,**kw)
+                prefix='addSubscriptionToCustomer' if actor in (9001,9002) else 'addToOrders'
+                buttons=capture(actor,response,prefix)
+                if rich and actor==1001 and kw.get('rich_failure')!='reject':
+                    assert buttons==[actions[actor],'mainMenu']
+                    doc=response['events'][-1]['text']
+                    assert not doc['is_rtl'] and doc['skip_entity_detection']
+                    assert len(doc['blocks'][1]['cells'])==7
+                    wire=json.dumps(doc,ensure_ascii=False)
+                    assert not any(v in wire for v in ['native-subscriptions','PRIVATE_EXISTING_NOTE','owned-proxy-',token or bearer])
+                else:
+                    assert buttons==['wizwizch']*14+[actions[actor],'mainMenu']
+                return response
             def customer_preview(actor,customer,token=None):
-                preview(actor,token)
-                call('manual',actor=actor,data='addSubscriptionToCustomer2')
-                call('manual',actor=actor,text=str(customer),strict_deprecations=True)
+                preview(actor,token,rich=True)
+                call('manual',actor=actor,data=actions[actor])
+                response,_=call('manual',actor=actor,text=str(customer),strict_deprecations=True)
+                capture(actor,response,'addToOrders')
+            def assert_stale_click(actor,action,**kw):
+                protected=snapshot();trace=len(vendor.trace)
+                query='SELECT step,HEX(temp) FROM users WHERE userid='+str(actor)+';SELECT * FROM add_link ORDER BY id'
+                editor=db(query)
+                out,_=call('manual',actor=actor,data=action,**kw)
+                assert [event['kind'] for event in out['events']]==['alert'],out
+                assert db(query)==editor and snapshot()==protected and len(vendor.trace)==trace
             def import_for(actor, customer=None, token=None):
                 if customer is None:preview(actor,token)
                 else:customer_preview(actor,customer,token)
                 before=snapshot();native_before=current_native();mutations=len(writes())
-                response,log=call('manual',actor=actor,data='addToOrders2')
+                response,log=call('manual',actor=actor,data=actions[actor])
                 assert current_native()==native_before and len(writes())==mutations,(provider,'provider_write')
                 return response,log,before
             def rejected(actor, customer=None):
@@ -190,7 +237,39 @@ def run() -> list[str]:
             # Build expected disposition independently, before invoking any
             # cleanup predicate. Historical duplicate, stale, orphan,
             # protected active, malformed and recent cache histories.
-            preview(1001)
+            # Real consecutive links on the same server. A superseded
+            # action must neither query the provider nor consume the new one.
+            preview(1001,rich=True)
+            first_action=actions[1001]
+            first_state=db("SELECT HEX(temp) FROM users WHERE userid=1001")
+            unlimited=preview(1001,vendor.users[42]['subscription_url'],rich=True)
+            assert 'existing_user_42' in json.dumps(unlimited)
+            assert first_action!=actions[1001]
+            assert_stale_click(1001,first_action)
+            assert_stale_click(1001,'addToOrders2')
+            assert_stale_click(1002,actions[1001])
+            # A cached request arriving after supersession cannot commit.
+            saved=snapshot();trace=len(vendor.trace)
+            _,log=call('manual',actor=1001,data=first_action,cached_temp=bytes.fromhex(first_state).decode())
+            assert 'reason=import_stale' in log and saved==snapshot() and trace==len(vendor.trace)
+            previous=actions[1001]
+            call('external',actor=1001,data='showUUIDLeft')
+            assert_stale_click(1001,previous)
+            for leave in [dict(data='mainMenu'),dict(cancel=True)]:
+                preview(1001,rich=True)
+                assert call('leave_preview',actor=1001,**leave)[0]['out'] is True
+                assert db("SELECT temp IS NULL FROM users WHERE userid=1001")=='1'
+                assert_stale_click(1001,actions[1001])
+            checks.append(provider+'_home_and_cancel_invalidate_preview')
+            for failure,n in [('reject',2),('unknown',1)]:
+                received=preview(1001,rich=True,rich_failure=failure)
+                deliveries=[e for e in received['events'] if e['kind']=='send' and 'addToOrders' in (e['keyboard'] or '')]
+                assert len(deliveries)==n and isinstance(deliveries[0]['text'],dict)
+                assert all(actions[1001] in x['keyboard'] for x in deliveries)
+                if n==2: assert isinstance(deliveries[1]['text'],str)
+            preview(1001,rich=True)
+            assert_stale_click(1001,previous)
+            checks.append(provider+'_import_preview_exact_actor_link_and_delivery')
             active=int(db("SELECT id FROM add_link WHERE added_by=1001"))
             db(f"UPDATE add_link SET created_at=NOW()-INTERVAL 120 DAY WHERE id={active}")
             def cache(actor,remark,token,age):
@@ -239,7 +318,8 @@ def run() -> list[str]:
             # Complete the SAME aged valid preview, not a freshly minted
             # replacement. Actual provider proof/owner/evidence and no
             # Native mutation remain unchanged by cleanup.
-            result,log=call('manual',actor=1001,data='addToOrders2')
+            result,log=call('manual',actor=1001,data=actions[1001])
+            assert_stale_click(1001,actions[1001])
             assert db("SELECT COUNT(*) FROM add_link WHERE added_by=1001")=='0'
             assert db("SELECT temp IS NULL FROM users WHERE userid=1001")=='1'
             assert db("SELECT COUNT(*) FROM orders_list WHERE userid=1001 AND remark='"+remark+"' AND status=1")=='1',(result,log)
@@ -280,14 +360,23 @@ def run() -> list[str]:
             checks.append(provider+'_admin_can_attach_same_native_for_distinct_third_customer')
             # Competing administrator callbacks target the SAME recipient.
             # Recipient user row, not the initiating actor, owns serialization.
+            preview(9001)
+            first_action=actions[9001]
+            customer_preview(9001,1003)
+            assert_stale_click(9001,first_action)
+            assert_stale_click(9001,'addSubscriptionToCustomer2')
+            first_confirmation=actions[9001]
             customer_preview(9001,1004)
+            assert_stale_click(9001,first_confirmation)
             customer_preview(9002,1004)
+            assert_stale_click(9002,actions[9001])
+            checks.append(provider+'_admin_preview_and_recipient_are_distinct')
             # Losing operations between recipient selection and confirmation
             # must leave ownership, provider and financial state intact.
             db("INSERT INTO setting(type,value) VALUES ('ADMIN_ROLE_9002','support')")
             protected_state=snapshot()
             trace_start=len(vendor.trace)
-            _,log=call('manual',actor=9002,data='addToOrders2')
+            _,log=call('manual',actor=9002,data=actions[9002])
             assert 'reason=import_actor' in log and protected_state==snapshot()
             assert len(vendor.trace)==trace_start
             checks.append(provider+'_support_cannot_complete_stale_recipient_import')
@@ -297,8 +386,8 @@ def run() -> list[str]:
                 'SELECT id,ucount FROM server_info ORDER BY id;')
             original_effect=db('SELECT * FROM service_effects WHERE provider_reference_id IS NOT NULL ORDER BY id')
             with ThreadPoolExecutor(max_workers=2) as pool:
-                first=pool.submit(call,'manual',actor=9001,data='addToOrders2')
-                second=pool.submit(call,'manual',actor=9002,data='addToOrders2')
+                first=pool.submit(call,'manual',actor=9001,data=actions[9001])
+                second=pool.submit(call,'manual',actor=9002,data=actions[9002])
                 results=[first.result(timeout=45),second.result(timeout=45)]
             assert db("SELECT COUNT(*) FROM orders_list WHERE userid=1004 AND remark='"+remark+"' AND status=1")=='1',(
                 provider,'concurrent_duplicate',results)
@@ -323,7 +412,7 @@ def run() -> list[str]:
             new_bearer=newer['subscription_url']
             preview(1001,new_bearer)
             before=snapshot()
-            _,log=call('manual',actor=1001,data='addToOrders2')
+            _,log=call('manual',actor=1001,data=actions[1001])
             assert 'reason=import_unavailable' in log or 'reason=import_already_attached' in log,(
                 provider,'active_old_incarnation_rejection',log)
             assert snapshot()==before,(provider,'active_incarnation_guard_changed_evidence')

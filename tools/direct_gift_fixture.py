@@ -336,7 +336,7 @@ def setup(work: Path, env: dict) -> Path:
     (stage/'main-menu.php').write_text('<?php\n'+bot[menu_start:menu_end])
     manual=(ROOT/'src/Subscription/ManualAccounts.php').read_text()
     manual_start=manual.index('function achbotManualAccountConsumeSelection(')
-    manual_end=manual.index("if (preg_match('/^addToOrders",manual_start)
+    manual_end=manual.index("if ($importRoute==='addToOrders')",manual_start)
     (stage/'src/Subscription/manual-route.php').write_text(
         '<?php\n'+manual[manual_start:manual_end])
     legacy_ban=(ROOT/'src/Admin/Bans.php').read_text()

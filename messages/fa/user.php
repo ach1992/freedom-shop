@@ -415,6 +415,7 @@ return [
 
         'manual_accounts.import_under_review' => "⏳ نتیجه افزودن اشتراک در حال بررسی است. ابتدا فهرست اشتراک‌ها را بررسی کنید و تا مشخص شدن نتیجه، دوباره ثبت نکنید.",
 
+        'manual_accounts.import_stale' => '⚠️ این دکمه دیگر معتبر نیست. از آخرین پیش‌نمایش استفاده کنید یا لینک اشتراک را دوباره بفرستید.',
         'manual_accounts.import_unverified' => "⚠️ امکان تأیید این اشتراک وجود ندارد. لینک اصلی اشتراک را از فروشنده بگیرید یا با پشتیبانی تماس بگیرید.",
 
         'account_details.auto_renew_update_unverified' => "⚠️ تغییر وضعیت تمدید خودکار تأیید نشد. صفحهٔ اشتراک را دوباره باز کنید.",
@@ -878,6 +879,8 @@ return [
         'customer_conversation.user_all_tickets.text.5bf4b36161' => 'کاربر',
         'customer_conversation.user_all_tickets.button.2f9a0fbfd0' => '💬 آخرین پیام ها',
         'customer_conversation.user_all_tickets.txt.d10f40bde9' => ['text' => '🧾 موضوع: {title}' . "\n" . '            		💭 دسته بندی:  {category}' . "\n" . '            		' . "\n" . '' . "\n" . '            		{sentType}: {caption}', 'parameters' => ['title', 'category', 'sentType', 'caption']],
+        'ticket_subject' => '🧾 موضوع',
+        'ticket_category' => '💭 دسته بندی',
         'customer_conversation.user_all_tickets.message.dfae2b8b30' => ['text' => '🧾 موضوع: {title}' . "\n" . '            		💭 دسته بندی:  {category}' . "\n" . '            		' . "\n" . '' . "\n" . '            		{sentType}: {lastmsg}', 'parameters' => ['title', 'category', 'sentType', 'lastmsg']],
         'customer_conversation.user_all_tickets.text.7555aab9b2' => '📄 موارد بیشتر',
         'customer_conversation.user_all_tickets.button.29582a35e0' => '📥 دریافت',

@@ -38,6 +38,13 @@ function achbotTicketListRender(int $actor,array $ticket,bool $staff): void {
     $id=(int)$ticket['id'];
     $reply=Authored::get('chat'.$id,(int)$ticket['last_id'],'reply');
     $maps=['category'=>Authored::get('chat'.$id,$id,'category'),'lastmsg'=>$reply,'caption'=>$reply];
+    $keys=achbotTicketListKeys($ticket,$staff);
+    if (!$staff && $content['photo']===null && ($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true) {
+        require_once __DIR__.'/../Presentation/Previews.php';
+        $view=\AchBot\Presentation\Previews\ticket((string)$ticket['title'],(string)$ticket['category'],
+            $sent,(string)$content['text'],$maps,$keys);
+        if (\AchBot\Presentation\Customer\deliver($view,$actor,null)!==null) return;
+    }
     if ($staff) {
         $rate=(int)$ticket['state']===2?achbotMessage('support.queue_and_history.all_tickets.rate.c5509cf4dc').$ticket['rate']:'';
         $body=achbotMessage('support.queue_and_history.all_tickets.message.abf3f55cac',Authored::fields([
@@ -48,7 +55,7 @@ function achbotTicketListRender(int $actor,array $ticket,bool $staff): void {
             'title'=>$ticket['title'],'category'=>$ticket['category'],'sentType'=>$sent,'caption'=>$content['text']],$maps));
     } else $body=achbotMessage('support.customer_conversation.user_all_tickets.message.dfae2b8b30',Authored::fields([
         'title'=>$ticket['title'],'category'=>$ticket['category'],'sentType'=>$sent,'lastmsg'=>$content['text']],$maps));
-    achbotTicketSendPackets($actor,achbotTicketPackets($body,achbotTicketListKeys($ticket,$staff),$content['photo']));
+    achbotTicketSendPackets($actor,achbotTicketPackets($body,$keys,$content['photo']));
 }
 function achbotTicketList(mysqli $db,int $actor,bool $staff,string $type,int $offset,?int $moreMessage=null): void {
     $rows=achbotTicketPage($db,$actor,$staff,$type,$offset);

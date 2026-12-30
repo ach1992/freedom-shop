@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__.'/../Admin/Access.php';
+require_once __DIR__.'/ImportPreview.php';
 /** AChBot V6: original Telegram account/subscription routes; keep caller scope. */
 if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     http_response_code(404);
@@ -8,12 +9,26 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
 require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
 
 
-//Added by ACh
+// Handle old, unbound buttons before routing any numeric input. Only the
+// exact action issued for this actor's current preview may proceed. Both
+// handlers below recheck the same raw temp under the existing row lock.
+$importRoute=null;
+$importMatch=achbotImportCallback((string)$data);
+if ($importMatch!==null) {
+    if (!function_exists('achbotExternalImportFrame') || !achbotExternalImportFrame($update,(int)$from_id,(string)$data)) return;
+    $preview=json_decode((string)($userInfo['temp']??''),true);
+    $importRoute=$importMatch[1];
+    $serverId=(int)$importMatch[2];
+    $actor=(int)$from_id;
+    if (!isset($importMatch[3]) || ($preview['import_action']??null)!==$data ||
+        ($userInfo['step']??null)!==(isset($preview['custom_userid'])?'':'none')) {
+        alert(achbotMessage('subscription.manual_accounts.import_stale'),true);
+        return;
+    }
+}
 
-if (preg_match('/^addSubscriptionToCustomer([1-9][0-9]*)$/D',(string)$data,$match)) {
-    $serverId=(int)$match[1];$actor=(int)$from_id;
-    if (!function_exists('achbotExternalImportFrame') || !achbotExternalImportFrame($update,$actor,(string)$data)) return;
-    $tempData=json_decode((string)($userInfo['temp']??''),true)?:[];
+if ($importRoute==='addSubscriptionToCustomer') {
+    $tempData=$preview;
     if ((int)($tempData['server_id']??0)!==$serverId || empty($tempData['import_url'])) {
         alert(\achbotMessage('subscription.manual_accounts.import_unverified'),true);return;
     }
@@ -21,11 +36,12 @@ if (preg_match('/^addSubscriptionToCustomer([1-9][0-9]*)$/D',(string)$data,$matc
         if (!$connection->begin_transaction()) throw new RuntimeException('import_select_begin');
         $q=$connection->prepare('SELECT id,userid,isAdmin,step,temp FROM users WHERE userid=? LIMIT 2 FOR UPDATE');
         $q->bind_param('i',$actor);$q->execute();$rows=$q->get_result()->fetch_all(MYSQLI_ASSOC);$q->close();
-        if (count($rows)!==1 || $rows[0]['step']==='banned' || $rows[0]['temp']!==($userInfo['temp']??null) ||
+        if (count($rows)!==1 || $rows[0]['step']!==$userInfo['step'] || $rows[0]['temp']!==($userInfo['temp']??null) ||
             ($actor!==(int)$admin && (int)$rows[0]['isAdmin']!==1) ||
             !achbotAdminCanLocked($connection,$actor,(int)$admin,'operations')) {
             $connection->rollback();alert(\achbotMessage('subscription.manual_accounts.alert.03aea25611'),true);return;
         }
+        unset($tempData['import_action']);
         $tempData['awaiting_userid_for_add']=true;$tempData['selected_server_id']=$serverId;$tempData['addToCustomerClicked']=true;
         $tempJson=json_encode($tempData,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);$id=(int)$rows[0]['id'];
         $q=$connection->prepare("UPDATE users SET temp=?,step='awaiting_userid_input' WHERE id=? AND userid=?");
@@ -145,6 +161,10 @@ if ($userInfo['step'] == "awaiting_userid_input" && $text !== \achbotMessage('le
         return;
     }
     $tempData = json_decode((string)($userInfo['temp'] ?? ''), true) ?: [];
+    $serverId=(int)($tempData['selected_server_id']??0);
+    unset($tempData['import_action']);
+    if ($serverId>0 && !empty($tempData['import_url']))
+        $tempData['import_action']=achbotImportAction($serverId);
     $tempData['custom_userid'] = $customUserId;
     unset($tempData['awaiting_userid_for_add']);
     try {
@@ -161,10 +181,13 @@ if ($userInfo['step'] == "awaiting_userid_input" && $text !== \achbotMessage('le
         exit();
     }
 
-    $serverId = intval($tempData['selected_server_id'] ?? 0);
+    if (empty($tempData['import_action'])) {
+        sendMessage(achbotMessage('subscription.manual_accounts.import_stale'),null,'HTML',$from_id);
+        exit();
+    }
     $msg = \achbotMessage('subscription.manual_accounts.manual_account_consume_selection.msg.86a1eb982f', ['customUserId' => $customUserId]);
     $keyboard = [
-        [['text' => \achbotMessage('subscription.manual_accounts.manual_account_consume_selection.button.0c983c9f0f'), 'callback_data' => "addToOrders" . $serverId]],
+        [['text' => \achbotMessage('subscription.manual_accounts.manual_account_consume_selection.button.0c983c9f0f'), 'callback_data' => $tempData['import_action']]],
         [['text' => \achbotMessage('legacy_buttons.search_agent_config'), 'callback_data' => "searchUsersConfig"]],
         [['text' => \achbotMessage('legacy_buttons.back_to_main'), 'callback_data' => "mainMenu"]]
     ];
@@ -172,13 +195,11 @@ if ($userInfo['step'] == "awaiting_userid_input" && $text !== \achbotMessage('le
     exit();
 }
 
-if (preg_match('/^addToOrders([1-9][0-9]*)$/D',(string)$data,$match)) {
-    $actor=(int)$from_id;$serverId=(int)$match[1];$begun=false;$committed=false;
+if ($importRoute==='addToOrders') {
+    $begun=false;$committed=false;
     $physicalImportLease=null;
     try {
-        if (!function_exists('achbotExternalImportFrame') ||
-            !achbotExternalImportFrame($update,$actor,(string)$data)) return;
-        $tempData=json_decode((string)($userInfo['temp']??''),true)?:[];
+        $tempData=$preview;
         $remark=trim((string)($tempData['remark']??''));
         $input=(string)($tempData['import_url']??'');
         if ($remark==='' || $input==='' || (int)($tempData['server_id']??0)!==$serverId ||
@@ -186,7 +207,7 @@ if (preg_match('/^addToOrders([1-9][0-9]*)$/D',(string)$data,$match)) {
             throw new RuntimeException('import_identity_missing');
         $role=$connection->prepare('SELECT id,userid,isAdmin,step,temp FROM users WHERE userid=? LIMIT 2');
         $role->bind_param('i',$actor);$role->execute();$actors=$role->get_result()->fetch_all(MYSQLI_ASSOC);$role->close();
-        if (count($actors)!==1 || $actors[0]['step']==='banned' ||
+        if (count($actors)!==1 || $actors[0]['step']!==$userInfo['step'] ||
             $actors[0]['temp']!==($userInfo['temp']??null)) throw new RuntimeException('import_stale');
         $adminActor=achbotAdminCan('operations',$actor);
         $finalUserId=isset($tempData['custom_userid'])?(int)$tempData['custom_userid']:$actor;
