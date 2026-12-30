@@ -48,13 +48,27 @@ function quantity(string $value): string {
     return preg_replace('/\A(-?[0-9][0-9,.]*) /u', '$1'."\u{00A0}",$value);
 }
 
+/** Only for catalogue fragments containing exclusively generated facts.
+ * Apply before joining operator titles or descriptions. */
+function generatedUnits(string $text): string {
+    return preg_replace('/(?<=[0-9]) (?=\p{L})/u',"\u{00A0}",$text);
+}
+
 function deadline(string $local): array {
     $lines=explode(' ',$local);
     return R\cell("\u{200E}".implode("\u{200E}\n\u{200E}",$lines)."\u{200E}");
 }
 
+function singleSpan(string|array|RichLabel $value): ?string {
+    while (is_array($value) && isset($value['text'])) $value=$value['text'];
+    if ($value instanceof RichLabel) return $value->text;
+    return is_string($value)?$value:null;
+}
+
 function cell(string|array|RichLabel $value,bool $short=false): array {
-    $text=is_array($value) && ($value['type']??null)==='button'
+    $plain=singleSpan($value);
+    $ltr=$short && is_string($plain) && preg_match('/\A[ -~\x{00A0}]+\z/u',$plain);
+    $text=$ltr || (is_array($value) && ($value['type']??null)==='button')
         ?["\u{200E}",$value]:persian($value);
     return R\cell($text,false,$short?'center':'right');
 }
@@ -73,6 +87,11 @@ function compactRows(array $cells): array {
 }
 
 function line(string|array|RichLabel $value): array {
+    // Look only at the entire visible span. Never inspect or rewrite
+    // a hidden destination, a mixed sentence or a caption in Persian.
+    $span=singleSpan($value);
+    if (is_string($span) && preg_match('~\A(?:(?:https?://|t\.me/)\S+|@[A-Za-z0-9_]+|\+?[0-9][0-9 -]*)\z~iD',$span))
+        return compactRows([literalCell($value)]);
     return compactRows([cell($value)]);
 }
 
@@ -81,6 +100,6 @@ function title(string|array|RichLabel $value): array {
 }
 
 /** One full-width target. Never add direction marks inside code or copy_text. */
-function literalCell(array $literal): array {
+function literalCell(string|array $literal): array {
     return R\cell(["\u{200E}",$literal],false,'left');
 }

@@ -131,7 +131,7 @@ function introLine(mixed $block): bool {
     $cells=$block->cells??null;
     return ($block->type??null)==='table' && empty($block->is_bordered) &&
         is_array($cells) && count($cells)===1 && is_array($cells[0]??null) && count($cells[0])===1 &&
-        isset($cells[0][0]->text) && ($cells[0][0]->align??null)==='right';
+        isset($cells[0][0]->text) && in_array($cells[0][0]->align??'left',['right','left'],true);
 }
 
 /** Home owns a disposable body, never a nested CTA or an inline keyboard

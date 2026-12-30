@@ -65,7 +65,7 @@ function plan(string $title,array $context,string $units,array $prices,string $o
         foreach ($prices as $i=>$price) $cells[]=fact($price,$i===array_key_last($prices),true);
         $blocks=[Layout\title(marked($title)),Layout\facts($cells)];
         if ($offer!=='') $blocks[]=Layout\line(marked($offer));
-        if ($gifts!=='') foreach (explode("\n",$gifts) as $gift) $blocks[]=Layout\line(marked($gift));
+        if ($gifts!=='') foreach (explode("\n",$gifts) as $gift) $blocks[]=Layout\line(marked(Layout\generatedUnits($gift)));
         if ($condition!=='') $blocks[]=Layout\line(marked($condition));
         if ($description!=='') $blocks[]=description($description);
         return $blocks;

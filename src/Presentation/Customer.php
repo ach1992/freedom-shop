@@ -100,8 +100,8 @@ function subscription(array $view,array $rows): ?array {
     $blocks=[facts([
         [\achbotMessage('customer_views.status'),new RichLabel($view['status'])],
         [\achbotMessage('customer_views.login'),$copyLogin?R\copyValue($view['login']):$view['login'],$copyLogin],
-        [$rows[1][1]['text'],new RichLabel($rows[1][0]['text']),true],
-        [$rows[0][1]['text'],new RichLabel($rows[0][0]['text']),true],
+        [$rows[1][1]['text'],new RichLabel(Layout\generatedUnits($rows[1][0]['text'])),true],
+        [$rows[0][1]['text'],new RichLabel(Layout\generatedUnits($rows[0][0]['text'])),true],
         [\achbotMessage('customer_views.service'),$view['service']],
         [\achbotMessage('customer_views.category'),$view['category']],
         [\achbotMessage('legacy_buttons.plan_name'),$view['plan']],

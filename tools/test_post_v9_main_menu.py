@@ -91,9 +91,22 @@ require_once $root.'/src/Admin/InstanceContent.php';
 $intro=achbotInstanceMessage(['instanceMessages'=>['start_message'=>'HELPCHANNEL & SUPPORTID'],
     'helpChannel'=>'https://t.me/example','supportID'=>'@fixture_help'],'start_message');
 $linked=\AchBot\Presentation\Home\document($intro,$keys,$from_id);
-if (($linked['skip_entity_detection']??false) ||
+if (($linked['skip_entity_detection']??false) || $linked['blocks'][0]['cells'][0][0]['align']!=='right' ||
     ($linked['blocks'][0]['cells'][0][0]['text'][1]??null)!=='https://t.me/example & @fixture_help')
     throw new LogicException('home_link_detection');
+$onlyUrl=achbotInstanceMessage(['instanceMessages'=>['start_message'=>'HELPCHANNEL'],
+    'helpChannel'=>'https://t.me/example'],'start_message');
+foreach ([[$onlyUrl,false],["Intro\n\n".$onlyUrl,false],[$onlyUrl."\n\nHelp",true]] as [$leadText,$brief]) {
+    $doc=\AchBot\Presentation\Home\document($leadText,$keys,$from_id,$brief);
+    $intro=$doc['blocks'][0];
+    $linkCell=($intro['blocks'][0]??$intro)['cells'][0][0];
+    if ($linkCell['align']!=='left' || $linkCell['text']!==["\u{200E}",$brief?['type'=>'bold','text'=>$onlyUrl]:$onlyUrl])
+        throw new LogicException('standalone_link_direction');
+    $menu=(object)['chat'=>(object)['id'=>$from_id],'rich_message'=>json_decode(json_encode($doc))];
+    if (!isset(\AchBot\Presentation\Home\bodyActions($menu)['myInfo'])) throw new LogicException('standalone_link_proof');
+    $menu->rich_message->blocks[1]->cells[0][0]->text[1]->button->copy_text->text='wrong';
+    if (\AchBot\Presentation\Home\bodyActions($menu)!==null) throw new LogicException('standalone_link_id_check');
+}
 $identity=achbotMessage('instance_content.home_identity');
 $url='https://example.org/'.str_repeat('a',880);
 $pages=implode("\n\n",array_fill(0,22,'Guide'));

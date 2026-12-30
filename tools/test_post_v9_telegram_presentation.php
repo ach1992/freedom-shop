@@ -772,6 +772,8 @@ requireSame(["\u{200E}\u{2067}\u{200F}",['type'=>'bold','text'=>'نام USDT'],"
     "\n","\u{200E}\u{2067}\u{200F}",'',"\u{200F}\u{2069}","\n","\u{200E}\u{2067}\u{200F}",
     ['type'=>'bold','text'=>'2026 تومان'],"\u{200F}\u{2069}"],$runs,'independent styled lines and literal numbers');
 requireSame("-1,000.50\u{00A0}تومان (2026 تومان)",Layout\quantity('-1,000.50 تومان (2026 تومان)'),'only generated leading quantity');
+$latin=['type'=>'bold','text'=>"1\u{00A0}GB"];
+requireSame(["\u{200E}",$latin],Layout\cell($latin,true)['text'],'bold Latin quantity stays LTR');
 requireSame([32768,2],AdminRich\cost([Layout\line(str_repeat('a',32763))]),'include marks and row cost');
 requireSame(false,AdminRich\fits(...AdminRich\cost([Layout\line(str_repeat('a',32764))])),'count directional overhead');
 $achbotTelegramPresentation=['rich_customer_enabled'=>true,'premium_emoji_enabled'=>true,
@@ -880,7 +882,7 @@ foreach ([true,false] as $eligible) {
     }
 }
 $meta=static fn($v,$k)=>[['text'=>$v,'callback_data'=>'wizwizch'],['text'=>$k,'callback_data'=>'wizwizch']];
-$rows=[$meta('3h','time'),$meta('1 GB','left'),$back];
+$rows=[$meta('3 روز','time'),$meta('1 GB','left'),$back];
 $uri='vless://fixture?id=1&x=2#💰';
 $view=['status'=>'active','login'=>'a_1','service'=>'A <&','category'=>'B','plan'=>'C',
     'primary'=>'https://example.org/main?a=1&b=2','backups'=>['https://example.org/b'],
@@ -888,8 +890,9 @@ $view=['status'=>'active','login'=>'a_1','service'=>'A <&','category'=>'B','plan
 $sub=Customer\subscription($view,$rows);
 requireSame(['right','center','center','center','right','right','right'],
     array_column(array_column($sub[0][0]['cells'],0),'align'),'subscription value alignment');
-requireSame('3h',$sub[0][0]['cells'][3][0]['text'][1]->text,'remaining time');
-requireSame('1 GB',$sub[0][0]['cells'][2][0]['text'][1]->text,'remaining volume');
+requireSame("3\u{00A0}روز",$sub[0][0]['cells'][3][0]['text'][1]->text,'remaining time');
+requireSame("1\u{00A0}GB",$sub[0][0]['cells'][2][0]['text'][1]->text,'remaining volume');
+requireSame("\u{200E}",$sub[0][0]['cells'][2][0]['text'][0],'Latin units retain LTR order');
 requireSame('a_1',$sub[0][0]['cells'][1][0]['text'][1]['button']['copy_text']['text'],'login copy');
 requireSame('A <&',$sub[0][0]['cells'][4][0]['text'][1],'literal service');
 requireSame([$back],json_decode($sub[1],true)['inline_keyboard'],'only real actions');
@@ -1167,6 +1170,12 @@ $view=['plan'=>$plan,'mode'=>'standard','server_title'=>'سرویس نمونه',
 $body=achbotCheckoutBenefitCard($view,false,false,null,$order);
 
 $wire=static fn($doc)=>json_encode($doc,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+$rewardView=$view;
+$rewardView['context']['service_reward']=['id'=>23,'reward'=>1000,'terms'=>['config'=>['public_title'=>'هدیه 2026 تومان']]];
+$rewardHtml=achbotCheckoutBenefitCard($rewardView,false,false,null,$rewardCard);
+requireSame(true,str_contains($rewardHtml,'1,000 تومان') && !str_contains($rewardHtml,"\u{00A0}"),'ordinary reward spacing');
+requireSame(true,str_contains($wire($rewardCard),"1,000\u{00A0}تومان"),'generated reward unit');
+requireSame(true,str_contains($wire($rewardCard),'هدیه 2026 تومان'),'operator title remains literal');
 requireSame(['table','table','table','details'],array_column($detail['rich']['blocks'],'type'),'visible condition then optional description');
 requireSame(true,str_contains($wire($detail['rich']),'پلاس & <x>'),'literal name');
 requireSame(false,$order['is_rtl'],'physical column order');
@@ -1235,6 +1244,8 @@ $promotion=achbotMessage('purchase.catalogue.detail_offer',['name'=>"🎁 litera
 [, $gifts]=achbotPurchaseCardUnits(['volume'=>40,'days'=>30],['volume'=>50,'days'=>35]);
 $giftPlan=Commerce\plan('plan',[],achbotMessageHtml('purchase.catalogue.detail_days',['total'=>'35']),[],
     $promotion,$gifts,'','');
+requireSame(true,str_contains($wire($giftPlan),"10\u{00A0}گیگابایت") && str_contains($wire($giftPlan),"5\u{00A0}روز"),'generated gift units');
+requireSame(false,str_contains($gifts,"\u{00A0}"),'ordinary gifts unchanged');
 foreach ([true,false] as $eligible) {
     $observed=[];
     dispatch('sendRichMessage',['rich_message'=>$giftPlan],static function($packet) use(&$observed,$wire) {
