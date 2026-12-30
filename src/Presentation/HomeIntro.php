@@ -4,10 +4,11 @@ namespace AchBot\Presentation\HomeIntro;
 
 use AchBot\Telegram\Presentation as P;
 use AchBot\Presentation\AdminRich as Rich;
+use AchBot\Presentation\CustomerLayout as Layout;
 
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
 require_once __DIR__.'/../Telegram/Presentation.php';
-require_once __DIR__.'/AdminRich.php';
+require_once __DIR__.'/CustomerLayout.php';
 
 const TAGS=['b'=>'bold','i'=>'italic','s'=>'strikethrough','u'=>'underline',
     'tg-spoiler'=>'spoiler','code'=>'code','a'=>'url'];
@@ -67,25 +68,6 @@ function fallback(array $blocks): ?string {
     } catch (\UnexpectedValueException) {return null;}
 }
 
-/** Split text nodes only. Carry each enclosing style or link to both
- * sides of a paragraph break so the two fragments remain independent. */
-function splitText(string|array $text,string $separator): array {
-    if (is_string($text)) return explode($separator,$text);
-    if (!array_is_list($text)) {
-        if ($text['type']==='custom_emoji') return [$text];
-        $out=[];
-        foreach (splitText($text['text'],$separator) as $part)
-            $out[]=$part===''?'':array_replace($text,['text'=>$part]);
-        return $out;
-    }
-    $groups=[[]];$at=0;
-    foreach ($text as $child) foreach (splitText($child,$separator) as $i=>$piece) {
-        if ($i>0) $groups[++$at]=[];
-        if ($piece!=='') $groups[$at][]=$piece;
-    }
-    return array_map(static fn($group)=>count($group)>1?$group:($group[0]??''),$groups);
-}
-
 function compile(string $source): ?array {
     if (str_contains($source,'<!') || str_contains($source,'<?')) return null;
     try {
@@ -138,9 +120,9 @@ function labels(string|array $text,array $icons): string|array|P\RichLabel {
 function paragraphs(string $source,int $actor): ?array {
     $blocks=compile(trim($source));
     if (!$blocks) return $blocks;
-    $blocks=array_map(static fn($part)=>Rich\paragraph($part),splitText($blocks[0]['text'],"\n\n"));
+    $blocks=array_map(static fn($part)=>Rich\paragraph($part),Layout\splitText($blocks[0]['text'],"\n\n"));
     $index=array_key_last($blocks);
-    $lines=splitText($blocks[$index]['text'],"\n");
+    $lines=Layout\splitText($blocks[$index]['text'],"\n");
     $label=trim(html_entity_decode(strip_tags(html(end($lines))),ENT_QUOTES|ENT_HTML5,'UTF-8'));
     if ($label!==\achbotMessage('instance_content.home_identity').' '.$actor) return $blocks;
     array_pop($lines);
@@ -174,25 +156,24 @@ function introduction(string $source,int $actor,bool $compact,string $abandoned,
     $title=\achbotMessage('instance_content.default_return');
     $intro=[];
     // Reply keyboard removal already delivered its own cancellation notice.
-    if ($abandoned==='inline') $intro[]=Rich\paragraph(new P\RichLabel(\achbotMessage('legacy_messages.operation_canceled'),true));
+    if ($abandoned==='inline') $intro[]=Layout\line(new P\RichLabel(\achbotMessage('legacy_messages.operation_canceled'),true));
     $identity=\achbotMessage('instance_content.home_identity');
     if ($abandoned==='idle' && $source!==$title) {
         $blocks=paragraphs($source,$actor);
         if ($blocks===null) return null;
         $parts=[];
         foreach ($blocks as $block) {
-            if ($block['text']!=='') $parts[]=Rich\paragraph(labels($block['text'],$icons));
+            if ($block['text']!=='') $parts[]=labels($block['text'],$icons);
         }
         if (count($parts)>1) {
-            $summary=array_shift($parts)['text'];
+            $summary=array_shift($parts);
             if (is_string($blocks[0]['text'])) $summary=['type'=>'bold','text'=>$summary];
-            $intro[]=$compact?Rich\paragraph($summary):['type'=>'details','summary'=>$summary,'blocks'=>$parts];
-        } elseif ($parts) $intro[]=$parts[0];
+            $intro[]=$compact?Layout\line($summary):
+                ['type'=>'details','summary'=>$summary,'blocks'=>array_map(Layout\line(...),$parts)];
+        } elseif ($parts) $intro[]=Layout\line($parts[0]);
     }
     preg_match('/\A\X/u',$identity,$prefix);
     $label=[new P\RichLabel($prefix[0],true,'identity'),rtrim(substr($identity,strlen($prefix[0])),': ')];
-    $intro[]=['type'=>'table','is_bordered'=>true,'is_compact'=>false,'cells'=>[[
-        Rich\customerCell(Rich\copyValue((string)$actor)),Rich\customerCell($label)
-    ]]];
+    $intro[]=Layout\facts([Layout\row($label,Rich\copyValue((string)$actor),true)]);
     return $intro;
 }

@@ -91,9 +91,22 @@ require_once $root.'/src/Admin/InstanceContent.php';
 $intro=achbotInstanceMessage(['instanceMessages'=>['start_message'=>'HELPCHANNEL & SUPPORTID'],
     'helpChannel'=>'https://t.me/example','supportID'=>'@fixture_help'],'start_message');
 $linked=\AchBot\Presentation\Home\document($intro,$keys,$from_id);
-if (($linked['skip_entity_detection']??false) ||
-    ($linked['blocks'][0]['text']??null)!=='https://t.me/example & @fixture_help')
+if (($linked['skip_entity_detection']??false) || $linked['blocks'][0]['cells'][0][0]['align']!=='right' ||
+    ($linked['blocks'][0]['cells'][0][0]['text'][1]??null)!=='https://t.me/example & @fixture_help')
     throw new LogicException('home_link_detection');
+$onlyUrl=achbotInstanceMessage(['instanceMessages'=>['start_message'=>'HELPCHANNEL'],
+    'helpChannel'=>'https://t.me/example'],'start_message');
+foreach ([[$onlyUrl,false],["Intro\n\n".$onlyUrl,false],[$onlyUrl."\n\nHelp",true]] as [$leadText,$brief]) {
+    $doc=\AchBot\Presentation\Home\document($leadText,$keys,$from_id,$brief);
+    $intro=$doc['blocks'][0];
+    $linkCell=($intro['blocks'][0]??$intro)['cells'][0][0];
+    if ($linkCell['align']!=='left' || $linkCell['text']!==["\u{200E}",$brief?['type'=>'bold','text'=>$onlyUrl]:$onlyUrl])
+        throw new LogicException('standalone_link_direction');
+    $menu=(object)['chat'=>(object)['id'=>$from_id],'rich_message'=>json_decode(json_encode($doc))];
+    if (!isset(\AchBot\Presentation\Home\bodyActions($menu)['myInfo'])) throw new LogicException('standalone_link_proof');
+    $menu->rich_message->blocks[1]->cells[0][0]->text[1]->button->copy_text->text='wrong';
+    if (\AchBot\Presentation\Home\bodyActions($menu)!==null) throw new LogicException('standalone_link_id_check');
+}
 $identity=achbotMessage('instance_content.home_identity');
 $url='https://example.org/'.str_repeat('a',880);
 $pages=implode("\n\n",array_fill(0,22,'Guide'));
@@ -108,7 +121,7 @@ $split=\AchBot\Presentation\HomeIntro\compile($span);
 $formatted=achbotInstanceMessage(['instanceMessages'=>['start_message'=>['format'=>'rich','blocks'=>$split]]],'start_message',$from_id);
 $view=\AchBot\Presentation\Home\document($formatted,$keys,$from_id);
 if ($view['blocks'][0]['type']!=='details' || $view['blocks'][0]['summary']!==['type'=>'bold','text'=>'Title'] ||
-    $view['blocks'][0]['blocks'][0]['text']!==['type'=>'bold','text'=>'Body'] ||
+    $view['blocks'][0]['blocks'][0]['cells'][0][0]['text'][1]!==['type'=>'bold','text'=>'Body'] ||
     $view['blocks'][1]['type']!=='table' || substr_count(json_encode($view),(string)$from_id)!==2 ||
     !str_contains(\AchBot\Presentation\HomeIntro\ordinary($formatted,$from_id,false),"<b>Title</b>\n\n<b>Body</b>"))
     throw new LogicException('format_spanning_home_footer');
@@ -131,15 +144,25 @@ foreach ([2002,909090] as $viewer) {
     $cancelStart=\AchBot\Presentation\Home\document($custom,$keys,$viewer,abandoned:'inline');
     if ($full['blocks'][0]['type']!=='details' || !empty($full['blocks'][0]['is_open']) ||
         $full['blocks'][1]['type']!=='table' || $full['blocks'][1]['cells'][0][0]['text'][1]['button']['copy_text']['text']!==(string)$viewer ||
-        $compact['blocks'][0]['type']!=='paragraph' || $compact['blocks'][0]['text']!==$full['blocks'][0]['summary'] ||
+        $compact['blocks'][0]['type']!=='table' || $compact['blocks'][0]['cells'][0][0]['text'][1]!==$full['blocks'][0]['summary'] ||
         $full['blocks'][1]!=$compact['blocks'][1] || $compact['blocks'][2]['type']!=='buttons' ||
-        $notice['blocks'][0]['text']->text!==achbotMessage('legacy_messages.operation_canceled') ||
+        $notice['blocks'][0]['cells'][0][0]['text'][1]->text!==achbotMessage('legacy_messages.operation_canceled') ||
         $cancelStart!=$notice || array_slice($notice['blocks'],1)!=array_slice($compact['blocks'],1) ||
         array_slice($reply['blocks'],0)!=array_slice($compact['blocks'],1)) throw new LogicException('home_identity_return');
     foreach ([$full,$compact,$notice,$reply] as $view) {
         $sentSource=(object)['chat'=>(object)['id'=>$viewer],'rich_message'=>json_decode(json_encode($view,JSON_THROW_ON_ERROR))];
         if (!isset(\AchBot\Presentation\Home\bodyActions($sentSource)['myInfo'])) throw new LogicException('home_action_rows');
     }
+    $legacy=json_decode(json_encode($compact,JSON_THROW_ON_ERROR));
+    $legacy->blocks[0]=(object)['type'=>'paragraph','text'=>'old slogan'];
+    $prior=(object)['chat'=>$sentSource->chat,'rich_message'=>$legacy];
+    if (!isset(\AchBot\Presentation\Home\bodyActions($prior)['myInfo'])) throw new LogicException('older_intro');
+    $legacy->blocks[0]=json_decode(json_encode($compact['blocks'][0]));
+    $legacy->blocks[0]->is_bordered=true;
+    if (\AchBot\Presentation\Home\bodyActions($prior)!==null) throw new LogicException('unexpected_intro_table');
+    array_splice($legacy->blocks,1,1);
+    $legacy->blocks[0]->is_bordered=false;
+    if (\AchBot\Presentation\Home\bodyActions($prior)!==null) throw new LogicException('intro_cannot_replace_identity');
     $idCell=$sentSource->rich_message->blocks[0]->cells[0][0];
     $idCell->text[1]->button->copy_text->text='wrong';
     if (\AchBot\Presentation\Home\bodyActions($sentSource)!==null) throw new LogicException('wrong_clipboard');

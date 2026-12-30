@@ -1678,14 +1678,17 @@ def main():
                     assert r['historical'] and finance()==before,r
                     assert {k:v['price'] for k,v in r['choices'].items()}==expected,r
                     amounts=r['rich']['blocks'][-2]['cells']
-                    by_label={row[1]['text'][1]:row[0]['text'][1] for row in amounts}
+                    by_label={row[1]['text'][1]:row[0]['text'] for row in amounts}
                     assert len(by_label)==len(amounts)==len(expected)
                     for tag,price in expected.items():
                         value=by_label[r['labels'][tag]]
                         assert r['selected'][tag]==[row for row in amounts if row[1]['text'][1]==r['labels'][tag]]
-                        assert value[0]['type']=='bold'
-                        assert value[0]['text']==(f'\u2066{price:,}\u2069 تومان' if price else 'رایگان'),value
-                        savings=[v.split('\u2069')[0][1:] for v in value[1:] if isinstance(v,str) and v.startswith('\u2066')]
+                        assert value[::4]==['\u200e\u2067\u200f']*len(value[1::4]),value
+                        assert value[2::4]==['\u200f\u2069']*len(value[1::4]),value
+                        assert value[3::4]==['\n']*(len(value[1::4])-1),value
+                        amount=value[1][0] if isinstance(value[1],list) else value[1]
+                        assert amount=={'type':'bold','text':f'{price:,}\u00a0تومان' if price else 'رایگان'},value
+                        savings=[line[-1].split('\u00a0')[0] for line in value[5::4]]
                         campaign={'B':20,'Z':10,'b':5,'c':30,'W':5 if price else 100}[tag]
                         coupon=tag in ('B','c') and price==100-campaign-10
                         assert savings==[str(campaign)]+(['10'] if coupon else []),value

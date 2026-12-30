@@ -221,7 +221,8 @@ def check():
                 assert event[0] and event[1][1][0] == 'edit'
                 enhanced = call('callback', data='trialOffer', rich=True)[1][1]
                 assert enhanced[2:] == event[1][1][2:]
-                assert [b['type'] for b in enhanced[1]['blocks']] == ['heading','table','table','paragraph']
+                assert [b['type'] for b in enhanced[1]['blocks']] == ['table']*4
+                assert [b['is_bordered'] for b in enhanced[1]['blocks']] == [False,True,True,False]
                 assert call('callback', data='trialOffer', body=True)==event
                 assert call('callback', data='trialOffer', body=True, bot=456)[1]==[]
                 assert call('callback', data='trialOffer', body=True, unauthenticated=True)[1]==[]
