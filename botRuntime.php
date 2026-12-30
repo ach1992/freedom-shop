@@ -317,6 +317,8 @@ if (($isStart??false) || (!isset($update->callback_query) && $text==='/start') |
     exit;
 }
 
+if (isset($update->callback_query) && is_array($userInfo) &&
+    !\AchBot\Presentation\Home\leaveCustomerInput($connection,(int)$from_id,$userInfo,$update)) return;
 if ((require __DIR__.'/src/Finance/Routes/PhoneAssurance.php') === null) return;
 if ((require __DIR__.'/src/Finance/Routes/ManualCheckout.php') === null) return;
 if ((require __DIR__.'/src/Finance/Routes/PaymentActions.php') === null) return;
@@ -1011,6 +1013,7 @@ if (preg_match('/\AshowMainButtonAns([1-9][0-9]*)\z/D', $data, $match)) {
     }
     $decoded = str_replace(["<br />", "<br/>", "<br>"], "\n", $decoded);
 
+    $decoded=\AchBot\Telegram\Presentation\CatalogOffsets::literal($decoded);
     $res = editText($message_id, $decoded, $keys, 'HTML');
     if (!$res || (isset($res->ok) && !$res->ok)) {
         delMessage();

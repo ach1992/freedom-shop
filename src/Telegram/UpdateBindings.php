@@ -5,6 +5,18 @@ require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
 if(isset($update->message)){
     $from_id    = $update->message->from->id;
     $text       = $update->message->text ?? null;
+    if (is_string($text) && !isset($update->callback_query) && !isset($update->message->forward_origin) &&
+        empty($update->message->entities) && ($GLOBALS['achbotTelegramPresentation']['catalog_emoji_enabled']??false)===true) {
+        require_once __DIR__.'/Presentation.php';
+        $text=\AchBot\Telegram\Presentation\replyCommand($text);
+        // Some editors compare the bound text and the message together.
+        // Normalize the routed copy, preserving the original incoming object.
+        if ($text!==$update->message->text) {
+            $update=clone $update;
+            $update->message=clone $update->message;
+            $update->message->text=$text;
+        }
+    }
     $caption    = $update->message->caption ?? null;
     $chat_id    = $update->message->chat->id;
     $message_id = $update->message->message_id;

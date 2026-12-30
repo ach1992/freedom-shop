@@ -46,6 +46,41 @@ Bot API IDs are decimal strings;
 use `getCustomEmojiStickers` with an authorized test token to verify
 availability and the intended Unicode fallback before enabling.
 
+### Solar coverage
+
+The [Solar pack index](https://github.com/AChWorks/ach-telegram-emoji/blob/main/packs.json)
+and [glyph names](../tools/solar_glyphs.json) are inputs to the
+deployment workflow. Use a trusted local checkout of the pack index.
+The generator reads the verification bot token from standard input, checks
+the exact sticker IDs, packs, color behavior and alternatives with Telegram
+and writes a private JSON map. Keep generated output outside the web root.
+Write to a new file and replace the active map only after verification.
+
+```sh
+umask 077
+python3 tools/solar_icons.py "$PACKS_JSON" < "$BOT_TOKEN_FILE" > "$NEW_SOLAR_MAP"
+```
+
+Merge the verified keys into the instance policy using
+`array_replace($achbotTelegramPresentation, json_decode(file_get_contents($mapPath), true, 512, JSON_THROW_ON_ERROR))`.
+Supply the verified owner and enable Premium separately. The map does not
+enable Rich screens, modify the Home palette or change transaction state.
+Retire pending Reply keyboards before disabling the catalog flag and restoring the previous map.
+
+Color ordinary bodies, captions, tagged Rich labels and the Cancel Reply
+button with Solar Line. Solar Outline is used on eligible Inline callbacks.
+The optional `catalog_emoji_enabled` adds fixed catalog labels to known
+actions. For ordinary messages and captions it records the byte positions of
+catalog glyphs before substitution. A bounded, request-local index holds
+digests and positions only. User parameters, including names, remain literal.
+Ticket composition explicitly retains the header positions. Untracked
+concatenations, evicted entries and replayed strings without template context
+keep Unicode. Preserve custom Home labels, URLs, exact broadcast packets and
+unrecognized dynamic controls. Inline buttons expose one icon before their
+text. Keep icon-only buttons intact to avoid a blank or duplicated title.
+Plain callback alerts, manually supplied entities, protected spans and
+unsupported methods keep their original representation.
+
 ### Subscription expiry and renewal
 
 When the owner key is set, a mapped outgoing decoration checks the
@@ -89,9 +124,11 @@ entities and the separate broadcast content recovery contract.
 - Inline buttons can replace an exact *leading* mapped emoji with
   `icon_custom_emoji_id` and can receive a mapped `style`. Existing
   callback values and actions remain unchanged. ReplyKeyboard labels are
-  user inputs; the layer **never removes or rewrites them**, and currently
-  does not auto-add Premium icons there. It can add configured colors without
-  changing pressed text. Colors are restricted to `primary`, `success`,
+  user inputs. In catalog mode only the stock Cancel command uses an icon.
+  Accept both the original label and its exact bare spelling as cancellation,
+  including when the owner loses Premium. Compare the same command in raw
+  message consumers and bound text. Preserve contacts, quoted messages,
+  forwarded text, formatting entities, and whitespace variants. Colors are restricted to `primary`, `success`,
   and `danger`; the default Telegram style is unchanged otherwise.
 - Service payloads, financial records, Telegram callback alerts, URLs, native
   subscription/config bytes, and unrecognized methods are not transformed.
@@ -239,8 +276,7 @@ Choose text-color stickers for contrast on both glass and colored controls.
 For source-owned actions registered in `ownedInlineAction`, this optional
 Inline override takes precedence over `premium_emoji_ids` on
 ordinary messages, Rich messages, media and markup edits. It never decorates
-the surrounding text or Reply keyboards. URL titles and dynamic or unknown
-callbacks are excluded. Register only actions whose captions are owned by the bot. Home-specific labels still
+the surrounding text or Reply keyboards. URL titles and unknown dynamic captions are excluded. Register only actions whose captions are owned by the bot. Home-specific labels still
 use `home_icons`. Verify owner eligibility and returned button icons and
 test Unicode fallback before customer activation.
 
@@ -539,6 +575,14 @@ old disposable prompt cleanup is best effort. Do not remove evidence or
 introduce a global history registry. Telegram reply-keyboard removal and
 inline markup are mutually exclusive; keep the necessary removal separate
 where used. Callback acknowledgements use the normal Bot API transport.
+
+When an older Home is still visible during customer text input, verified
+top-level navigation retires only the actor's current disposable input
+(amount, ticket, search, plan details or discount code). Check the actor,
+button, step and snapshot before sending the existing removal notice.
+A phone request uses its own admission and cleanup. Do not replay a
+financial action, remove an invoice or close an unrelated staff workflow.
+Inline-only errors must not introduce a new Reply keyboard.
 
 For ordinary typed editors, successful completion consumes the current
 actor's editor and removes its reply keyboard in the result message.

@@ -62,6 +62,7 @@ $achbotTelegramPresentation = [
         // '🔐' => ['id'=>'VERIFIED_ID', 'emoji'=>'👤'],
     ],
     'premium_emoji_enabled' => false,
+    'catalog_emoji_enabled' => false, // Verified pair of body/Outline packs + Reply cancel alias
     // For owner-subscription packs, set the verified BotFather owner's ID.
     // Use $admin only if that account really owns this bot. Omit for Fragment.
     'premium_emoji_owner_id' => $admin,

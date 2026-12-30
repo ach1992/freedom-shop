@@ -1103,6 +1103,7 @@ REQUIRED_SCENARIOS = {
         "actual_invalid_discount_preserves_card_and_stale_target_consumes_nothing",
         "actual_shortcuts_and_callback_share_purchase_methods_and_entry_gates",
         "registered_direct_plan_shortcut_current_catalogue_agent_join_gate_and_no_quote",
+        "verified_retained_home_retires_only_customer_reply_input",
         "terminal_reply_keyboard_removed_and_idle_cancel_not_false_success",
         "discount_admin_current_editor_atomic_commit_and_single_code",
         "order_agent_callback_namespace_and_idempotent_desired_state",

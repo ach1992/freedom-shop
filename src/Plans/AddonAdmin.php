@@ -214,15 +214,16 @@ function achbotAddonAdminHandle(mysqli $db): bool {
         // A prior Telegram prompt clicked after this editor advanced is
         // normal user navigation, not a failed database write. Avoid noisy
         // operational errors or a false financial failure report.
+        $retryKeys=in_array($step,['addon:groups','addon:units'],true)?$cancelKey:null;
         if ($reason==='addon_admin_stale_callback') {
             sendMessage(\achbotMessage($step==='none'
-                ?'addon_scopes.unavailable':'addon_scopes.filter_blocked'),$cancelKey, 'HTML');
+                ?'addon_scopes.unavailable':'addon_scopes.filter_blocked'),$retryKeys, 'HTML');
             return true;
         }
         $update=$GLOBALS['update']??null;
         error_log('achbot_addon_admin_deferred reason='.$reason.
             ' actor='.(int)$from_id.' update='.(int)($update->update_id??0).' step='.$step);
-        sendMessage(\achbotMessage('addon_scopes.unavailable'),$cancelKey, 'HTML');
+        sendMessage(\achbotMessage('addon_scopes.unavailable'),$retryKeys, 'HTML');
         return true;
     }
 }

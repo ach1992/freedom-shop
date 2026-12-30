@@ -930,6 +930,125 @@ $customerResponse=(object)['ok'=>true,'result'=>(object)['chat'=>(object)['id'=>
 requireSame(true,Customer\deliver($sub,1024,31),'exact target');
 requireSame(false,Customer\deliver($sub,1024,32),'wrong target');
 
+// Full stock coverage is distinct from a Telegram installation's private IDs.
+$map=json_decode(file_get_contents(__DIR__.'/solar_glyphs.json'),true,flags:JSON_THROW_ON_ERROR);
+$line=$outline=$richIcons=$seenGlyphs=[];
+foreach (array_keys($map) as $i=>$glyph) {
+    requireSame(1,preg_match('/\A\X\z/u',$glyph),'whole grapheme');
+    $line[$glyph]=(string)($i+1000);$outline[$glyph]=(string)($i+2000);
+    $richIcons[$glyph]=['id'=>$line[$glyph],'emoji'=>$glyph];
+}
+$achbotTelegramPresentation=['catalog_emoji_enabled'=>true,'premium_emoji_enabled'=>true,
+    'premium_emoji_owner_id'=>9001,'premium_emoji_ids'=>$line,'inline_emoji_ids'=>$outline,'rich_label_icons'=>$richIcons];
+foreach (achbotMessageCatalog() as $topic=>$entries) foreach ($entries as $key=>$entry) {
+    $literal=is_string($entry)?$entry:$entry['text'];
+    preg_match_all('/\X/u',$literal,$glyphs);
+    foreach ($glyphs[0] as $glyph) if (preg_match('/\p{Extended_Pictographic}|\p{Regional_Indicator}|\x{20E3}/u',$glyph))
+        $seenGlyphs[$glyph]=true;
+    if (!preg_match('/\p{Extended_Pictographic}|\p{Regional_Indicator}|\x{20E3}/u',$literal)) continue;
+    $slots=is_string($entry)?[]:$entry['parameters'];
+    $stock=achbotMessage($topic.'.'.$key,array_fill_keys($slots,'fixture'));
+    $expected=\AchBot\Telegram\Presentation\htmlEmoji($stock,$line);
+    foreach (['sendMessage'=>'text','sendPhoto'=>'caption'] as $method=>$field) {
+        $raw=[$field=>$stock,'parse_mode'=>'HTML'];
+        requireSame($expected,prepare($method,$raw)[$field],'authored '.$field.' '.$topic.'.'.$key);
+        requireSame($raw,prepare($method,$raw,false),'Unicode '.$field.' '.$topic.'.'.$key);
+    }
+}
+requireSame([],array_diff_key($seenGlyphs,$map),'unmapped catalogue emoji');
+foreach ($line as $glyph=>$id) {
+    $text=$glyph.' label';
+    \AchBot\Telegram\Presentation\CatalogOffsets::record($text,[],$text);
+    $message=['text'=>$text,'reply_markup'=>json_encode(['inline_keyboard'=>[[['text'=>$text,'callback_data'=>'myInfo']]]])];
+    $out=prepare('sendMessage',$message);
+    requireSame('<tg-emoji emoji-id="'.$id.'">'.$glyph.'</tg-emoji> label',$out['text'],'colored body');
+    $button=json_decode($out['reply_markup'],true)['inline_keyboard'][0][0];
+    requireSame(['text'=>'label','callback_data'=>'myInfo','icon_custom_emoji_id'=>$outline[$glyph]],$button,'Outline action');
+    requireSame($message,prepare('sendMessage',$message,false),'full fallback');
+}
+$cancel=achbotMessage('legacy_buttons.cancel');
+$short=preg_replace('/^\X +/u','',$cancel);
+$phone=achbotMessage('phone_assurance.contact_button');
+$reply=['keyboard'=>[[['text'=>$phone,'request_contact'=>true]],[['text'=>$cancel]]],'resize_keyboard'=>true];
+$input=['text'=>$cancel,'reply_markup'=>json_encode($reply)];
+$replyOut=json_decode(prepare('sendMessage',$input)['reply_markup'],true);
+requireSame($reply['keyboard'][0],$replyOut['keyboard'][0],'contact unchanged');
+requireSame(['text'=>$short,'icon_custom_emoji_id'=>$line['❌']],$replyOut['keyboard'][1][0],'cancel color');
+$bind=static function(string $input,array $extra=[]): array {
+    $raw=$update=(object)['message'=>(object)($extra+['from'=>(object)['id'=>1],'chat'=>(object)['id'=>1],
+        'message_id'=>55,'text'=>$input])];
+    require __DIR__.'/../src/Telegram/UpdateBindings.php';
+    return [$text,$update->message->text,$raw->message->text];
+};
+foreach ([$short,$cancel] as $command)
+    requireSame([$cancel,$cancel,$command],$bind($command),'cancel command, bound message and original');
+foreach ([$short.' ', 'x'.$short] as $other) requireSame([$other,$other,$other],$bind($other),'no substring command');
+requireSame([$short,$short,$short],$bind($short,['forward_origin'=>(object)[]]),'forward unchanged');
+foreach ([true,false] as $premium) {
+    $sent=[];
+    dispatch('sendMessage',$input,static function($v) use(&$sent,$ok){$sent[]=$v;return $ok;},static fn()=>$premium);
+    requireSame([$premium?prepare('sendMessage',$input):$input],$sent,'reply owner path');
+}
+$pay=achbotMessage('legacy_buttons.pay_with_wallet');
+$custom=['text'=>$pay,'callback_data'=>'showMainButtonAns13'];
+$testRows=[[['text'=>$pay,'callback_data'=>'pw_7'],$custom,['text'=>'💰 free','callback_data'=>'other']]];
+$k=['reply_markup'=>json_encode(['inline_keyboard'=>$testRows])];
+$testRows[0][0]=['text'=>substr($pay,strlen('💰 ')),'callback_data'=>'pw_7','icon_custom_emoji_id'=>$outline['💰']];
+requireSame($testRows,json_decode(prepare('editMessageReplyMarkup',$k)['reply_markup'],true)['inline_keyboard'],'fixed vs custom labels');
+$achbotTelegramDiagnosticContext=['exact_markup'=>true];
+requireSame($input,prepare('sendMessage',$input),'manual text and markup exact');
+unset($achbotTelegramDiagnosticContext);
+$title=AdminRich\reportHeading(AdminRich\label('wallet_report_title'),' — 💰 test');
+$report=prepare('sendRichMessage',['rich_message'=>['blocks'=>[$title]]]);
+requireSame(' — 💰 test',$report['rich_message']['blocks'][0]['text'][1],'literal report name');
+requireSame('custom_emoji',$report['rich_message']['blocks'][0]['text'][0][0]['type'],'staff report title');
+foreach (['renewAccount8','rcg_generation','ps_123','ph_123','selectCustomPlan1_2_none','returnToPanel_12','changePlanBack_3_4',
+          'gatewayReview_A_123','agencyApprove33_44','attentionServicePage_1_10','broadcastHistory_0',
+          'newPlanForServer8','editCustomPlan','serverDisplaySelectD7','replySupport_1'] as $fixed) {
+    $row=['text'=>$cancel,'callback_data'=>$fixed];
+    $packet=['reply_markup'=>json_encode(['inline_keyboard'=>[[$row]]])];
+    $result=prepare('editMessageReplyMarkup',$packet);
+    requireSame(['text'=>$short,'callback_data'=>$fixed,'icon_custom_emoji_id'=>$outline['❌']],
+        json_decode($result['reply_markup'],true)['inline_keyboard'][0][0],'fixed action '.$fixed);
+    requireSame($packet,prepare('editMessageReplyMarkup',$packet,false),'literal action '.$fixed);
+}
+foreach (['createAccPlan1','createAccCategory1_1','supportCat7','other','wizwizch','selectServer2_3',
+          'createAccServer4','orderDetails1','renewAccount8x','serverDisplaySelectD7_suffix'] as $unowned) {
+    $packet=['reply_markup'=>json_encode(['inline_keyboard'=>[[['text'=>$pay,'callback_data'=>$unowned]]]])];
+    requireSame($packet,prepare('sendMessage',$packet),'catalog collision');
+}
+$serverTitle=achbotMessage('admin_settings.management.add_server');
+$server=['text'=>$serverTitle,'callback_data'=>'showServerSettings1_0'];
+$add=['text'=>$serverTitle,'callback_data'=>'addManagedServer'];
+$packet=['reply_markup'=>json_encode(['inline_keyboard'=>[[$server],[$add]]])];
+$rows=json_decode(prepare('editMessageReplyMarkup',$packet)['reply_markup'],true)['inline_keyboard'];
+requireSame($server,$rows[0][0],'literal server name equals static label');
+requireSame($outline['➕'],$rows[1][0]['icon_custom_emoji_id'],'only authored add icon');
+$back=achbotMessage('legacy_buttons.back_to_main');
+$answer=\AchBot\Telegram\Presentation\CatalogOffsets::literal($back);
+$customAnswer=prepare('editMessageText',['text'=>$answer,'parse_mode'=>'HTML',
+    'reply_markup'=>json_encode(['inline_keyboard'=>[[['text'=>$back,'callback_data'=>'mainMenu']]]])]);
+requireSame($back,$customAnswer['text'],'custom Home answer equals current Back label');
+requireSame(true,isset(json_decode($customAnswer['reply_markup'],true)['inline_keyboard'][0][0]['icon_custom_emoji_id']),
+    'stock Back icon remains available');
+$name='💰 Ali 👤';
+$welcome=achbotMessage('bot.bot.manage_panel.msg.5db5d59c90',['first_name'=>$name]);
+foreach (['HTML',null] as $mode) {
+    $out=prepare('sendMessage',['text'=>$welcome,'parse_mode'=>$mode]);
+    requireSame(2,substr_count($out['text'],'<tg-emoji'),'only two template icons');
+    requireSame(true,str_contains($out['text'],$name),'literal profile');
+}
+require_once __DIR__.'/../src/Support/Presentation.php';
+foreach ([true,false] as $newTicket) {
+    $ticket=achbotTicketMessageBody(['title'=>'🧭 title','category'=>'💰 group','user_id'=>111],
+        ['kind'=>'photo','html'=>'🎫 incoming'],['name'=>$name,'username'=>'demo'],false,$newTicket);
+    $caption=prepare('sendPhoto',['caption'=>$ticket,'parse_mode'=>'HTML'])['caption'];
+    requireSame(1,substr_count($caption,'<tg-emoji'),'only authored ticket marker');
+    foreach (['🧭 title','💰 group','🎫 incoming',$name] as $literal)
+        requireSame(true,str_contains($caption,$literal),'ticket content unchanged');
+}
+$achbotTelegramPresentation['catalog_emoji_enabled']=false;
+requireSame([$short,$short,$short],$bind($short),'disabled input unchanged');
 echo json_encode(['status'=>'PASS','cases'=>$cases,'pass'=>true,
     'scope'=>'isolated-presentation-no-network','default_unchanged'=>true],
     JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),"\n";
