@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
+use AchBot\Telegram\Presentation\Authored;
+require_once __DIR__.'/../../Telegram/Authored.php';
 require_once __DIR__.'/../../Purchase/TrialOffers.php';
 require_once __DIR__.'/../../Purchase/TrialOfferPreview.php';
 require_once __DIR__.'/../../Purchase/TrialOfferReports.php';
@@ -35,9 +37,11 @@ function achbotTrialAdminList(mysqli $db,int $page): array {
     $rows[]=[achbotPromotionButton(achbotMessage('trial_admin.back'),'promoHome')];
     return achbotGroupViewText(achbotMessage('trial_admin.list'),$offers?[]:[achbotMessage('trial_admin.empty')],$rows);
 }
-function achbotTrialAdminLines(array $offer): array {
-    return [
-        achbotMessage('trial_admin.name',['value'=>$offer['name']]),
+function achbotTrialAdminView(string $title,array $offer,array $rows,array $extra=[],?array $icons=null): array {
+    $icons??=Authored::get('trial',(int)$offer['id'],'name');
+    $heading=achbotGroupHtml($title)."\n\n".achbotMessage('trial_admin.name',[
+        'value'=>Authored::html($offer['name'],$icons)]);
+    $lines=[
         achbotMessage('trial_admin.group',['value'=>$offer['group_id']]),
         achbotMessage('trial_admin.server',['value'=>$offer['server_id']]),
         achbotMessage('trial_admin.plan',['value'=>$offer['plan_id']]),
@@ -52,11 +56,13 @@ function achbotTrialAdminLines(array $offer): array {
             'open'=>achbotMessage('trial_admin.open'),'paused'=>achbotMessage('trial_admin.paused'),
             default=>throw new DomainException('trial_offer_terms')}]),
         achbotMessage('trial_admin.start',['value'=>achbotTrialAdminTime($offer['starts_at'])]),
-        achbotMessage('trial_admin.end',['value'=>achbotTrialAdminTime($offer['ends_at'])])
+        achbotMessage('trial_admin.end',['value'=>achbotTrialAdminTime($offer['ends_at'])]),
+        ...$extra
     ];
+    $tail=achbotPromotionLiteralExcerpt("\n".implode("\n",$lines),achbotPromotionMessageRoom($heading));
+    return [$heading.achbotGroupHtml($tail),achbotPromotionKeyboard($rows)];
 }
 function achbotTrialAdminDetail(array $offer,array $state): array {
-    $lines=achbotTrialAdminLines($offer);
     $token=$state['token'];$rows=[];
     if ($offer['status']==='open')
         $rows[]=[achbotPromotionButton(achbotMessage('trial_admin.pause'),'promoTrial_'.$token.'_pause')];
@@ -67,12 +73,13 @@ function achbotTrialAdminDetail(array $offer,array $state): array {
     $rows[]=[achbotPromotionButton(achbotMessage('trial_admin.preview'),'promoTrial_'.$token.'_preview')];
     $rows[]=[achbotPromotionButton(achbotMessage('trial_admin.report'),'promoTrial_'.$token.'_report')];
     $rows[]=[achbotPromotionButton(achbotMessage('trial_admin.back'),'promoTrial_'.$token.'_back')];
-    return achbotGroupViewText('#'.$offer['id'],$lines,$rows);
+    return achbotTrialAdminView('#'.$offer['id'],$offer,$rows);
 }
 const ACHBOT_TRIAL_FIELDS=['name','group','server','plan','volume','duration','eligibility','priority','start','end'];
 function achbotTrialAdminWizard(?array $offer): array {
     return ['trial_admin'=>true,'draft'=>['mode'=>'trial_admin'],'screen'=>'wizard','field'=>'name',
         'id'=>$offer===null?null:(int)$offer['id'],'revision'=>$offer['revision']??null,
+        'name_emoji'=>$offer===null?[]:Authored::get('trial',(int)$offer['id'],'name'),
         'terms'=>$offer===null?[]:achbotTrialAdminTerms($offer),'token'=>bin2hex(random_bytes(8))];
 }
 function achbotTrialAdminPickerItems(mysqli $db,array $state): array {
@@ -153,12 +160,15 @@ function achbotTrialAdminWizardView(mysqli $db,array $state): array {
     $rows[]=[achbotPromotionButton(achbotMessage('trial_admin.back'),'promoTrial_'.$token.'_back')];
     return achbotGroupViewText($prompt,$lines,$rows);
 }
-function achbotTrialAdminWizardInput(mysqli $db,array $state,string $input,int $now): array {
+function achbotTrialAdminWizardInput(mysqli $db,array $state,string $input,int $now,?object $message=null): array {
     $field=$state['field'];$input=trim($input);$terms=$state['terms'];
     switch ($field) {
         case 'name':
             if ($input==='' || !mb_check_encoding($input,'UTF-8') || mb_strlen($input,'UTF-8')>255)
                 throw new InvalidArgumentException('trial_offer_terms');
+            $icons=Authored::capture($message,$input);
+            if ($icons!==($state['name_emoji']??[])) $state['changed']=true;
+            $state['name_emoji']=$icons;
             $terms['name']=$input;break;
         case 'group':
             $id=achbotPromotionInputInt($input,1);$group=achbotSegmentRead($db,$id,$now);
@@ -209,12 +219,12 @@ function achbotTrialAdminWizardNextView(mysqli $db,array $state,array $next,?arr
         'eligibility'=>achbotMessage('trial_admin.change_eligibility'),'priority'=>achbotMessage('trial_admin.change_priority'),
         'start'=>achbotMessage('trial_admin.change_start')] as $field=>$label)
         $actions[]=achbotPromotionButton($label,'promoTrial_'.$next['token'].'_change_'.$field);
-    return achbotGroupViewText(achbotMessage($state['id']===null?'trial_admin.create_notice':'trial_admin.edit_notice'),
-        achbotTrialAdminLines($display),[...array_chunk($actions,2),
+    return achbotTrialAdminView(achbotMessage($state['id']===null?'trial_admin.create_notice':'trial_admin.edit_notice'),
+        $display,[...array_chunk($actions,2),
             [achbotPromotionButton(achbotMessage('payment.customer_groups.save_draft'),'promoTrial_'.$next['token'].'_draft')],
             [achbotPromotionButton(achbotMessage('trial_admin.save_paused'),'promoTrial_'.$next['token'].'_save')],
             [achbotPromotionButton(achbotMessage('trial_admin.back'),'promoTrial_'.$next['token'].'_back')]
-        ]);
+        ],icons:$next['name_emoji']??[]);
 }
 function achbotTrialAdminAudienceLines(array $audience): array {
     $lines=[achbotMessage('trial_admin.audience_title')];
@@ -328,6 +338,7 @@ function achbotTrialAdminResumeDraft(array $cached,array $row): void {
     $offer=$d['id']===null?null:achbotTrialAdminRecord($connection,$d['id']);
     if ($offer && !hash_equals($offer['revision'],$d['revision'])) throw new DomainException('promotion_draft_target_changed');
     $next=achbotTrialAdminWizard($offer);
+    $next['name_emoji']=$d['name_emoji']??$next['name_emoji'];
     $next['terms']=$d['terms'];$next['field']=$d['field'];
     if ($next['field']===null) $next['screen']='save';
     $next['working_key']=$row['draft_key'];$next['saved_revision']=$row['revision'];
@@ -369,7 +380,7 @@ function achbotTrialAdminRoute(array $cached,?array $state,bool $callback,string
         if (!in_array($state['screen'],['wizard','save'],true) || !hash_equals($state['token'],$match[1]))
             throw new DomainException('trial_offer_stale');
         $draft=['mode'=>'trial','title'=>$state['terms']['name']??'']+
-            array_intersect_key($state,array_flip(['id','revision','terms','field']));
+            array_intersect_key($state,array_flip(['id','revision','terms','field','name_emoji']));
         $working=achbotPromotionWorkingState($draft);
         if (isset($state['working_key'])) {
             $working['working_key']=$state['working_key'];$working['saved_revision']=$state['saved_revision'];
@@ -422,7 +433,7 @@ function achbotTrialAdminRoute(array $cached,?array $state,bool $callback,string
             $offer=achbotTrialAdminRecord($connection,$state['id']);
             if (!hash_equals($offer['revision'],$state['revision'])) throw new DomainException('trial_offer_stale');
         }
-        $next=achbotTrialAdminWizardInput($connection,$state,$text,$now);
+        $next=achbotTrialAdminWizardInput($connection,$state,$text,$now,$GLOBALS['update']->message??null);
         $view=achbotTrialAdminWizardNextView($connection,$state,$next,$offer);
         if (!achbotPromotionEditorTransition($cached,$next)) throw new DomainException('trial_offer_stale');
         achbotPromotionEmit($view,false);return true;
@@ -504,10 +515,12 @@ function achbotTrialAdminRoute(array $cached,?array $state,bool $callback,string
                     throw new DomainException('promotion_draft_stale');
             }
             $updated=achbotTrialOfferWriteLocked($db,$actor,$primary,$state['id'],$state['revision'],$state['terms'],$now);
+            if (isset($state['name_emoji']))
+                Authored::store($db,'trial',(int)$updated['id'],'name',$state['name_emoji']);
             if (isset($saved)) achbotPromotionDraftCompleteLocked($db,$saved['draft_key'],$saved['revision'],
                 'apply',bin2hex(random_bytes(12)),(int)$updated['id']);
         })) throw new DomainException('trial_offer_stale');
-        achbotPromotionEmit(achbotGroupViewText(achbotMessage('trial_admin.saved_notice'),achbotTrialAdminLines($updated),[
+        achbotPromotionEmit(achbotTrialAdminView(achbotMessage('trial_admin.saved_notice'),$updated,[
             [achbotPromotionButton(achbotMessage('trial_admin.back'),'promoTrial_'.$resultState['token'].'_back')]
         ]),true);return true;
     }
@@ -547,8 +560,7 @@ function achbotTrialAdminRoute(array $cached,?array $state,bool $callback,string
             'resume'=>achbotMessage('trial_admin.opened_notice'),
             default=>achbotMessage('trial_admin.saved_notice')
         };
-        achbotPromotionEmit(achbotGroupViewText($notice,
-            achbotTrialAdminLines($updated),[
+        achbotPromotionEmit(achbotTrialAdminView($notice,$updated,[
             [achbotPromotionButton(achbotMessage('trial_admin.back'),'promoTrial_'.$resultState['token'].'_back')]
         ]),true);return true;
     }
@@ -561,18 +573,18 @@ function achbotTrialAdminRoute(array $cached,?array $state,bool $callback,string
     if ($m[2]==='resume' || $m[2]==='regrant') {
         if ($m[2]==='resume' && $offer['status']!=='paused') throw new DomainException('trial_offer_stale');
         $next=achbotTrialAdminState($offer,$m[2]);
-        $lines=achbotTrialAdminLines($offer);
+        $extra=[];
         $canConfirm=true;
         if ($m[2]==='resume') {
             $audience=achbotTrialOfferAudiencePreview($connection,(int)$offer['id'],$now,$state['revision']);
-            $lines=[...$lines,'',...achbotTrialAdminAudienceLines($audience)];
+            $extra=['',...achbotTrialAdminAudienceLines($audience)];
             $canConfirm=!$audience['unavailable'] && $audience['plan_available'];
             if (!$canConfirm) $next['screen']='resume_unavailable';
         }
         $rows=[];
         if ($canConfirm) $rows[]=[achbotPromotionButton(achbotMessage($m[2]==='resume'?'trial_admin.open_confirm':'trial_admin.round_confirm'),'promoTrial_'.$next['token'].'_confirm')];
         $rows[]=[achbotPromotionButton(achbotMessage('trial_admin.back'),'promoTrial_'.$next['token'].'_back')];
-        $view=achbotGroupViewText(achbotMessage($m[2]==='resume'?'trial_admin.open_notice':'trial_admin.round_notice'),$lines,$rows);
+        $view=achbotTrialAdminView(achbotMessage($m[2]==='resume'?'trial_admin.open_notice':'trial_admin.round_notice'),$offer,$rows,$extra);
         if (!achbotPromotionEditorTransition($cached,$next)) throw new DomainException('trial_offer_stale');
         achbotPromotionEmit($view,true);return true;
     }
@@ -581,8 +593,8 @@ function achbotTrialAdminRoute(array $cached,?array $state,bool $callback,string
     $rows=[];
     if ($m[2]==='pause') $rows[]=[achbotPromotionButton(achbotMessage('trial_admin.confirm'),'promoTrial_'.$next['token'].'_confirm')];
     $rows[]=[achbotPromotionButton(achbotMessage('trial_admin.back'),'promoTrial_'.$next['token'].'_back')];
-    $view=achbotGroupViewText($m[2]==='pause'?achbotMessage('trial_admin.pause_confirm'):achbotMessage('trial_admin.preview_prompt'),
-        $m[2]==='pause'?achbotTrialAdminLines($offer):[],$rows);
+    $view=$m[2]==='pause'?achbotTrialAdminView(achbotMessage('trial_admin.pause_confirm'),$offer,$rows):
+        achbotGroupViewText(achbotMessage('trial_admin.preview_prompt'),[],$rows);
     if (!achbotPromotionEditorTransition($cached,$next)) throw new DomainException('trial_offer_stale');
     achbotPromotionEmit($view,true);return true;
 }

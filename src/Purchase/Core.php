@@ -468,11 +468,11 @@ function achbotPurchaseCardDescription(array $parts,?int $budget=null,array $ico
 }
 /** The contextual header uses the same eligible catalogue facts as its plans. */
 function achbotCatalogueContextRow(array $plan): array {
-    return [[
-        'text'=>achbotMessage('purchase.catalogue.context_header',[
-            'service'=>$plan['server_title'],'category'=>$plan['category_title']]),
-        'callback_data'=>'wizwizch',
-    ]];
+    // Only the first field can own Telegram's single leading Inline icon.
+    $service=$plan['server_title'];
+    $text=achbotMessage('purchase.catalogue.context_header',[
+        'service'=>$service,'category'=>$plan['category_title']]);
+    return [Authored::button($text,Authored::get('server',(int)$plan['server_id']),$service)+['callback_data'=>'wizwizch']];
 }
 function achbotCatalogueContextHtml(?string $service,?string $category,array $plan=[]): string {
     $unknown=achbotMessage('purchase.catalogue.context_unknown');
@@ -494,8 +494,7 @@ function achbotCataloguePlanPresentation(array $plan,int $price,?array $offer,?a
     $marker=$fact!==null?'🎁 ':($hasDetails?'📃 ':'');
     $final=$fact!==null?$fact['base']-$fact['saving']:$price;
     $suffix=$rates===null?' - '.achbotPurchaseCardMoney($final):'';
-    $label=$marker.$name.$suffix;
-    if (!$hasDetails) return ['label'=>$label,'prefix'=>$marker,'suffix'=>$suffix,'pages'=>[]];
+    if (!$hasDetails) return ['prefix'=>$marker,'suffix'=>$suffix,'pages'=>[]];
     $planId=(int)($plan['id']??0);
     $promoId=(int)($fact['id']??0);
     $title=achbotMessage('purchase.catalogue.detail_title',['name'=>Authored::html($name,Authored::get('plan',$planId))]);
@@ -527,7 +526,7 @@ function achbotCataloguePlanPresentation(array $plan,int $price,?array $offer,?a
         achbotPurchaseCardDescription($descriptions,null,[
             Authored::get('plan',$planId,'description'),
             Authored::get('promotion',$promoId,'public_description')])]);
-    return ['label'=>$label,'prefix'=>$marker,'suffix'=>$suffix,'pages'=>\AchBot\Subscription\Presentation\messageParts($body)];
+    return ['prefix'=>$marker,'suffix'=>$suffix,'pages'=>\AchBot\Subscription\Presentation\messageParts($body)];
 }
 
 function achbotCustomerPurchasePlans(mysqli $db,array $user,array $states,string $mode,int $actor,int $primary,?int $server=null,?int $category=null): array {
@@ -554,6 +553,12 @@ function achbotCatalogueDetailFacts(mysqli $db,array $user,array $state,int $act
         'days'=>achbotAgencyPrice($user,$state,$pid,$sid,(int)$state['dayPrice'])[0]]:null;
     return ['plan'=>$plan,'price'=>$price,'view'=>achbotCataloguePlanPresentation($plan,$price,$offer,$rates)];
 }
+function achbotCatalogueShortcutLabel(array $facts): string {
+    $view=$facts['view'];$plan=$facts['plan'];
+    return \AchBot\Subscription\Presentation\escape($view['prefix'])
+        .Authored::html($plan['title'],Authored::get('plan',(int)$plan['id']))
+        .\AchBot\Subscription\Presentation\escape($view['suffix']);
+}
 function achbotCatalogueDetailProjection(array $facts,string $mode,string $variant,int $page,bool $entry=false): array {
     $plan=$facts['plan'];$pid=(int)$plan['id'];$cid=(int)$plan['catid'];$sid=(int)$plan['server_id'];$view=$facts['view'];
     $back=$variant==='custom'?"selectCustomPlan{$cid}_{$sid}_{$mode}":"selectCategory{$cid}_{$sid}_{$mode}";
@@ -566,7 +571,7 @@ function achbotCatalogueDetailProjection(array $facts,string $mode,string $varia
     $keys[]=[['text'=>achbotMessage('legacy_buttons.back_button'),'callback_data'=>$back]];
     $body=$view['pages'][$page]??($entry && $page===0?
         achbotPurchaseCardSections([achbotCatalogueContextHtml($plan['server_title'],$plan['category_title'],$plan),
-            \AchBot\Subscription\Presentation\escape($view['label'])]):achbotMessage('purchase.catalogue.details_changed'));
+            achbotCatalogueShortcutLabel($facts)]):achbotMessage('purchase.catalogue.details_changed'));
     return [$body,json_encode(['inline_keyboard'=>$keys],JSON_THROW_ON_ERROR)];
 }
 
@@ -593,7 +598,7 @@ function achbotCataloguePlanShortcut(mysqli $db,array $user,array $state,int $ac
     }
     $keys[]=[['text'=>achbotMessage('legacy_buttons.back_to_main'),'callback_data'=>'navHome']];
     return [achbotPurchaseCardSections([achbotCatalogueContextHtml($facts['plan']['server_title'],$facts['plan']['category_title'],$facts['plan']),
-        \AchBot\Subscription\Presentation\escape($facts['view']['label']),
+        achbotCatalogueShortcutLabel($facts),
         achbotMessage('admin_settings.config.get_callback_from_command.message.ce7759512b')]),
         json_encode(['inline_keyboard'=>$keys],JSON_THROW_ON_ERROR)];
 }

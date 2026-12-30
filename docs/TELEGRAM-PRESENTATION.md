@@ -117,13 +117,21 @@ message stays intact. Native forwards and copies retain Telegram semantics.
   exact literal binds each byte-offset map to its source. A missing or
   mismatched map displays the literal. Identical labels can use different IDs.
   This includes server and plan labels, categories, plan descriptions,
-  custom menu entries and customer-facing offer copy. Ticket history keeps
-  the chosen category and staff reply icons bound to their original records.
+  custom menu entries and customer-facing offer copy. Trial drafts carry
+  name selections separately from their terms. Save them with the offer
+  and resolve them for display only, outside the quote and its callback.
+  When a trial name starts with 🎁, omit only the redundant template gift.
+  Show claim deadlines in Tehran local time without a timezone suffix.
+  Ticket history keeps the chosen category and staff reply icons bound to
+  their original records.
   Reports, URL destinations, provider identifiers and financial matching
   still use the original values. Editing plain text clears its selection.
 - A Rich label can carry multiple explicit choices. A new Inline control
   supports one leading custom icon with a non-empty remaining label.
-  Otherwise it keeps the original Unicode text. An explicit choice takes
+  Otherwise it keeps the original Unicode text. On a combined service and
+  category row, only the leading service can supply that icon. The category
+  stays literal there and keeps its own selection on its separate button
+  and in detail text. An explicit choice takes
   priority over automatic Outline mapping. No internal marker crosses the
   Bot API boundary. An already acknowledged keyboard remains authoritative.
 - Compose catalog fragments with `CatalogOffsets::join`, substitute literal

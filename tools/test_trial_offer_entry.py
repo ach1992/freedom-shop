@@ -2,6 +2,7 @@
 """Isolated trial entry, campaign recheck and simultaneous admission."""
 import concurrent.futures
 import json
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -15,6 +16,7 @@ mysqli_report(MYSQLI_REPORT_ERROR|MYSQLI_REPORT_STRICT);
 require $argv[1].'/src/Purchase/TrialOfferEntry.php';
 require $argv[1].'/src/Presentation/MainMenu.php';
 $db=new mysqli('localhost','root','',$argv[3],0,$argv[2]);
+$connection=$db;
 $db->set_charset('utf8mb4');
 $db->query('SET SESSION innodb_lock_wait_timeout=10');
 $a=json_decode($argv[4],true,512,JSON_THROW_ON_ERROR);
@@ -51,6 +53,17 @@ try {
         })(),
         'quote'=>$quote(),
         'campaign'=>achbotTrialOfferCampaignEntry($db,$uid,$a['offer'],$a['broadcast'],$a['message']),
+        'wire'=>(function() use ($quote,$uid,$a) {
+            $GLOBALS['achbotTelegramPresentation']=['premium_emoji_enabled'=>true,'premium_emoji_owner_id'=>9001,
+                'catalog_emoji_enabled'=>true,'premium_emoji_ids'=>['🎁'=>'77','📦'=>'78','📅'=>'79','⏳'=>'80','👇'=>'81']];
+            [$body,$keys]=achbotTrialOfferEntryView($quote(),$uid,$a['broadcast'],$a['message'],$a['campaign']);
+            $packet=['text'=>$body,'parse_mode'=>'HTML','reply_markup'=>$keys];
+            $sent=[];
+            foreach ([true,false,true] as $premium)
+                \AchBot\Telegram\Presentation\dispatch('sendMessage',$packet,
+                    static function($p) use (&$sent) {$sent[]=$p;return null;},static fn()=>$premium);
+            return $sent;
+        })(),
         'view'=>achbotTrialOfferEntryView($quote(),$uid,$a['broadcast']??0,$a['message']??0,$a['campaign']??0),
         'claim'=>achbotTrialOfferEntryClaim($db,$uid,$a['offer'],$a['broadcast']??0,$a['message']??0,$a['token']),
         'menu'=>json_decode(achbotMainMenuForContext($db,['isAdmin'=>false,'is_agent'=>0,'freetrial'=>$a['trial']],
@@ -153,12 +166,37 @@ def check():
                 assert 'unavailable' in call('campaign', offer=1, broadcast=42, message=777)['error']
                 quote = call('campaign', offer=2, broadcast=42, message=777)
                 assert quote['quote']['volume_bytes'] == 2147483648 and quote['campaign_id'] == 1
+                sql("UPDATE trial_offers SET name='🎁 <&> 🎁' WHERE id=2")
+                original = call('quote')
+                binding = dict(broadcast=42, message=777, campaign=1)
+                plain, actions = call('view', **binding)
+                sql("""INSERT INTO setting(type,value) VALUES('emoji:trial:2:name',
+                    JSON_OBJECT('hash',SHA2('🎁 <&> 🎁',256),'icons',JSON_OBJECT('0','41','9','42')))""")
+                decorated, same_actions = call('view', **binding)
+                assert original==call('quote') and actions==same_actions
+                assert '<tg-emoji emoji-id="41">🎁</tg-emoji> &lt;&amp;&gt; <tg-emoji emoji-id="42">🎁</tg-emoji>' in decorated
+                active, expired, restored = call('wire', **binding)
+                assert active == restored and expired['text']==plain
+                def ids(packet):
+                    return re.findall(r'emoji-id="(\d+)"',packet['text'])
+                assert ids(active)==['41','42','78','79','80','81']
+                assert plain.splitlines()[0]=='<b>🎁 &lt;&amp;&gt; 🎁</b>'
+                assert [line[0] for line in plain.splitlines()[1:] if line]==['📦','📅','⏳','👇']
+                assert active['reply_markup']==expired['reply_markup']==actions
+                sql("UPDATE trial_offers SET name='B 🎁' WHERE id=2")
+                active, expired, restored = call('wire', **binding)
+                assert ids(active)==['77','78','79','80','81'] and restored==active
+                assert expired['text'].splitlines()[0]=='<b>🎁 B 🎁</b>'
+                sql("UPDATE trial_offers SET name='B' WHERE id=2")
                 body, keyboard = call('view')
+                assert 'tg-emoji' not in body
                 keyboard = json.loads(keyboard)
                 assert '2' in body and '2 ساعت' in body
                 assert len(keyboard['inline_keyboard'][0][0]['callback_data'].encode()) <= 64
                 body_a, keyboard_a = call('view', user=9002)
                 assert '500' in body_a and '12 ساعت' in body_a and '&lt;offer&gt;' in body_a
+                assert '2033-05-18 07:03:20' in body_a and 'Asia/Tehran' not in body_a
+                assert 'بدون مهلت مشخص' in body and 'Asia/Tehran' not in body
                 def callbacks(menu):
                     return [b['callback_data'] for row in menu['inline_keyboard'] for b in row if 'callback_data' in b]
                 assert 'trialOffer' in callbacks(call('menu', user=9002, trial='used', public='off'))

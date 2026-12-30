@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
+use AchBot\Telegram\Presentation\Authored;
 require_once __DIR__.'/AccountDetails.php';
 require_once __DIR__.'/../Purchase/Core.php';
 require_once __DIR__.'/../Admin/Access.php';
@@ -50,13 +51,13 @@ function achbotChangePlanKeyboard(mysqli $db,array $order,array $states,string $
                 achbotMessage('purchase.catalogue.context_unknown').' (#'.$cat.')','rows'=>[]];
         }
         [$price]=achbotAgencyPrice($owners[0],$states,$planId,(int)$order['server_id'],(int)$plan['price']);
-        $groups[$cat]['rows'][]=[['text'=>$plan['title'].' - '.achbotPurchaseCardMoney($price),
-            'callback_data'=>'confirmChangePlan_'.$orderId.'_'.$planId]];
+        $groups[$cat]['rows'][]=[Authored::label('plan',$planId,$plan['title'],'',' - '.achbotPurchaseCardMoney($price))
+            +['callback_data'=>'confirmChangePlan_'.$orderId.'_'.$planId]];
     }
     ksort($groups,SORT_NUMERIC);
     $rows=[];
-    foreach ($groups as $group) {
-        $rows[]=[['text'=>$group['heading'],'callback_data'=>'wizwizch']];
+    foreach ($groups as $cat=>$group) {
+        $rows[]=[Authored::label('category',$cat,$group['heading'])+['callback_data'=>'wizwizch']];
         array_push($rows,...$group['rows']);
     }
     $hasPlans=$rows!==[];
