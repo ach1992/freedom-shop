@@ -4,6 +4,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(40
 use AchBot\Telegram\Presentation\CatalogOffsets;
 
 require_once __DIR__.'/FollowupOutbox.php';
+require_once __DIR__.'/../Telegram/Markup.php';
 require_once __DIR__.'/DeliveryRetention.php';
 require_once __DIR__.'/ReceiptReports.php';
 require_once __DIR__.'/../Presentation/MainMenu.php';
@@ -320,7 +321,8 @@ function achbotServiceResolutionCustomerContent(array $op,array $e): array {
             achbotMessageHtml('automatic_gateway_review.resolution_buy_notice',$values):
             achbotMessageHtml('automatic_gateway_review.resolution_refunded_notice',
                 ['id'=>$id,'amount'=>$values['amount']]));
-    return ['text'=>$text,'keys'=>null,'mode'=>'HTML'];
+    $keys=$op['kind']==='BUY' && $op['resolution_kind']==='refunded'?\AchBot\Telegram\Markup\evidenceHome():null;
+    return ['text'=>$text,'keys'=>$keys,'mode'=>'HTML'];
 }
 function achbotServiceStageResolutionReportsLocked(mysqli $db,array $op,array $quote,int $primary): void {
     $e=achbotServiceResolutionEvidenceLocked($db,$op,$quote);
@@ -329,6 +331,7 @@ function achbotServiceStageResolutionReportsLocked(mysqli $db,array $op,array $q
     $content=achbotServiceResolutionCustomerContent($op,$e);
     achbotFollowupStoreLocked($db,null,$id,$stage,'service_customer','send',
         (string)$op['userid'],null,$e['fingerprint'],$content);
+    $content['keys']=null; // Home belongs only to the customer receipt.
     $content['text']=CatalogOffsets::join("\n",[$content['text'],achbotMessageHtml('automatic_gateway_review.resolution_admin_context',[
         'user'=>$op['userid'],'actor'=>$op['resolved_by']])]);
     $q=$quote['request'];
@@ -359,7 +362,9 @@ function achbotServiceStageResolutionReportsLocked(mysqli $db,array $op,array $q
         null,null,[$funding['actor']]);
 }
 
-function achbotServiceReportValidateLocked(mysqli $db,array $op,array $quote,array $r): ?array {
+function achbotServiceReportValidateLocked(mysqli $db,array $op,array $quote,array $r,?array &$rich=null): ?array {
+    $rich=null;
+    $project= ($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true;
     if ($r['pay_row_id']!==null || (int)$r['service_operation_id']!==(int)$op['id']) return null;
     // Continuations are independently sealed admin report events; never
     // treat a continuation as a customer packet or receipt edit.
@@ -383,7 +388,14 @@ function achbotServiceReportValidateLocked(mysqli $db,array $op,array $quote,arr
         } elseif (!achbotFollowupAdminReportAllowed($db,$r,(int)$op['resolved_by'],'payments',
             [achbotServiceFundingReceiptLocked($db,$op)['entry']['actor']??0])) return null;
         $e=achbotServiceResolutionEvidenceLocked($db,$op,$quote);
-        return achbotFollowupDecodePacket($db,null,$r,$e['fingerprint']);
+        $packet=achbotFollowupDecodePacket($db,null,$r,$e['fingerprint']);
+        if ($project && $r['role']==='service_customer' && $packet!==null && $op['kind']==='BUY' &&
+            $op['resolution_kind']==='refunded' && $packet['mode']==='HTML' &&
+            $packet['text']===achbotServiceResolutionCustomerContent($op,$e)['text']) {
+            require_once __DIR__.'/../Presentation/Payment.php';
+            $rich=\AchBot\Presentation\Payment\purchaseResolution((int)$op['id'],$e,$packet['text']);
+        }
+        return $packet;
     }
     if ($stage==='service_funded') {
         $funding=achbotServiceReportFundingLocked($db,$op,$quote);
@@ -417,5 +429,10 @@ function achbotServiceReportValidateLocked(mysqli $db,array $op,array $quote,arr
         if ($r['role']!=='service_customer' || $recipient!==(string)(int)$op['userid']) return null;
     } else return null;
     $fingerprint=achbotServiceReportFingerprintLocked($db,$op,$quote,$r['stage']);
-    return achbotFollowupDecodePacket($db,null,$r,$fingerprint);
+    $packet=achbotFollowupDecodePacket($db,null,$r,$fingerprint);
+    if ($project && $packet!==null && $r['stage']==='auto_renewal_low_wallet') {
+        require_once __DIR__.'/../Presentation/Payment.php';
+        $rich=\AchBot\Presentation\Payment\automaticRenewal($packet,achbotServiceAutoRenewNoticeValues($db,$op,$quote,true),true);
+    }
+    return $packet;
 }

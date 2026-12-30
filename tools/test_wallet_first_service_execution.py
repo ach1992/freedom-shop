@@ -65,7 +65,7 @@ function RandomString(...$args) {return bin2hex(random_bytes(10));}
 function getServerListKeys() {return '{}';}
 function alert(...$args) {$GLOBALS['fixtureAlerts'][]=$args;}
 function answerCallbackQuery(...$args) {$GLOBALS['fixtureAlerts'][]=$args;}
-function fixtureDeliverySend(string $kind,int $uid,?string $text,?string $keys,?string $mode,$photo=null) {
+function fixtureDeliverySend(string $kind,int $uid,string|array|null $text,?string $keys,?string $mode,$photo=null) {
     global $db,$x;
     $ctx=$GLOBALS['achbotTelegramDiagnosticContext'];
     if ((int)achbotProviderRow($db,'SELECT @@in_transaction AS tx')['tx']!==0)
@@ -102,6 +102,11 @@ function fixtureDeliverySend(string $kind,int $uid,?string $text,?string $keys,?
         }
         $GLOBALS['fixturePhotoPaths'][]=$path;
         $qr=$part['qr'];
+    } elseif (is_array($text)) {
+        if (($x['rich_notice']??'')!=='automatic_renewal' || $part['keys']!==$keys || $part['mode']!==$mode ||
+            count($text['blocks'][1]['cells'])!==7 || $text['is_rtl']!==false)
+            throw new RuntimeException('fixture_renewal_wire');
+        $text=json_encode($text,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
     } elseif ($part['text']!==$text || $part['keys']!==$keys || $part['mode']!==$mode)
         throw new RuntimeException('fixture_text_wire');
     $s=achbotProviderStatement($db,'INSERT INTO fixture_telegram(intent_id,user_id,part_no,kind,qr,caption,keys_json,mode)
@@ -142,7 +147,8 @@ function sendMessage($text,$keys=null,$mode=null,$uid=null) {
         if (is_array($text)) {
             $receipt=!empty($x['rich_receipt']) && $d['stage']==='receipt_admitted' && (int)$uid===1001;
             $reward=isset($x['reward_recipient']) && $d['stage']==='wallet_movement' && (int)$uid===$x['reward_recipient'];
-            if (!$receipt && !$reward)
+            $notice=isset($x['rich_notice']) && $x['rich_notice']===$d['stage'] && $x['id']===(int)$fid;
+            if (!$receipt && !$reward && !$notice)
                 throw new RuntimeException('fixture_unexpected_rich_delivery');
             $text=json_encode($text,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
         }
@@ -244,6 +250,7 @@ $db=new mysqli('localhost','root','',$argv[3],0,$argv[2]);
 if (!$db->set_charset('utf8mb4')) throw new RuntimeException('fixture_charset');
 $connection=$db;$GLOBALS['admin']=9001;
 $x=json_decode($argv[5],true,512,JSON_THROW_ON_ERROR);
+if (isset($x['rich_notice'])) $GLOBALS['achbotTelegramPresentation']=['rich_customer_enabled'=>true];
 if ($x['short_lock_timeout']??false) $db->query('SET SESSION innodb_lock_wait_timeout=2');
 if ($x['read_committed']??false) $db->query('SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED');
 if ($x['qr_local_fail']??false) {
@@ -4089,8 +4096,9 @@ DELIMITER ;
                 loser=alias if owner_order==ao else ao
                 assert php(mode,'auto',order=loser,owner=9002 if loser==alias else 1001)['status']=='ineligible'
                 did=int(sql(f"SELECT id FROM payment_delivery_intents WHERE service_operation_id={winner}"))
-                assert php(mode,'deliver',id=did)=='acknowledged'
-                assert sql(f"SELECT COUNT(*) FROM fixture_telegram WHERE intent_id={did} AND user_id={uid} AND caption LIKE '%rn_%'")=='1'
+                assert php(mode,'deliver',id=did,rich_notice='automatic_renewal')=='acknowledged'
+                assert php(mode,'deliver',id=did,rich_notice='automatic_renewal')=='acknowledged'
+                assert sql(f"SELECT COUNT(*) FROM fixture_telegram WHERE intent_id={did} AND user_id={uid} AND caption LIKE '%rn_%' AND JSON_VALID(caption)")=='1'
                 assert_details_button(did,owner_order)
                 reports=sql(f"SELECT id,role,pay_row_id FROM payment_followup_intents WHERE service_operation_id={winner} ORDER BY id").splitlines()
                 assert len(reports)==2 and all(x.endswith('\tNULL') for x in reports),reports
@@ -4175,9 +4183,12 @@ DELIMITER ;
                 assert php(mode,'followup',id=notice)=='not_due'
                 assert sql(f"SELECT COUNT(*) FROM fixture_followup WHERE intent_id={notice}")=='1'
                 sql(f"UPDATE payment_followup_intents SET next_attempt_at=NOW(6) WHERE id={notice}")
-                assert php(mode,'followup',id=notice)=='acknowledged'
+                assert php(mode,'followup',id=notice,rich_notice='auto_renewal_low_wallet')=='acknowledged'
                 assert php(mode,'followup',id=notice)=='acknowledged'
                 assert sql(f"SELECT COUNT(*) FROM fixture_followup WHERE intent_id={notice} AND recipient='1001'")=='2'
+                raw,keys=sql(f"SELECT HEX(text),HEX(keys_json) FROM fixture_followup WHERE intent_id={notice} ORDER BY id DESC LIMIT 1").split('\t')
+                assert len(json.loads(bytes.fromhex(raw))['blocks'][1]['cells'])==4
+                assert [b['callback_data'] for b in json.loads(bytes.fromhex(keys))['inline_keyboard'][0]]==['mySubscriptions','increaseMyWallet']
                 cases.append(mode+'_followup_definite_permission_failure_automatic_recovery')
                 # A later intentional re-enable can still renew the original cycle.
                 sql(f"UPDATE orders_list SET autoRenew='on' WHERE id={lo}")
@@ -4606,7 +4617,10 @@ DELIMITER ;
                 assert sql(f"SELECT COUNT(*) FROM fixture_followup WHERE intent_id={rid}")=='1'
                 assert_referral_report(op,rid)
                 rid=int(targets['referral_inviter'])
-                assert php(mode,'followup',id=rid,unknown_ack=True)=='unknown'
+                assert php(mode,'followup',id=rid,rich_notice='referral_reward',unknown_ack=True)=='unknown'
+                raw,keys=sql(f"SELECT HEX(text),HEX(keys_json) FROM fixture_followup WHERE intent_id={rid} AND mode IS NULL").split('\t')
+                assert len(json.loads(bytes.fromhex(raw))['blocks'][0]['cells'])==3
+                assert json.loads(bytes.fromhex(keys))['inline_keyboard'][0][0]['callback_data']=='evidenceHome'
                 assert php(mode,'followup',id=rid)=='unknown'
                 assert sql(f"SELECT COUNT(*) FROM fixture_followup WHERE intent_id={rid}")=='1'
                 preview=php(mode,'preview_followup',id=rid,actor=9001)
@@ -6849,7 +6863,10 @@ DELIMITER ;
                 assert result['status']=='refunded' and result['retained']==40,result
                 resolved=page_dispositions(partial,'service_resolution')
                 customer=int(sql(f"SELECT id FROM payment_followup_intents WHERE service_operation_id={partial} AND stage='service_resolution' AND role='service_customer'"))
-                assert php(mode,'followup',id=customer)=='acknowledged'
+                assert php(mode,'followup',id=customer,rich_notice='service_resolution')=='acknowledged'
+                raw,keys=sql(f"SELECT HEX(text),HEX(keys_json) FROM fixture_followup WHERE intent_id={customer}").split('\t')
+                assert len(json.loads(bytes.fromhex(raw))['blocks'][1]['cells'])==3 and '40' in bytes.fromhex(raw).decode()
+                assert json.loads(bytes.fromhex(keys))['inline_keyboard'][0][0]['callback_data']=='evidenceHome'
                 resolved[customer]='projection';age_followups(partial,resolved)
                 audit_followups(mode,partial,resolved,'service_partial_refund_continuation_and_customer')
                 cases.append('terminal_service_continuations_and_partial_refund_exact_original_deduplication')

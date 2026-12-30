@@ -1,8 +1,7 @@
 <?php
 /** AChBot common warning/grace/deletion lifecycle for every supported provider. */
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
-require_once __DIR__.'/../../messages/loader.php';
-require_once __DIR__.'/../Panel/ServiceLifecycle.php';
+require_once __DIR__.'/WarningText.php';
 require_once __DIR__.'/../Purchase/OrderWrites.php';
 
 $time=time();$limit=100;
@@ -25,10 +24,7 @@ foreach ($batch as $order) {
     if (in_array($next,[0,-2],true) && $policy['warning']!=='') {
         $delivered=true;
         if ((int)$order['amount']!==0 || $imported) {
-            $reason=$policy['warning']==='time'?
-                achbotMessage('notifications.warnings.send.1e5349d9b2'):
-                achbotMessage('notifications.warnings.send.0458ad0612');
-            $msg=achbotMessage('notifications.warnings.msg.804056ecc4',['remark'=>htmlspecialchars($remark,ENT_QUOTES,'UTF-8'),'send'=>$reason]);
+            $msg=achbotServiceWarningText($remark,$observation,$policy,$time);
             try {
                 $response=sendMessage($msg,json_encode(['inline_keyboard'=>[[
                     ['text'=>\achbotMessage('legacy_buttons.my_subscriptions'),'callback_data'=>'mySubscriptions'],

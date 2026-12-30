@@ -421,8 +421,14 @@ function achbotFollowupValidateLocked(mysqli $db,array $pay,array $r,?array &$ri
     }
     if (isset($r['service_operation_id'])) {
         require_once __DIR__.'/ServicePurchaseReferral.php';
-        if (!achbotServiceReferralReportValid($db,$pay,$r)) return null;
-        return achbotFollowupDecodePacket($db,$pay,$r);
+        if (!achbotServiceReferralReportValid($db,$pay,$r,$credit)) return null;
+        $packet=achbotFollowupDecodePacket($db,$pay,$r);
+        if ($packet!==null && $credit!==null && ($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true &&
+            ($packet['mode']??null)===null && $packet['text']===achbotPurchaseReferralNotice(...$credit)) {
+            require_once __DIR__.'/../Presentation/Payment.php';
+            $rich=\AchBot\Presentation\Payment\referral(...$credit);
+        }
+        return $packet;
     }
     // Historical approved-purchase/edit and referral notices are evidence
     // only. Current service and receipt reports have their own validators.
@@ -665,7 +671,7 @@ function achbotFollowupDispatchOne(mysqli $db,int $id,int $actor=0,?string $conf
             $packet=$ref!==null?achbotOperationalReportValidateLocked($db,$r):
                 ($walletId!==null?achbotWalletReportValidateLocked($db,$wallet,$r):
                 ($payId>0?achbotFollowupValidateLocked($db,$pay,$r,$rich):
-                achbotServiceReportValidateLocked($db,$op,$quote,$r)));
+                achbotServiceReportValidateLocked($db,$op,$quote,$r,$rich)));
             if ($walletId!==null && $r['role']==='customer' && $packet!==null &&
                 ($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true) {
                 require_once __DIR__.'/../Presentation/Payment.php';
@@ -746,8 +752,8 @@ function achbotFollowupDispatchOne(mysqli $db,int $id,int $actor=0,?string $conf
         $target=str_starts_with($wire['recipient'],'@')?$wire['recipient']:(int)$wire['recipient'];
         $mode=($packet['mode']??null)==='plain'?null:$packet['mode'];
         if ($rich!==null && $wire['action']==='send' && !isset($packet['photo'])) {
-            $result=CatalogOffsets::duringDelivery($packet,static function() use($packet,$target,&$rich) {
-                return \AchBot\Presentation\Payment\send($packet['text'],$packet['keys']??null,$target,$rich);
+            $result=CatalogOffsets::duringDelivery($packet,static function() use($packet,$target,&$rich,$mode) {
+                return \AchBot\Presentation\Payment\send($packet['text'],$packet['keys']??null,$target,$rich,$mode);
             });
         } else $result=CatalogOffsets::duringDelivery($packet,static fn()=>match($wire['action']) {
             'edit_keys'=>editKeys((string)$packet['text'],$wire['message'],$target),

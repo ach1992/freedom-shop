@@ -23,6 +23,7 @@ error_reporting(E_ALL);
 require $argv[1].'/tools/source_scan.php';
 require $argv[1].'/messages/loader.php';
 require $argv[1].'/src/Admin/InstanceContent.php';
+require $argv[1].'/src/Telegram/Markup.php';
 $events=[];
 function sendMessage(...$args) {
     $GLOBALS['events'][] = $args;
@@ -126,6 +127,8 @@ def verify(rows: list[dict]) -> int:
                     continue
                 if i==2:
                     assert len(args)==4 and isinstance(args[3],int)
+                    button,=json.loads(args[1])['inline_keyboard']
+                    assert len(button)==1 and button[0]['callback_data']=='evidenceHome'
                 else:
                     assert len(args)==3 and args[1]=='fixture-remove-keyboard'
             else:
