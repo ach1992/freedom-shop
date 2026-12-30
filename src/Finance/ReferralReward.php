@@ -7,6 +7,8 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     http_response_code(404);
     exit;
 }
+use AchBot\Telegram\Presentation\CatalogOffsets;
+
 require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
 
 
@@ -49,11 +51,11 @@ function achbotPurchaseReferralStageReportsLocked(mysqli $db,array $pay,int $buy
     // Use the original award ledger once; payment and service references
     // also have exactly one home in the operator report.
     $wallet=achbotWalletReportEntryLocked($db,$walletId);
-    $operatorMsg=achbotMessage('operational_reports.purchase_referral_title')."\n".
-        achbotMessageHtml('operational_reports.purchase_referral_buyer',['user'=>$buyer])."\n".
-        achbotWalletReportFacts($wallet,true)."\n".
-        achbotMessageHtml('operational_reports.source_reference',['reference'=>'P'.$payId.' / '.$pay['hash_id'].' / svc_'.$serviceId]);
-    if ($creditActor>0) $operatorMsg.="\n".achbotMessageHtml('operational_reports.actor',['actor'=>$creditActor]);
+    $operatorMsg=CatalogOffsets::join("\n",[achbotMessage('operational_reports.purchase_referral_title'),
+        achbotMessageHtml('operational_reports.purchase_referral_buyer',['user'=>$buyer]),
+        achbotWalletReportFacts($wallet,true),
+        achbotMessageHtml('operational_reports.source_reference',['reference'=>'P'.$payId.' / '.$pay['hash_id'].' / svc_'.$serviceId])]);
+    if ($creditActor>0) $operatorMsg=CatalogOffsets::join("\n",[$operatorMsg,achbotMessageHtml('operational_reports.actor',['actor'=>$creditActor])]);
     achbotFollowupInsertLocked($db,$pay,'referral_reward','referral_inviter',
         'send',(string)$inviter,null,['text'=>$buyerMsg,'keys'=>null,'mode'=>null],$serviceId);
     achbotFollowupStageAdminReportLocked($db,$payId,$serviceId,'referral_reward',

@@ -2,6 +2,8 @@
 /** AChBot plan drafts: common product fields, native provider entitlement selection. */
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
 
+use AchBot\Telegram\Presentation\Authored;
+
 require_once __DIR__.'/Units.php';
 
 function achbotPlanWizardServer(mysqli $db,int $id,bool $lock=false): array {
@@ -43,7 +45,7 @@ function achbotPlanWizardView(mysqli $db,array $d): array {
     $v=$d['values'];achbotPlanWizardNativeDraft($v);$stage=$d['stage'];$keys=[];
     if ($stage==='category') {
         foreach (achbotManagementRows($db,'SELECT id,title FROM server_categories WHERE active=1 AND parent=0 ORDER BY id') as $row)
-            $keys[]=[['text'=>$row['title'],'callback_data'=>achbotManagementButton($d,'category',(string)$row['id'])]];
+            $keys[]=[Authored::label('category',(int)$row['id'],$row['title'])+['callback_data'=>achbotManagementButton($d,'category',(string)$row['id'])]];
         if (!$keys) return [achbotManagementText('no_categories'),[]];
     } elseif ($stage==='server') {
         foreach (achbotManagementRows($db,"SELECT i.id,i.title,c.type FROM server_info i JOIN server_config c ON c.id=i.id WHERE i.active=1 AND c.type IN (".achbotProviderSqlTypes().") ORDER BY i.id") as $row)
@@ -56,11 +58,11 @@ function achbotPlanWizardView(mysqli $db,array $d): array {
         return [achbotManagementText('plan_groups'),$keys];
     } elseif ($stage==='review') {
         $body=achbotManagementText('plan_review',[
-            'title'=>achbotManagementEscape($v['title']),'price'=>number_format($v['price']),
-            'category'=>achbotManagementEscape($v['category_name']),'server'=>achbotManagementEscape($v['server_name']),
+            'title'=>Authored::html($v['title'],$d['emoji']['title']??[]),'price'=>number_format($v['price']),
+            'category'=>Authored::html($v['category_name'],Authored::get('category',(int)$v['category'])),'server'=>Authored::html($v['server_name'],Authored::get('server',(int)$v['server'])),
             'days'=>achbotUnitLabel(achbotUnitEncode($v['duration_seconds'],'days'),'days'),
             'volume'=>achbotUnitLabel(achbotUnitEncode($v['volume_bytes'],'volume'),'volume'),
-            'description'=>achbotManagementEscape($v['description']),
+            'description'=>Authored::html($v['description'],$d['emoji']['description']??[]),
             'access'=>achbotManagementEscape(
                 achbotManagementSelectionSummary(array_column(array_filter($d['choices'],static fn($c)=>in_array($c['id'],$v['targets']??[],true)),'name')))]);
         $keys[]=[['text'=>achbotManagementText('confirm_plan'),'callback_data'=>achbotManagementButton($d,'save')]];

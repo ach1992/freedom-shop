@@ -14,6 +14,10 @@ function achbotDeliveryPartValid(array $part): bool {
     if (($part['kind']??null)==='qr')
         return array_keys($part)===['kind','qr','caption'] && is_string($part['qr']) &&
             $part['qr']!=='' && $part['caption']===null;
+    if (array_key_exists('catalog_offsets',$part)) {
+        if (!\AchBot\Telegram\Presentation\CatalogOffsets::validSnapshot($part['catalog_offsets'])) return false;
+        unset($part['catalog_offsets']);
+    }
     return ($part['kind']??null)==='text' && array_keys($part)===['kind','text','keys','mode'] &&
         is_string($part['text']) && $part['text']!=='' &&
         ($part['keys']===null || is_string($part['keys'])) && in_array($part['mode'],[null,'HTML'],true);

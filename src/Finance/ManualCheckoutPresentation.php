@@ -329,7 +329,7 @@ function achbotReceiptStaffCaption(mysqli $db,array $pay,string $mode,string $me
         'DAYS'=>$q===null?'':achbotUnitLabel($q['days'],'days'),
         'ACCOUNT-COUNT'=>$pay['agent_count'],'SERVERNAME'=>$q['labels']['server']??'',
         'INCREASE'=>$mode==='day'?($q['days']??''):($q['volume']??'')];
-    return strtr(achbotManualCaption($db,$pay,$template),
+    return \AchBot\Telegram\Presentation\CatalogOffsets::replace(achbotManualCaption($db,$pay,$template),
         array_map(static fn($v)=>htmlspecialchars((string)$v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'),$values));
 }
 

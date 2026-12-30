@@ -56,6 +56,7 @@ function achbotBroadcastSendContent(array $job,int $recipient,?string $keys=null
     // Preserve the operator's exact keyboard through every formatting fallback.
     $previous=$GLOBALS['achbotTelegramDiagnosticContext']??null;
     $GLOBALS['achbotTelegramDiagnosticContext']['exact_markup']=true;
+    unset($GLOBALS['achbotTelegramDiagnosticContext']['ordinary_sent']);
     try {
         return achbotBroadcastSendExact($job,$recipient,$keys,$fidelity);
     } finally {
@@ -80,9 +81,11 @@ function achbotBroadcastSendExact(array $job,int $recipient,?string $keys,?strin
     $payload=['chat_id'=>$recipient,$field=>$html,'parse_mode'=>'HTML','reply_markup'=>$keys];
     if ($media!==null) $payload[$media]=$job['file_id'];
     $res=bot($method,$payload);
+    $ordinarySent=!empty($GLOBALS['achbotTelegramDiagnosticContext']['ordinary_sent']);
+    if ($ordinarySent) $fidelity='emoji';
     if (!achbotBroadcastFormattingRejected($res)) return $res;
     $ordinary=preg_replace('~<tg-emoji emoji-id="[1-9][0-9]*">|</tg-emoji>~','',$html);
-    if (is_string($ordinary) && $ordinary!==$html) {
+    if (!$ordinarySent && is_string($ordinary) && $ordinary!==$html) {
         $payload[$field]=$ordinary;
         $res=bot($method,$payload);
         $fidelity='emoji';
@@ -90,6 +93,7 @@ function achbotBroadcastSendExact(array $job,int $recipient,?string $keys,?strin
     }
     $payload[$field]=is_string($job['text']??null)?$job['text']:html_entity_decode(strip_tags($html),ENT_QUOTES|ENT_HTML5,'UTF-8');
     unset($payload['parse_mode']);
+    $payload=\AchBot\Telegram\Presentation\Authored::project($payload,false,true);
     $fidelity='plain';
     return bot($method,$payload);
 }

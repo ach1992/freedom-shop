@@ -66,7 +66,8 @@ function replacePlaceholders(array $mainValues, array $botState, $userId = '', ?
                 foreach ($placeholders as $placeholder=>$replacement)
                     $replacements[$placeholder]=destinationText($replacement,$mode);
                 // A URL containing another placeholder word is still literal data.
-                $value=strtr($value,$replacements);
+                $value=class_exists(\AchBot\Telegram\Presentation\CatalogOffsets::class,false)?
+                    \AchBot\Telegram\Presentation\CatalogOffsets::replace($value,$replacements):strtr($value,$replacements);
             }
             $mainValues[$key] = $value;
         }

@@ -1,4 +1,6 @@
 <?php
+use AchBot\Telegram\Presentation\Authored;
+
 require_once __DIR__.'/../Presentation/Text.php';
 /** AChBot V7: immutable V6.1 purchase or plan route. */
 if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
@@ -40,7 +42,7 @@ if(in_array($data,['agentOneBuy','buySubscription','agentMuchBuy'],true)){
     }
     $keyboard=[];
     foreach($servers as $id=>$p){
-        $keyboard[] = [['text'=>$p['server_flag'].' '.$p['server_title'],'callback_data'=>"selectServer{$id}_{$buyType}"]];
+        $keyboard[] = [Authored::label('server',(int)$id,$p['server_title'],$p['server_flag'].' ')+['callback_data'=>"selectServer{$id}_{$buyType}"]];
     }
     $keyboard[] = [['text'=>\achbotMessage('legacy_buttons.back_to_main'),'callback_data'=>"navHome"]];
     $markup=json_encode(['inline_keyboard'=>$keyboard]);
@@ -58,7 +60,7 @@ if($data=='createMultipleAccounts' && ($from_id == $admin || $userInfo['isAdmin'
     }
     ksort($servers);$keyboard=[];
     foreach ($servers as $id=>$plan)
-        $keyboard[]=['text'=>$plan['server_flag'].' '.$plan['server_title'],'callback_data'=>'createAccServer'.$id];
+        $keyboard[]=Authored::label('server',(int)$id,$plan['server_title'],$plan['server_flag'].' ')+['callback_data'=>'createAccServer'.$id];
     $keyboard[] = ['text'=>\achbotMessage('legacy_buttons.back_to_main'),'callback_data'=>"managePanel"];
     $keyboard = array_chunk($keyboard,1);
     editText($message_id, \achbotMessage('legacy_messages.buy_sub_select_location'), json_encode(['inline_keyboard'=>$keyboard]));
@@ -77,7 +79,7 @@ if(preg_match('/\AcreateAccServer([1-9][0-9]*)\z/D',$data, $match) && ($from_id 
     } else {
         ksort($categories);$keyboard=[];
         foreach ($categories as $id=>$name)
-            $keyboard[]=['text'=>$name,'callback_data'=>"createAccCategory{$id}_{$sid}"];
+            $keyboard[]=Authored::label('category',(int)$id,$name)+['callback_data'=>"createAccCategory{$id}_{$sid}"];
         alert(\achbotMessage('legacy_messages.receive_categories'));
         $keyboard[] = ['text' => \achbotMessage('legacy_buttons.back_to_main'), 'callback_data' => "createMultipleAccounts"];
         $keyboard = array_chunk($keyboard,1);
@@ -97,7 +99,7 @@ if(preg_match('/\AcreateAccCategory([1-9][0-9]*)_([1-9][0-9]*)\z/D',$data,$match
         foreach($respd as $file){
             $id = $file['id'];
             $name = $file['title'];
-            $keyboard[] = ['text' => "$name", 'callback_data' => "createAccPlan{$id}"];
+            $keyboard[] = Authored::label('plan',(int)$id,$name)+['callback_data' => "createAccPlan{$id}"];
         }
         $keyboard[] = ['text' => \achbotMessage('legacy_buttons.back_to_main'), 'callback_data' => "createAccServer$sid"];
         $keyboard = array_chunk($keyboard,1);

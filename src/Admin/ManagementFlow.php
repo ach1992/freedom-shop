@@ -1,4 +1,6 @@
 <?php
+use AchBot\Telegram\Presentation\Authored;
+
 require_once __DIR__.'/Access.php';
 require_once __DIR__.'/IntentSafety.php';
 /** AChBot actor-owned management drafts; no global inactive server/plan rows. */
@@ -249,7 +251,11 @@ function achbotHandleManagement(): bool {
                 $saved=$draft['kind']==='server'?
                     achbotServerWizardAdvance($connection,$draft,$action,$value):
                     achbotPlanWizardAdvance($connection,$draft,$action,$value);
+                if (!$callback && in_array($before,['title','flag','description'],true))
+                    $draft['emoji'][$before]=Authored::capture($update->message,$draft['values'][$before]);
                 if (is_int($saved) && $saved>0) {
+                    foreach ($draft['emoji']??[] as $field=>$meta)
+                        if ($meta) Authored::store($connection,$draft['kind'],$saved,$field,$meta);
                     $kind=$draft['kind'];achbotManagementStore($connection,$actor,$actorRowId,null);
                     if (!achbotManagementCommit($connection)) throw new RuntimeException('management_commit_unknown');$begun=false;
                     achbotManagementHome($kind,$saved,achbotManagementText($kind.'_saved'));return true;
@@ -345,6 +351,8 @@ function achbotHandleManagementFields(): bool {
             $s=achbotManagementSql($connection,'DELETE FROM server_info WHERE id=?','i',[$entity]);
             $infoRemoved=$s->affected_rows;$s->close();
             if ($configRemoved!==1 || $infoRemoved!==1) throw new RuntimeException('management_stale');
+            foreach (['title','flag'] as $field)
+                Authored::store($connection,'server',$entity,$field,[]);
             if (!achbotManagementCommit($connection)) throw new RuntimeException('management_commit_unknown');$begun=false;
             $keys=getServerListKeys();
             editText((int)$update->callback_query->message->message_id,
@@ -384,6 +392,8 @@ function achbotHandleManagementFields(): bool {
             if ($column===null) throw new RuntimeException('management_input');
             $table=$context==='plan'?'server_plans':'server_info';
             achbotManagementSql($connection,"UPDATE $table SET $column=? WHERE id=?",'si',[(string)$input,$entity])->close();
+            if (in_array($column,['title','flag'],true))
+                Authored::store($connection,$context,$entity,$column,Authored::capture($update->message,$input));
             achbotManagementStore($connection,$actor,$actorRowId,null);
             if (!achbotManagementCommit($connection)) throw new RuntimeException('management_commit_unknown');$begun=false;
             achbotManagementHome($context,$entity,achbotManagementText($context==='plan'?'plan_updated':'settings_saved'));return true;

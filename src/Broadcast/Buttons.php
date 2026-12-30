@@ -103,7 +103,7 @@ function achbotBroadcastButtonMarkup(array $job,string $username,?string $token=
     foreach (achbotBroadcastButtonRows($job) as $row) {
         $buttons=[];
         foreach ($row as $b) {
-            $buttons[]=['text'=>$b['text']]+match($b['kind']) {
+            $buttons[]=\AchBot\Telegram\Presentation\Authored::button($b['text'],$b['emoji']??[])+match($b['kind']) {
                 'buy'=>['url'=>$base.($token===null?'buy':'buy_ad_'.$token)],
                 'plan'=>['url'=>$base.achbotPlanDestinationPayload($b['plan'],$b['category'],$token)],
                 'subs'=>['url'=>$base.'mysubs'],

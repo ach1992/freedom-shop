@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
+use AchBot\Telegram\Presentation\Authored;
+use AchBot\Telegram\Presentation\CatalogOffsets;
+
 require_once __DIR__.'/../Finance/CheckoutAdmission.php';
 require_once __DIR__.'/../Admin/InstanceContent.php';
 require_once __DIR__.'/../Telegram/Conversation.php';
@@ -247,8 +250,9 @@ function achbotCheckoutBenefitCard(array $view,bool $noMethod,bool $rejectionSho
     $title='<b>'.htmlspecialchars($title,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</b>';
     $plan=$view['plan'];$amount=(int)$pay['price'];
     $spec=[];
-    if ($buy) $spec[]=achbotCatalogueContextHtml($view['server_title']??null,$view['category']['title']??null);
-    $spec[]=achbotMessageHtml('payment.discounts.card_plan',['plan'=>$plan['title']]);
+    if ($buy) $spec[]=achbotCatalogueContextHtml($view['server_title']??null,$view['category']['title']??null,$plan);
+    $planId=(int)($plan['id']??$pay['plan_id']??0);
+    $spec[]=achbotMessage('payment.discounts.card_plan',['plan'=>Authored::html($plan['title'],Authored::get('plan',$planId))]);
     if ($q['quantity']>1)
         $spec[]=achbotMessageHtml('payment.discounts.card_quantity',['count'=>$q['quantity']]);
     [$units,$gifts]=achbotPurchaseCardUnits(achbotPromotionOriginalQuoteUnits($q),$q,true);
@@ -259,19 +263,20 @@ function achbotCheckoutBenefitCard(array $view,bool $noMethod,bool $rejectionSho
         $prices[]=achbotMessageHtml('purchase.catalogue.detail_base',['price'=>achbotPurchaseCardMoney($base)]);
     if ($campaign!==null) {
         $offerName=$campaign['terms']['config']['public_title']??achbotMessage('payment.discounts.public_offer');
+        $offerName=Authored::html($offerName,Authored::get('promotion',(int)($campaign['id']??0),'public_title'));
         if ($campaign['saving']>0)
-            $prices[]=achbotMessageHtml('payment.discounts.card_campaign',['name'=>$offerName,'saving'=>number_format($campaign['saving'])]);
+            $prices[]=achbotMessage('payment.discounts.card_campaign',['name'=>$offerName,'saving'=>number_format($campaign['saving'])]);
         else
-            $offers[]=achbotMessageHtml('purchase.catalogue.detail_offer',['name'=>$offerName]);
+            $offers[]=achbotMessage('purchase.catalogue.detail_offer',['name'=>$offerName]);
     }
     if ($coupon!==null) {
         $name=$coupon['terms']['config']['public_title']??null;
-        $args=['code'=>$coupon['terms']['code']];
-        if ($name!==null) $args['name']=$name;
+        $args=['code'=>htmlspecialchars($coupon['terms']['code'],ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8')];
+        if ($name!==null) $args['name']=Authored::html($name,Authored::get('promotion',(int)($coupon['id']??0),'public_title'));
         if ($coupon['saving']>0) {
             $args['saving']=number_format($coupon['saving']);
-            $prices[]=achbotMessageHtml($name===null?'payment.discounts.card_coupon':'payment.discounts.card_coupon_named',$args);
-        } else $offers[]=achbotMessageHtml($name===null?'payment.discounts.card_coupon_gift':'payment.discounts.card_coupon_gift_named',$args);
+            $prices[]=achbotMessage($name===null?'payment.discounts.card_coupon':'payment.discounts.card_coupon_named',$args);
+        } else $offers[]=achbotMessage($name===null?'payment.discounts.card_coupon_gift':'payment.discounts.card_coupon_gift_named',$args);
     }
     if ($q['quantity']>1&&!$methodOffers) {
         $qty=$q['quantity'];
@@ -292,19 +297,23 @@ function achbotCheckoutBenefitCard(array $view,bool $noMethod,bool $rejectionSho
             $rewardDescriptions[]=trim(($c['public_title']??'').' '.($c['public_description']??''));
     }
     if (isset($view['reward_progress'])) $offers[]=achbotCheckoutRewardProgressText($view['reward_progress']);
-    $msg=achbotPurchaseCardSections([$title,implode("\n",$spec),implode("\n",$offers),implode("\n",$prices)]);
+    $msg=achbotPurchaseCardSections([$title,CatalogOffsets::join("\n",$spec),CatalogOffsets::join("\n",$offers),CatalogOffsets::join("\n",$prices)]);
     $prompt=$amount===0?achbotMessage('payment.discounts.card_confirm'):
         ($noMethod?($rejectionShown?achbotMessage('payment.no_available_method'):achbotMessage('payment.discounts.no_monetary_method')):achbotMessage($buy?'payment.discounts.card_purchase_method':'payment.select_method'));
     if ($buy && (($campaign===null && $coupon===null) || (!$noMethod && $amount>0))) {
         $note=achbotInstanceMessage((array)($GLOBALS['botState']??[]),'purchase_note',(int)$pay['user_id']);
-        if ($note!=='') $prompt.="\n\n".$note;
+        if ($note!=='') $prompt=CatalogOffsets::appendLiteral($prompt,"\n\n".$note);
     }
     $description=achbotPurchaseCardDescription([
         ...$rewardDescriptions,
         $buy?(string)$plan['descr']:'',
         $campaign['terms']['config']['public_description']??'',
         $coupon['terms']['config']['public_description']??'',
-    ],4096-\AchBot\Subscription\Presentation\textLength($msg."\n\n\n\n".$prompt));
+    ],4096-\AchBot\Subscription\Presentation\textLength($msg."\n\n\n\n".$prompt),[
+        count($rewardDescriptions)=>Authored::get('plan',$planId,'description'),
+        Authored::get('promotion',(int)($campaign['id']??0),'public_description'),
+        Authored::get('promotion',(int)($coupon['id']??0),'public_description')
+    ]);
     return achbotPurchaseCardSections([$msg,$description,$prompt]);
 }
 

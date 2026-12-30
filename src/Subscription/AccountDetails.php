@@ -1,6 +1,9 @@
 <?php
 /** Shared native order details and guarded customer/administrator actions. */
 namespace AchBot\Subscription\AccountDetails;
+use AchBot\Telegram\Presentation\Authored;
+use AchBot\Telegram\Presentation\CatalogOffsets;
+
 require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
 require_once __DIR__.'/../Purchase/OrderWrites.php';
 require_once __DIR__.'/../Panel/ProviderStorage.php';
@@ -240,7 +243,7 @@ function prepareOrderDetail(\mysqli $db,array $order,array $botState,?object $pr
             \AchBot\Subscription\Presentation\escape($fact[1]),$facts));
     // Read the order's actual service and its current plan/category separately.
     // Historical/imported orders may lack catalogue rows; show unknown, not a guessed name.
-    $identity=\achbotProviderRow($db,'SELECT si.title AS server_title,p.title AS plan_title,c.title AS category_title
+    $identity=\achbotProviderRow($db,'SELECT si.title AS server_title,p.title AS plan_title,p.catid,c.title AS category_title
         FROM (SELECT ? AS sid,? AS pid) AS identity
         LEFT JOIN server_info si ON si.id=identity.sid
         LEFT JOIN server_plans p ON p.id=identity.pid
@@ -249,10 +252,15 @@ function prepareOrderDetail(\mysqli $db,array $order,array $botState,?object $pr
     $name=trim((string)($identity['plan_title']??''));
     $service=trim((string)($identity['server_title']??''))!==''?$identity['server_title']:$unknown;
     $category=trim((string)($identity['category_title']??''))!==''?$identity['category_title']:$unknown;
-    $planHtml=\achbotMessageHtml('purchase.catalogue.context_service',['service'=>$service])."\n".
-        \achbotMessageHtml('purchase.catalogue.context_category',['category'=>$category])."\n".
+    $planName=$name!==''?$identity['plan_title']:$unknown;
+    $serverIcons=Authored::get('server',(int)$order['server_id']);
+    $categoryIcons=Authored::get('category',(int)($identity['catid']??0));
+    $planIcons=Authored::get('plan',(int)$order['fileid']);
+    $planHtml=CatalogOffsets::join("\n",[
+        \achbotMessage('purchase.catalogue.context_service',['service'=>Authored::html($service,$serverIcons)]),
+        \achbotMessage('purchase.catalogue.context_category',['category'=>Authored::html($category,$categoryIcons)]),
         '<b>'.\AchBot\Subscription\Presentation\escape(\achbotMessage('legacy_buttons.plan_name')).'</b> '.
-        \AchBot\Subscription\Presentation\escape($name!==''?$identity['plan_title']:$unknown);
+        Authored::html($planName,$planIcons)]);
     // Guidance is shown only if the existing change-plan action is present.
     $canChangePlan=!$uncertain && $actionable && $mutationEligible &&
         (!$customerView || ($planActions['choose'] && (canReadAdminOrderDetails() ||
@@ -265,8 +273,8 @@ function prepareOrderDetail(\mysqli $db,array $order,array $botState,?object $pr
     if ($customerView && ($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true) {
         $customer=[
             'status'=>$enableText,'login'=>(string)$remark,
-            'service'=>$service,'category'=>$category,
-            'plan'=>$name!==''?$identity['plan_title']:$unknown,
+            'service'=>Authored::rich($service,$serverIcons),'category'=>Authored::rich($category,$categoryIcons),
+            'plan'=>Authored::rich($planName,$planIcons),
             'primary'=>$presentation['subscription_url']??'',
             'backups'=>$presentation['visible_backups']??[],
             'configs'=>$presentation['links']??[],
@@ -281,7 +289,7 @@ function prepareOrderDetail(\mysqli $db,array $order,array $botState,?object $pr
             if ($p['notice_html']!=='') $msg.="\n\n".$p['notice_html'];
             if ($uncertain && !str_contains($msg,$enableText)) $msg.="\n\n".$enableText;
             if (!$planActions['certain']) $msg.="\n\n".\achbotMessage('subscription.account_details.get_order_status_text.label.ff02acf7a2');
-            return ($factHtml!==''?$factHtml."\n\n":'').rtrim($msg)."\n\n".$planHtml;
+            return CatalogOffsets::join("\n\n",array_filter([$factHtml,rtrim($msg),$planHtml],static fn($s)=>$s!==''));
         });
 
     return compact('planActions','mutationEligible','found','enableBool','leftgb',

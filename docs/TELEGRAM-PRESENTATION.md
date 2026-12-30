@@ -103,8 +103,36 @@ restores the pack automatically. A cached positive may briefly outlive the
 subscription. Silent provider stripping during that interval can leave an
 inline label without its icon. Never replay a successful send or overwrite
 a potentially retired keyboard. No retroactive changes to message history.
-Only optional decoration is covered. Preserve independently authored custom
-entities and the separate broadcast content recovery contract.
+In catalog mode the same check covers explicit custom emoji in saved HTML
+and captions. An ordinary delivery strips only canonical emoji wrappers and
+keeps their original alternatives and surrounding formatting. The stored
+message stays intact. Native forwards and copies retain Telegram semantics.
+
+### Operator choices and delayed delivery
+
+- Send the desired custom emoji in the existing editor. Text, captions,
+  start copy and formatted answers keep Telegram entities. For literal
+  labels, the existing parent mutation transaction owns the separate
+  \`setting\` entries named \`emoji:<kind>:<id>:<field>\`. A SHA-256 of the
+  exact literal binds each byte-offset map to its source. A missing or
+  mismatched map displays the literal. Identical labels can use different IDs.
+  Reports, URL destinations, provider identifiers and financial matching
+  still use the original values. Editing plain text clears its selection.
+- A Rich label can carry multiple explicit choices. A new Inline control
+  supports one leading custom icon with a non-empty remaining label.
+  Otherwise it keeps the original Unicode text. An explicit choice takes
+  priority over automatic Outline mapping. No internal marker crosses the
+  Bot API boundary. An already acknowledged keyboard remains authoritative.
+- Compose catalog fragments with \`CatalogOffsets::join\`, substitute literal
+  values with \`replace\`, and use \`appendLiteral\` for untrusted tails.
+  Pagination translates byte positions across reopened HTML. Follow-ups
+  and subscription text parts can carry an optional \`catalog_offsets\`
+  map inside their original authenticated envelope. Only positions survive
+  queueing. Pack IDs for automatic decoration and owner eligibility are
+  resolved on delivery. Older packets without positions keep literal copy.
+  Scope the map to one dispatch and restore it even after an exception.
+  Explicitly rejected decoration can fall back once. Ambiguous delivery
+  never authorizes replay. No migration or queue rewrite is required.
 
 ## Rendering contract
 

@@ -8,6 +8,8 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     exit;
 }
 
+require_once __DIR__.'/../src/Telegram/Presentation.php';
+
 /** Internal merged view; the only editable prose sources are user.php/admin.php. */
 function achbotMessageCatalog(): array {
     static $catalog = null;

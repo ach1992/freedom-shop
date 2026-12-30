@@ -310,6 +310,12 @@ function achbotPromotionDraftApplyLocked(mysqli $db,int $actor,int $primary,stri
         $source=hash('sha256','promotion_draft_source:'.$key.':'.$row['revision']);
         $input=hash('sha256','promotion_draft_input:'.$key.':'.$row['revision']);
         $id=!empty($draft['stage_only'])?$draft['id']:achbotPromotionAdminSaveLocked($db,$actor,$primary,$draft,$now,$source,$input);
+        if (empty($draft['stage_only'])) {
+            foreach (['title','public_title','public_description'] as $field) {
+                if (isset($draft['emoji'][$field]))
+                    \AchBot\Telegram\Presentation\Authored::store($db,'promotion',$id,$field,$draft['emoji'][$field]??[]);
+            }
+        }
         if ($action==='activate' && $draft['mode']!=='coupon') {
             $r=achbotPromotionAdminRule($db,$id,$draft['mode'],true);
             $preview=$r?achbotPromotionAdminPreview($db,$r,$now,true):null;

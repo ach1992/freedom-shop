@@ -20,7 +20,7 @@ function achbotPgServerAdminKeys(array $info,array $config,int $offset): string 
     $id=(int)$info['id'];
     return json_encode(['inline_keyboard'=>[
         [['text'=>$config['panel_url'],'callback_data'=>'wizwizch']],
-        [['text'=>$info['title'],'callback_data'=>'editServerName'.$id],
+        [\AchBot\Telegram\Presentation\Authored::label('server',(int)$id,$info['title'])+['callback_data'=>'editServerName'.$id],
          ['text'=>\achbotMessage('admin_settings.config.get_server_config_keys.button.2f6b3d0d80'),'callback_data'=>'wizwizch']],
         [['text'=>$info['flag'],'callback_data'=>'editServerFlag'.$id],
          ['text'=>\achbotMessage('admin_settings.config.get_server_config_keys.button.d004e8d654'),'callback_data'=>'wizwizch']],

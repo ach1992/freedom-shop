@@ -14,7 +14,7 @@ function achbotTicketCategoryKeys(mysqli $db): string {
     $categories=achbotTicketCategories($db);
     foreach ($categories as $category) $rows[]=[
         ['text'=>achbotMessage('support.categories.tickets_category.button.2b2966a54e'),'callback_data'=>'delTicketCat_'.$category['id']],
-        ['text'=>$category['value'],'callback_data'=>'wizwizch']];
+        \AchBot\Telegram\Presentation\Authored::label('ticket',(int)$category['id'],$category['value'])+['callback_data'=>'wizwizch']];
     if (!$categories) $rows[]=[['text'=>achbotMessage('support.categories.tickets_category.button.7f9f2e3157'),'callback_data'=>'wizwizch']];
     $rows[]=[['text'=>achbotMessage('support.categories.tickets_category.button.ee4edcb19e'),'callback_data'=>'addTicketCategory']];
     $rows[]=[['text'=>achbotMessage('legacy_buttons.back_button'),'callback_data'=>'ticketsList']];
@@ -64,7 +64,10 @@ function achbotTicketCategoryRoute(mysqli $db,int $actor,object $source,array $c
         if (!$db->begin_transaction()) throw new RuntimeException('ticket_category_begin');
         $row=\AchBot\Telegram\Conversation\lockEditor($db,$actor,$cached);
         if (!achbotAdminCanLocked($db,$actor,(int)$GLOBALS['admin'],'operations')) throw new DomainException('ticket_category_denied');
-        $s=achbotProviderStatement($db,"INSERT INTO setting(type,value) VALUES('TICKETS_CATEGORY',?)",'s',[$title]);$s->close();
+        $s=achbotProviderStatement($db,"INSERT INTO setting(type,value) VALUES('TICKETS_CATEGORY',?)",'s',[$title]);
+        $categoryId=(int)$s->insert_id;$s->close();
+        if ($meta=\AchBot\Telegram\Presentation\Authored::capture($source,$title))
+            \AchBot\Telegram\Presentation\Authored::store($db,'ticket',$categoryId,'title',$meta);
         \AchBot\Telegram\Conversation\writeEditorLocked($db,$row,'none',null);
         if (!$db->commit()) throw new RuntimeException('ticket_category_commit');
     } catch(Throwable $e) {

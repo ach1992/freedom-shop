@@ -4,6 +4,9 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     http_response_code(404);
     exit;
 }
+use AchBot\Telegram\Presentation\Authored;
+use AchBot\Telegram\Presentation\CatalogOffsets;
+
 require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
 
 require_once __DIR__.'/../Panel/ProviderRuntime.php';
@@ -411,7 +414,7 @@ function achbotPurchaseCardMoney(int $amount): string {
         number_format($amount).achbotMessage('labels.currency_toman_suffix');
 }
 function achbotPurchaseCardSections(array $sections): string {
-    return implode("\n\n",array_filter($sections,static fn($s)=>$s!==''));
+    return CatalogOffsets::join("\n\n",array_filter($sections,static fn($s)=>$s!==''));
 }
 function achbotPurchaseCardUnits(array $base,array $total,bool $checkout=false): array {
     $units=[];$gifts=[];
@@ -425,13 +428,13 @@ function achbotPurchaseCardUnits(array $base,array $total,bool $checkout=false):
         if ($bonus>0)
             $gifts[]=($field==='volume'?achbotMessageHtml('purchase.catalogue.offer_volume',['volume'=>$bonus]):achbotMessageHtml('purchase.catalogue.offer_days',['days'=>$bonus]));
     }
-    return [implode("\n",$units),implode("\n",$gifts)];
+    return [CatalogOffsets::join("\n",$units),CatalogOffsets::join("\n",$gifts)];
 }
 /** Join optional literal descriptions once; a checkout reserves its fixed facts
  * and action guidance before fitting the optional text to Telegram's budget. */
-function achbotPurchaseCardDescription(array $parts,?int $budget=null): string {
-    $parts=array_values(array_unique(array_filter(array_map(
-        static fn($v)=>trim((string)$v),$parts),static fn($v)=>$v!=='')));
+function achbotPurchaseCardDescription(array $parts,?int $budget=null,array $icons=[]): string {
+    $parts=array_unique(array_filter(array_map(
+        static fn($v)=>trim((string)$v),$parts),static fn($v)=>$v!==''));
     if (!$parts) return '';
     $text=implode("\n",$parts);
     if ($budget!==null) {
@@ -451,7 +454,18 @@ function achbotPurchaseCardDescription(array $parts,?int $budget=null): string {
             $text=rtrim($text).'…';
         }
     }
-    return achbotMessageHtml('purchase.catalogue.detail_description',['description'=>$text]);
+    $rendered=[];$remaining=strlen($text);
+    foreach ($parts as $index=>$part) {
+        if ($remaining<=0) break;
+        $visible=substr($text,strlen($text)-$remaining,min($remaining,strlen($part)));
+        if ($visible!==$part) {
+            $rendered[]=\AchBot\Subscription\Presentation\escape(substr($text,-$remaining));
+            break;
+        }
+        $rendered[]=Authored::html($part,$icons[$index]??[]);
+        $remaining-=strlen($part)+1;
+    }
+    return achbotMessage('purchase.catalogue.detail_description',['description'=>implode("\n",$rendered)]);
 }
 /** The contextual header uses the same eligible catalogue facts as its plans. */
 function achbotCatalogueContextRow(array $plan): array {
@@ -461,12 +475,16 @@ function achbotCatalogueContextRow(array $plan): array {
         'callback_data'=>'wizwizch',
     ]];
 }
-function achbotCatalogueContextHtml(?string $service,?string $category): string {
+function achbotCatalogueContextHtml(?string $service,?string $category,array $plan=[]): string {
     $unknown=achbotMessage('purchase.catalogue.context_unknown');
-    return achbotMessageHtml('purchase.catalogue.context_service',[
-        'service'=>$service!==null && trim($service)!==''?$service:$unknown])."\n".
-        achbotMessageHtml('purchase.catalogue.context_category',[
-        'category'=>$category!==null && trim($category)!==''?$category:$unknown]);
+    $service=trim((string)$service)!==''?$service:$unknown;
+    $category=trim((string)$category)!==''?$category:$unknown;
+    return CatalogOffsets::join("\n",[
+        achbotMessage('purchase.catalogue.context_service',[
+            'service'=>Authored::html($service,Authored::get('server',(int)($plan['server_id']??0)))]),
+        achbotMessage('purchase.catalogue.context_category',[
+            'category'=>Authored::html($category,Authored::get('category',(int)($plan['catid']??0)))])
+    ]);
 }
 function achbotCataloguePlanPresentation(array $plan,int $price,?array $offer,?array $rates=null): array {
     $name=(string)$plan['title'];
@@ -476,9 +494,12 @@ function achbotCataloguePlanPresentation(array $plan,int $price,?array $offer,?a
     $hasDetails=$description!=='' || $offer!==null;
     $marker=$fact!==null?'🎁 ':($hasDetails?'📃 ':'');
     $final=$fact!==null?$fact['base']-$fact['saving']:$price;
-    $label=$marker.$name.($rates===null?' - '.achbotPurchaseCardMoney($final):'');
-    if (!$hasDetails) return ['label'=>$label,'pages'=>[]];
-    $title=achbotMessageHtml('purchase.catalogue.detail_title',['name'=>$name]);
+    $suffix=$rates===null?' - '.achbotPurchaseCardMoney($final):'';
+    $label=$marker.$name.$suffix;
+    if (!$hasDetails) return ['label'=>$label,'prefix'=>$marker,'suffix'=>$suffix,'pages'=>[]];
+    $planId=(int)($plan['id']??0);
+    $promoId=(int)($fact['id']??0);
+    $title=achbotMessage('purchase.catalogue.detail_title',['name'=>Authored::html($name,Authored::get('plan',$planId))]);
     $units='';$gifts='';$prices=[];$descriptions=[$description];
     $config=$fact['terms']['config']??[];
     $offerName=trim((string)($config['public_title']??''));
@@ -497,15 +518,17 @@ function achbotCataloguePlanPresentation(array $plan,int $price,?array $offer,?a
         }
         $prices[]=achbotMessageHtml('purchase.catalogue.detail_price',['price'=>achbotPurchaseCardMoney($final)]);
     }
-    $offerText=$offerName!==''?achbotMessageHtml('purchase.catalogue.detail_offer',['name'=>$offerName]):'';
-    $benefits=implode("\n",array_filter([$offerText,$gifts],static fn($s)=>$s!==''));
+    $offerText=$offerName!==''?achbotMessage('purchase.catalogue.detail_offer',['name'=>Authored::html($offerName,Authored::get('promotion',$promoId,'public_title'))]):'';
+    $benefits=CatalogOffsets::join("\n",array_filter([$offerText,$gifts],static fn($s)=>$s!==''));
     $descriptions[]=$config['public_description']??'';
     $context=isset($plan['server_title'],$plan['category_title'])?
-        achbotCatalogueContextHtml($plan['server_title'],$plan['category_title']):'';
-    $body=achbotPurchaseCardSections([$title,implode("\n",array_filter([$context,$units],static fn($v)=>$v!=='')),$benefits,implode("\n",$prices),
+        achbotCatalogueContextHtml($plan['server_title'],$plan['category_title'],$plan):'';
+    $body=achbotPurchaseCardSections([$title,CatalogOffsets::join("\n",array_filter([$context,$units],static fn($v)=>$v!=='')),$benefits,CatalogOffsets::join("\n",$prices),
         $conditional?achbotMessage('purchase.catalogue.detail_conditional'):'',
-        achbotPurchaseCardDescription($descriptions)]);
-    return ['label'=>$label,'pages'=>\AchBot\Subscription\Presentation\messageParts($body)];
+        achbotPurchaseCardDescription($descriptions,null,[
+            Authored::get('plan',$planId,'description'),
+            Authored::get('promotion',$promoId,'public_description')])]);
+    return ['label'=>$label,'prefix'=>$marker,'suffix'=>$suffix,'pages'=>\AchBot\Subscription\Presentation\messageParts($body)];
 }
 
 function achbotCustomerPurchasePlans(mysqli $db,array $user,array $states,string $mode,int $actor,int $primary,?int $server=null,?int $category=null): array {
@@ -543,7 +566,7 @@ function achbotCatalogueDetailProjection(array $facts,string $mode,string $varia
     if ($nav) $keys[]=$nav;
     $keys[]=[['text'=>achbotMessage('legacy_buttons.back_button'),'callback_data'=>$back]];
     $body=$view['pages'][$page]??($entry && $page===0?
-        achbotPurchaseCardSections([achbotCatalogueContextHtml($plan['server_title'],$plan['category_title']),
+        achbotPurchaseCardSections([achbotCatalogueContextHtml($plan['server_title'],$plan['category_title'],$plan),
             \AchBot\Subscription\Presentation\escape($view['label'])]):achbotMessage('purchase.catalogue.details_changed'));
     return [$body,json_encode(['inline_keyboard'=>$keys],JSON_THROW_ON_ERROR)];
 }
@@ -570,7 +593,7 @@ function achbotCataloguePlanShortcut(mysqli $db,array $user,array $state,int $ac
             "catalogueDetail{$pid}_{$cid}_{$m}_standard_0":"selectPlan{$pid}_{$cid}_{$m}"]];
     }
     $keys[]=[['text'=>achbotMessage('legacy_buttons.back_to_main'),'callback_data'=>'navHome']];
-    return [achbotPurchaseCardSections([achbotCatalogueContextHtml($facts['plan']['server_title'],$facts['plan']['category_title']),
+    return [achbotPurchaseCardSections([achbotCatalogueContextHtml($facts['plan']['server_title'],$facts['plan']['category_title'],$facts['plan']),
         \AchBot\Subscription\Presentation\escape($facts['view']['label']),
         achbotMessage('admin_settings.config.get_callback_from_command.message.ce7759512b')]),
         json_encode(['inline_keyboard'=>$keys],JSON_THROW_ON_ERROR)];

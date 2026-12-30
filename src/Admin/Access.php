@@ -237,6 +237,7 @@ function achbotDeleteContentSetting(mysqli $db,int $actor,int $primary,int $id,s
         if (!$s || !$s->bind_param('i',$id) || !$s->execute())
             throw new RuntimeException('content_setting_delete_failed');
         $deleted=$s->affected_rows===1;$s->close();
+        if ($deleted) \AchBot\Telegram\Presentation\Authored::store($db,$kind,$id,'title',[]);
         if (!$db->commit()) throw new RuntimeException('content_setting_commit_unconfirmed');
         return $deleted;
     } catch (Throwable $e) {

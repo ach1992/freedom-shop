@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
+use AchBot\Telegram\Presentation\CatalogOffsets;
+
 require_once __DIR__.'/PaymentCredit.php';
 require_once __DIR__.'/FollowupOutbox.php';
 require_once __DIR__.'/ReceiptHelpers.php';
@@ -144,16 +146,16 @@ function achbotReceiptReportStageLocked(mysqli $db,int $payId,int $userId,string
         $op=achbotProviderRow($db,'SELECT subject_order_id FROM service_operations WHERE id=?','i',[(int)$a['service_operation_id']]);
         $orderId=(int)($op['subject_order_id']??$orderId);
     }
-    $report=achbotMessage('operational_reports.credit_title')."\n\n".
-        achbotWalletReportFacts($wallet)."\n".
+    $report=CatalogOffsets::join("\n",[achbotMessage('operational_reports.credit_title'),'',
+        achbotWalletReportFacts($wallet),
         achbotMessageHtml('operational_reports.payment_context',[
             'method'=>achbotReceiptReportMethod($a),'basis'=>achbotReceiptReportBasis($a),
             'payment'=>'P'.$pay['id'].' / '.$pay['hash_id'],'service'=>$a['service_operation_id']===null?'-':'svc_'.$a['service_operation_id'],
             'order'=>$orderId?:'-',
             'result'=>achbotReceiptFundingResultLabel($result)
-        ]);
+        ])]);
     if ($entry['actor']>0)
-        $report.="\n".achbotMessageHtml('operational_reports.actor',['actor'=>$entry['actor']]);
+        $report=CatalogOffsets::join("\n",[$report,achbotMessageHtml('operational_reports.actor',['actor'=>$entry['actor']])]);
     achbotFollowupStageAdminReportLocked($db,$payId,null,$stage,$fingerprint,
         (int)($GLOBALS['admin']??0),(string)($GLOBALS['botState']['rewardChannel']??''),
         ['text'=>$report,'keys'=>null,'mode'=>'HTML'],$entry['actor']);

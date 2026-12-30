@@ -5,6 +5,8 @@
 if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     http_response_code(404); exit;
 }
+use AchBot\Telegram\Presentation\CatalogOffsets;
+
 require_once __DIR__.'/../../messages/loader.php';
 
 /** Count only confirmed local orders linked to their original 007 effects. */
@@ -57,7 +59,7 @@ function achbotBulkReportBuild(string $base,array $proof,bool $html=false,int $r
     // strlen is a conservative bound for UTF-16 Telegram characters.
     $limit=4000-$reservedBytes;
     if ($limit<=0) throw new InvalidArgumentException('bulk_report_reserved_bytes');
-    $body=$base.$head;$shown=0;
+    $body=CatalogOffsets::appendLiteral($base,$head);$shown=0;
     $lines=[];
     foreach ($proof['accounts'] as $account) {
         $name=(string)($account['name']??'');
@@ -70,10 +72,10 @@ function achbotBulkReportBuild(string $base,array $proof,bool $html=false,int $r
         $remaining=count($lines)-$shown-1;
         $reserve=$remaining>0?"\n".achbotMessage('bulk_reporting.more',['count'=>$remaining]):'';
         if (strlen($body.$line.$reserve)>$limit)break;
-        $body.=$line;++$shown;
+        $body=CatalogOffsets::appendLiteral($body,$line);++$shown;
     }
-    if ($known>$shown)$body.="\n".achbotMessage('bulk_reporting.more',
-        ['count'=>$known-$shown]);
+    if ($known>$shown)$body=CatalogOffsets::join("\n",[$body,achbotMessage('bulk_reporting.more',
+        ['count'=>$known-$shown])]);
     // The summary always keeps the financial facts, even if every account
     // must be listed on continuation pages. Never silently discard them.
     if (strlen($body)>$limit) throw new RuntimeException('bulk_report_summary_too_long');
@@ -86,7 +88,7 @@ function achbotBulkReportBuild(string $base,array $proof,bool $html=false,int $r
                 achbotMessage('bulk_reporting.continuation',$params);
         }
         if (strlen($page.$line)>$limit) throw new RuntimeException('bulk_report_line_too_long');
-        $page.=$line;
+        $page=CatalogOffsets::appendLiteral($page,$line);
     }
     if ($page!=='') $pages[]=$page;
     return ['summary'=>$body,'pages'=>$pages];

@@ -32,7 +32,7 @@ function cell(string|array|RichLabel $text,bool $header=false,string $align='cen
 function customerCell(string|array|RichLabel $value): array {
     $text=is_array($value) && ($value['type']??null)==='button'
         ?["\u{200E}",$value]
-        :["\u{2068}\u{200E}\u{2069}\u{200F}\u{2067}",$value,"\u{2069}"];
+        :["\u{2068}\u{200E}\u{2069}\u{200F}\u{2067}",...(is_array($value) && array_is_list($value)?$value:[$value]),"\u{2069}"];
     return cell($text,false,'right');
 }
 function copyValue(string $value,?string $label=null): array {
