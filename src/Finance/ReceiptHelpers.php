@@ -6,6 +6,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
 }
 use AchBot\Telegram\Presentation\CatalogOffsets;
 
+require_once __DIR__.'/../Telegram/Presentation.php';
 require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
 
 

@@ -433,37 +433,36 @@ function achbotPurchaseCardUnits(array $base,array $total,bool $checkout=false):
 /** Join optional literal descriptions once; a checkout reserves its fixed facts
  * and action guidance before fitting the optional text to Telegram's budget. */
 function achbotPurchaseCardDescription(array $parts,?int $budget=null,array $icons=[]): string {
-    $parts=array_unique(array_filter(array_map(
-        static fn($v)=>trim((string)$v),$parts),static fn($v)=>$v!==''));
-    if (!$parts) return '';
-    $text=implode("\n",$parts);
-    if ($budget!==null) {
-        $heading=achbotMessage('purchase.catalogue.detail_description',['description'=>'']);
-        $room=$budget-\AchBot\Subscription\Presentation\textLength($heading);
-        if ($room<2) return '';
-        if (\AchBot\Subscription\Presentation\textLength(
-            \AchBot\Subscription\Presentation\escape($text))>$room) {
-            $chars=preg_split('//u',$text,-1,PREG_SPLIT_NO_EMPTY);
-            if ($chars===false) throw new RuntimeException('catalogue_detail_encoding_invalid');
-            $text='';$used=0;
-            foreach ($chars as $char) {
-                $size=strlen($char)===4?2:1;
-                if ($used+$size>$room-1) break;
-                $text.=$char;$used+=$size;
-            }
-            $text=rtrim($text).'…';
-        }
+    $unique=[];$rendered=[];
+    $room=$budget===null?null:$budget-\AchBot\Subscription\Presentation\textLength(
+        achbotMessage('purchase.catalogue.detail_description',['description'=>'']));
+    if ($room!==null && $room<2) return '';
+    foreach ($parts as $i=>$raw) {
+        [$text,$meta]=Authored::combine([[(string)$raw,$icons[$i]??[]]]);
+        if ($text!=='' && !isset($unique[$text])) $unique[$text]=[$text,$meta];
     }
-    $rendered=[];$remaining=strlen($text);
-    foreach ($parts as $index=>$part) {
-        if ($remaining<=0) break;
-        $visible=substr($text,strlen($text)-$remaining,min($remaining,strlen($part)));
-        if ($visible!==$part) {
-            $rendered[]=\AchBot\Subscription\Presentation\escape(substr($text,-$remaining));
-            break;
+    if (!$unique) return '';
+    $literal=implode("\n",array_column($unique,0));
+    $cut=$room!==null && intdiv(strlen(mb_convert_encoding($literal,'UTF-16LE','UTF-8')),2)>$room;
+    if ($cut) {
+        preg_match_all('/\X/u',$literal,$matches);
+        $visible='';
+        foreach ($matches[0] as $glyph) {
+            $room-=intdiv(strlen(mb_convert_encoding($glyph,'UTF-16LE','UTF-8')),2);
+            if ($room<1) break;
+            $visible.=$glyph;
         }
-        $rendered[]=Authored::html($part,$icons[$index]??[]);
+        $literal=rtrim($visible);
+    }
+    $remaining=strlen($literal);
+    foreach ($unique as [$part,$meta]) {
+        if ($remaining<=0) break;
+        $rendered[]=Authored::html($part,$meta,substr($part,0,$remaining));
         $remaining-=strlen($part)+1;
+    }
+    if ($cut) {
+        if (!$rendered) $rendered[]='';
+        $rendered[array_key_last($rendered)].='…';
     }
     return achbotMessage('purchase.catalogue.detail_description',['description'=>implode("\n",$rendered)]);
 }
@@ -500,7 +499,7 @@ function achbotCataloguePlanPresentation(array $plan,int $price,?array $offer,?a
     $planId=(int)($plan['id']??0);
     $promoId=(int)($fact['id']??0);
     $title=achbotMessage('purchase.catalogue.detail_title',['name'=>Authored::html($name,Authored::get('plan',$planId))]);
-    $units='';$gifts='';$prices=[];$descriptions=[$description];
+    $units='';$gifts='';$prices=[];$descriptions=[$plan['descr']??''];
     $config=$fact['terms']['config']??[];
     $offerName=trim((string)($config['public_title']??''));
     if ($rates!==null) {

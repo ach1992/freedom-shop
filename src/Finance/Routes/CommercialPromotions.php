@@ -175,7 +175,7 @@ function achbotCommercialConfirm(array $cached,array $e,int $now): void {
     $blocks=[\AchBot\Presentation\AdminRich\heading($notice,1),
         \AchBot\Presentation\AdminRich\facts([
             ...(in_array($mode,['coupon','gift'],true)?[[achbotMessage($mode==='gift'?'payment.promotions.guide_gift_code':'payment.promotions.guide_code'),$saved['code']]]:[]),
-            [achbotMessage('payment.promotions.title'),$saved['title']],
+            [achbotMessage('payment.promotions.title'),\AchBot\Telegram\Presentation\Authored::rich($saved['title'],\AchBot\Telegram\Presentation\Authored::get('promotion',$id))],
             [achbotMessage('admin_rich.status'),achbotPromotionStatusLabel($status)],
             [achbotMessage('payment.promotions.start'),achbotPromotionEditorValue($saved,'start')],
             [achbotMessage('payment.promotions.end'),achbotPromotionEditorValue($saved,'end')]

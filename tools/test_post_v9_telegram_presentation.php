@@ -1054,7 +1054,7 @@ requireSame([$short,$short,$short],$bind($short),'disabled input unchanged');
 use \AchBot\Telegram\Presentation\Authored;
 use \AchBot\Telegram\Presentation\CatalogOffsets;
 $achbotTelegramPresentation=presentationPolicy()+['catalog_emoji_enabled'=>true,'premium_emoji_owner_id'=>9001,
-    'rich_home_enabled'=>true,'home_icons'=>['x'=>[]]];
+    'rich_home_enabled'=>false,'rich_customer_enabled'=>true];
 $literal='✅ 🧑‍💻 ✅ <&>';
 $entities=[
     ['type'=>'custom_emoji','offset'=>1,'length'=>1,'custom_emoji_id'=>'11'],
@@ -1070,6 +1070,17 @@ requireSame(['text'=>'✅'],Authored::button('✅',$meta,$literal),'icon only la
 $blocks=[['type'=>'paragraph','text'=>Authored::rich($literal,$meta)]];
 $rich=prepare('sendRichMessage',['rich_message'=>['blocks'=>$blocks]]);
 requireSame('22',$rich['rich_message']['blocks'][0]['text'][2]['custom_emoji_id'],'explicit Rich ID');
+$savedPolicy=$achbotTelegramPresentation;
+unset($achbotTelegramPresentation['premium_emoji_ids']);
+foreach ([true,false] as $active) {
+    $observed=[];
+    dispatch('sendRichMessage',['rich_message'=>['blocks'=>$blocks]],static function($p)use(&$observed){
+        $observed[]=json_encode($p);
+        return (object)['ok'=>true];
+    },static fn()=>$active);
+    requireSame($active?2:0,substr_count($observed[0],'custom_emoji_id'),'explicit Rich without either palette');
+}
+$achbotTelegramPresentation=$savedPolicy;
 $custom=Authored::button($literal,$meta)+['callback_data'=>'no_action'];
 $packet=['caption'=>'<b>'.$html.'</b>','parse_mode'=>'HTML','reply_markup'=>json_encode(['inline_keyboard'=>[[$custom]]])];
 $GLOBALS['achbotTelegramDiagnosticContext']=['exact_markup'=>true];
@@ -1085,6 +1096,12 @@ foreach ([true,false] as $eligible) {
     requireSame($eligible?'<b>'.$html.'</b>':'<b>✅ 🧑‍💻 ✅ &lt;&amp;&gt;</b>',$record[0]['caption'],'exact caption');
 }
 unset($GLOBALS['achbotTelegramDiagnosticContext']);
+$achbotTelegramPresentation['catalog_emoji_enabled']=false;
+requireSame('✅ 🧑‍💻 ✅ &lt;&amp;&gt;',prepare('sendMessage',['text'=>$html,'parse_mode'=>'HTML'],false)['text'],'managed saved copy without catalog mapping');
+$achbotTelegramPresentation['catalog_emoji_enabled']=true;
+[$merged,$combined]=Authored::combine([[$literal,$meta],[' / ',[]],[$literal,$meta]]);
+requireSame($html.' / '.$html,Authored::html($merged,$combined),'combine explicit fields');
+requireSame('<tg-emoji emoji-id="11">✅</tg-emoji>…',Authored::html($literal,$meta,'✅…'),'shortened title');
 $sent=[];
 dispatch('sendMessage',['text'=>$html,'parse_mode'=>'HTML'],static function($p)use(&$sent) {
     $sent[]=$p;

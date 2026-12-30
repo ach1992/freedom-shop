@@ -1,6 +1,7 @@
 <?php
 use AchBot\Telegram\Presentation\Authored;
 
+require_once __DIR__.'/../Telegram/Presentation.php';
 require_once __DIR__.'/Access.php';
 require_once __DIR__.'/IntentSafety.php';
 /** AChBot actor-owned management drafts; no global inactive server/plan rows. */

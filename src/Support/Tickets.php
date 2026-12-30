@@ -89,13 +89,17 @@ function achbotTicketSubmit(mysqli $db,int $actor,array $cached,string $kind,int
                 mb_strlen((string)$category['value'],'UTF-8')>1000) throw new DomainException('ticket_draft_invalid');
             $s=achbotProviderStatement($db,'INSERT INTO chats(user_id,create_date,title,category,state,rate) VALUES(?,?,?,?,0,0)',
                 'iiss',[$actor,time(),$title,$category['value']]);
+            $categoryIcons=\AchBot\Telegram\Presentation\Authored::get('ticket',$id);
             $id=$s->insert_id;$s->close();
+            if ($categoryIcons) \AchBot\Telegram\Presentation\Authored::store($db,'chat'.$id,$id,'category',$categoryIcons);
             $ticket=achbotTicketRow($db,$actor,$id,false,true);
             if (!$ticket) throw new RuntimeException('ticket_create_unconfirmed');
         }
         $s=achbotProviderStatement($db,'INSERT INTO chats_info(chat_id,sent_date,msg_type,text,source_chat_id,source_message_id,content_kind) VALUES(?,?,?,?,?,?,?)',
             'iissiis',[$id,time(),$staff?'ADMIN':'USER',$input['stored'],$actor,$mid,$input['kind']]);
         $msgId=$s->insert_id;$s->close();
+        if ($staff && ($meta=\AchBot\Telegram\Presentation\Authored::capture($source,(string)($source->text??$source->caption??''))))
+            \AchBot\Telegram\Presentation\Authored::store($db,'chat'.$id,$msgId,'reply',$meta);
         $message=achbotProviderRow($db,'SELECT * FROM chats_info WHERE id=?','i',[$msgId]);
         $s=achbotProviderStatement($db,'UPDATE chats SET state=? WHERE id=? AND state<>2','ii',[$staff?1:0,$id]);$s->close();
         $body=achbotTicketMessageBody($ticket,$input,$row,$staff,$new);

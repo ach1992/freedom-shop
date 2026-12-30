@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
+use AchBot\Telegram\Presentation\Authored;
+
 require_once __DIR__.'/Tickets.php';
 
 /** Same query and renderer for first and subsequent pages. Read only the
@@ -33,16 +35,19 @@ function achbotTicketAuthor($type): string {
 }
 function achbotTicketListRender(int $actor,array $ticket,bool $staff): void {
     $content=achbotTicketContent($ticket);$sent=$ticket['last_id']===null?'':achbotTicketAuthor($ticket['msg_type']);
+    $id=(int)$ticket['id'];
+    $reply=Authored::get('chat'.$id,(int)$ticket['last_id'],'reply');
+    $maps=['category'=>Authored::get('chat'.$id,$id,'category'),'lastmsg'=>$reply,'caption'=>$reply];
     if ($staff) {
         $rate=(int)$ticket['state']===2?achbotMessage('support.queue_and_history.all_tickets.rate.c5509cf4dc').$ticket['rate']:'';
-        $body=achbotMessageHtml('support.queue_and_history.all_tickets.message.abf3f55cac',[
+        $body=achbotMessage('support.queue_and_history.all_tickets.message.abf3f55cac',Authored::fields([
             'admin'=>$ticket['user_id'],'username'=>$ticket['customer_name']??'','category'=>$ticket['category'],
-            'rate'=>$rate,'title'=>$ticket['title'],'sentType'=>$sent,'lastmsg'=>$content['text']]);
+            'rate'=>$rate,'title'=>$ticket['title'],'sentType'=>$sent,'lastmsg'=>$content['text']],$maps));
     } elseif ($content['photo']!==null) {
-        $body=achbotMessageHtml('support.customer_conversation.user_all_tickets.txt.d10f40bde9',[
-            'title'=>$ticket['title'],'category'=>$ticket['category'],'sentType'=>$sent,'caption'=>$content['text']]);
-    } else $body=achbotMessageHtml('support.customer_conversation.user_all_tickets.message.dfae2b8b30',[
-        'title'=>$ticket['title'],'category'=>$ticket['category'],'sentType'=>$sent,'lastmsg'=>$content['text']]);
+        $body=achbotMessage('support.customer_conversation.user_all_tickets.txt.d10f40bde9',Authored::fields([
+            'title'=>$ticket['title'],'category'=>$ticket['category'],'sentType'=>$sent,'caption'=>$content['text']],$maps));
+    } else $body=achbotMessage('support.customer_conversation.user_all_tickets.message.dfae2b8b30',Authored::fields([
+        'title'=>$ticket['title'],'category'=>$ticket['category'],'sentType'=>$sent,'lastmsg'=>$content['text']],$maps));
     achbotTicketSendPackets($actor,achbotTicketPackets($body,achbotTicketListKeys($ticket,$staff),$content['photo']));
 }
 function achbotTicketList(mysqli $db,int $actor,bool $staff,string $type,int $offset,?int $moreMessage=null): void {
@@ -70,7 +75,8 @@ function achbotTicketHistory(mysqli $db,int $actor,int $id,bool $staff): void {
     foreach ($rows as $row) {
         $content=achbotTicketContent($row);
         $text=$content['photo']===null?$content['text']:achbotMessage('support.queue_and_history.all_tickets.text.61cf036058').$row['id'];
-        $body.='<i>['.achbotTicketAuthor($row['msg_type'])."]</i>\n".achbotTicketEscape($text)."\n\n";
+        $meta=$content['photo']===null?Authored::get('chat'.$id,(int)$row['id'],'reply'):[];
+        $body.='<i>['.achbotTicketAuthor($row['msg_type'])."]</i>\n".Authored::html($text,$meta)."\n\n";
     }
     achbotTicketSendPackets($actor,achbotTicketPackets($body,null));
 }
@@ -83,6 +89,7 @@ function achbotTicketAttachment(mysqli $db,int $actor,int $id): void {
     if ($content['photo']!==null) {
         // A historical photo may have an empty caption.
         if ($content['text']==='') sendPhoto($content['photo'],'',null,'HTML',$actor);
-        else achbotTicketSendPackets($actor,achbotTicketPackets(achbotTicketEscape($content['text']),null,$content['photo']));
+        else achbotTicketSendPackets($actor,achbotTicketPackets(Authored::html($content['text'],
+            Authored::get('chat'.$row['chat_id'],$id,'reply')),null,$content['photo']));
     }
 }

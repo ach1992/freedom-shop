@@ -7,10 +7,11 @@ final class Authored {
     private static ?\WeakMap $cache=null;
 
     public static function capture(?object $message,string $value): array {
-        $raw=$message->text??null;
+        $caption=!isset($message->text);
+        $raw=$message->text??$message->caption??null;
         if (!is_string($raw) || $value==='' || ($raw!==$value && trim($raw)!==$value)) return [];
         $wanted=[];
-        foreach ($message->entities??[] as $entity) {
+        foreach (($caption?$message->caption_entities??[]:$message->entities??[]) as $entity) {
             $e=(array)$entity;
             if (($e['type']??null)==='custom_emoji' && is_int($e['offset']??null) && is_int($e['length']??null)
                 && self::validId($e['custom_emoji_id']??null)) $wanted[$e['offset']]=$e;
@@ -74,7 +75,29 @@ final class Authored {
         }
     }
 
-    public static function html(string $value,array $meta): string {
+    /** Combine separately bound fields without searching for their text.
+     * Trimming and an optional display budget never move an icon to a sibling. */
+    public static function combine(array $pieces): array {
+        $value='';$icons=[];
+        foreach ($pieces as [$part,$meta]) {
+            foreach (self::spans($part,$meta) as [$at,$glyph,$id]) $icons[strlen($value)+$at]=$id;
+            $value.=$part;
+        }
+        $start=strlen($value)-strlen(ltrim($value));
+        $value=trim($value);
+        $bound=[];
+        foreach ($icons as $at=>$id)
+            if ($at>=$start && $at<$start+strlen($value)) $bound[$at-$start]=$id;
+        return [$value,$bound?['hash'=>hash('sha256',$value),'icons'=>$bound]:[]];
+    }
+
+    public static function html(string $value,array $meta,?string $visible=null): string {
+        if ($visible!==null && $visible!==$value) {
+            $prefix=str_ends_with($visible,'…')?substr($visible,0,-strlen('…')):$visible;
+            if (!str_starts_with($value,$prefix) || ($meta['hash']??null)!==hash('sha256',$value)) $meta=[];
+            else $meta['hash']=hash('sha256',$visible);
+            $value=$visible;
+        }
         $out='';$start=0;
         foreach (self::spans($value,$meta) as [$at,$glyph,$id]) {
             $out.=htmlspecialchars(substr($value,$start,$at-$start),ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8')
@@ -82,6 +105,11 @@ final class Authored {
             $start=$at+strlen($glyph);
         }
         return $out.htmlspecialchars(substr($value,$start),ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
+    }
+
+    public static function fields(array $values,array $maps): array {
+        foreach ($values as $key=>$value) $values[$key]=self::html((string)$value,$maps[$key]??[]);
+        return $values;
     }
 
     public static function rich(string $value,array $meta): string|array {

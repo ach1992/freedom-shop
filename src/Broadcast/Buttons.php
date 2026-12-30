@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
+require_once __DIR__.'/../Telegram/Presentation.php';
 require_once __DIR__.'/../../messages/loader.php';
 require_once __DIR__.'/../Purchase/PlanDestination.php';
 

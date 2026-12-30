@@ -194,10 +194,21 @@ function achbotCheckoutRewardProgressText(array $progress,bool $html=true): stri
     $name=achbotCheckoutRewardTitle($progress['public_title']??null);
     $text=achbotMessage('wallet_promotion.progress_verified',['scope'=>$scope,'metric'=>$label,'count'=>$count,'threshold'=>$threshold,
         'basis'=>$progress['measure']==='streak'?achbotMessage('wallet_promotion.progress_streak'):achbotMessage('wallet_promotion.progress_count')])
-        .($name!==''?' — '.$name:'');
-    return $html?htmlspecialchars($text,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8'):$text;
+        .($name!==''?' — ':'');
+    return $html?htmlspecialchars($text,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').
+        Authored::html($progress['public_title']??'',Authored::get('promotion',(int)($progress['rule_id']??0),'public_title'),$name):$text.$name;
 }
-function achbotServicePaymentOffersText(array $pay,array $available,?string $selected=null,?array $onlyTags=null,?array &$rewardDescriptions=null): string {
+function achbotRewardDescription(array $reward,string $separator,string $fallback=''): array {
+    $id=(int)($reward['id']??0);
+    $config=$reward['terms']['config'];
+    return Authored::combine([
+        [$config['public_title']??$fallback,Authored::get('promotion',$id,'public_title')],
+        [$separator,[]],
+        [$config['public_description']??'',Authored::get('promotion',$id,'public_description')]
+    ]);
+}
+function achbotServicePaymentOffersText(array $pay,array $available,?string $selected=null,?array $onlyTags=null,
+    ?array &$rewardDescriptions=null,?array &$rewardIcons=null): string {
     $offers=achbotServicePaymentDraftOffers($pay);
     if ($offers===null) return '';
     $context=json_decode((string)$pay['checkout_draft_context'],true,32,JSON_THROW_ON_ERROR);
@@ -223,9 +234,10 @@ function achbotServicePaymentOffersText(array $pay,array $available,?string $sel
                 $c=$offer['reward']['terms']['config'];$name=achbotCheckoutRewardTitle($c['public_title']??null);
                 $line.=achbotMessageHtml(($c['reward_delivery']??null)==='per_item'?
                     'wallet_promotion.service_reward_item_method':'payment.discounts.method_offer_reward',['bonus'=>number_format($offer['reward']['reward'])]);
-                if ($name!=='') $line.=' ('.htmlspecialchars($name,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').')';
+                if ($name!=='') $line.=' ('.Authored::html($c['public_title'],
+                    Authored::get('promotion',(int)($offer['reward']['id']??0),'public_title'),$name).')';
                 if ($rewardDescriptions!==null&&(!empty($c['public_description'])||($c['public_title']??'')!==$name))
-                    $rewardDescriptions[]=trim(($c['public_title']??$label).': '.($c['public_description']??''));
+                    [$rewardDescriptions[],$rewardIcons[]]=achbotRewardDescription($offer['reward'],': ',$label);
             }
             $lines[]=$line;
         }
@@ -257,7 +269,7 @@ function achbotCheckoutBenefitCard(array $view,bool $noMethod,bool $rejectionSho
         $spec[]=achbotMessageHtml('payment.discounts.card_quantity',['count'=>$q['quantity']]);
     [$units,$gifts]=achbotPurchaseCardUnits(achbotPromotionOriginalQuoteUnits($q),$q,true);
     if ($units!=='') $spec[]=$units;
-    $prices=[];$offers=[];$rewardDescriptions=[];
+    $prices=[];$offers=[];$rewardDescriptions=[];$rewardIcons=[];
     $base=achbotPromotionBasePrice($ctx,$amount);
     if ($base!==$amount||$methodOffers)
         $prices[]=achbotMessageHtml('purchase.catalogue.detail_base',['price'=>achbotPurchaseCardMoney($base)]);
@@ -285,16 +297,17 @@ function achbotCheckoutBenefitCard(array $view,bool $noMethod,bool $rejectionSho
             number_format($amount/$qty,2).achbotMessage('labels.currency_toman_suffix');
         $prices[]=achbotMessageHtml($exact?'payment.discounts.card_unit_price':'payment.discounts.card_average_price',['amount'=>$unit]);
     }
-    if ($methodOffers) $prices[]=achbotServicePaymentOffersText($pay,$view['payment_networks'],$selected,null,$rewardDescriptions);
+    if ($methodOffers) $prices[]=achbotServicePaymentOffersText($pay,$view['payment_networks'],$selected,null,$rewardDescriptions,$rewardIcons);
     else $prices[]=achbotMessageHtml('payment.discounts.card_payable',['amount'=>achbotPurchaseCardMoney($amount)]);
     if ($gifts!=='') $offers[]=$gifts;
     if (isset($ctx['service_reward'])) {
         $c=$ctx['service_reward']['terms']['config'];$name=achbotCheckoutRewardTitle($c['public_title']??null);
         $line=achbotMessageHtml(($c['reward_delivery']??null)==='per_item'?
             'wallet_promotion.service_reward_item_promised':'wallet_promotion.service_reward_promised',['bonus'=>number_format($ctx['service_reward']['reward'])]);
-        $offers[]=($name!==''?'<b>'.htmlspecialchars($name,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8')."</b>\n":'').$line;
+        $offers[]=($name!==''?'<b>'.Authored::html($c['public_title'],
+            Authored::get('promotion',(int)($ctx['service_reward']['id']??0),'public_title'),$name)."</b>\n":'').$line;
         if (!empty($c['public_description'])||($c['public_title']??'')!==$name)
-            $rewardDescriptions[]=trim(($c['public_title']??'').' '.($c['public_description']??''));
+            [$rewardDescriptions[],$rewardIcons[]]=achbotRewardDescription($ctx['service_reward'],' ');
     }
     if (isset($view['reward_progress'])) $offers[]=achbotCheckoutRewardProgressText($view['reward_progress']);
     $msg=achbotPurchaseCardSections([$title,CatalogOffsets::join("\n",$spec),CatalogOffsets::join("\n",$offers),CatalogOffsets::join("\n",$prices)]);
@@ -310,7 +323,7 @@ function achbotCheckoutBenefitCard(array $view,bool $noMethod,bool $rejectionSho
         $campaign['terms']['config']['public_description']??'',
         $coupon['terms']['config']['public_description']??'',
     ],4096-\AchBot\Subscription\Presentation\textLength($msg."\n\n\n\n".$prompt),[
-        count($rewardDescriptions)=>Authored::get('plan',$planId,'description'),
+        ...$rewardIcons,Authored::get('plan',$planId,'description'),
         Authored::get('promotion',(int)($campaign['id']??0),'public_description'),
         Authored::get('promotion',(int)($coupon['id']??0),'public_description')
     ]);

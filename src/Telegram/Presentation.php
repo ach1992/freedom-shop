@@ -457,8 +457,8 @@ final readonly class RichLabel implements \JsonSerializable {
     /** Decorate every mapped grapheme, including paired button icons.
      * Telegram validates each pack alternative. Plain serialization always
      * returns the complete original label. */
-    public function decorated(array $ids): string|array {
-        if (!$ids || !preg_match_all(DISPLAY_TOKEN,$this->text,$matches,PREG_OFFSET_CAPTURE)) return $this->text;
+    public function decorated(array $ids,bool $explicit=false): string|array {
+        if ((!$ids && !($explicit && $this->customId!==null)) || !preg_match_all(DISPLAY_TOKEN,$this->text,$matches,PREG_OFFSET_CAPTURE)) return $this->text;
         $parts=[];$start=0;
         foreach ($matches[0] as [$glyph,$offset]) {
             if ($this->home || is_array($ids[$glyph]??null)) {
@@ -508,7 +508,7 @@ function richButtonRows(array $rows): ?array {
 
 /** Only PHP label objects opt in. Never infer ownership from a string
  * matching a catalog value or from an arbitrary wire key. */
-function decoratedBlocks(array $node,array $ids,array $styles,int $depth=0,array $homeIcons=[]): array {
+function decoratedBlocks(array $node,array $ids,array $styles,int $depth=0,array $homeIcons=[],bool $explicit=false): array {
     // Native JSON has a finite encoding depth. Leave malformed documents
     // to the existing wire encoder. Never traverse code, links or metadata.
     if ($depth>=512 || in_array($node['type']??null,['pre','code','url','custom_emoji'],true)) return $node;
@@ -516,14 +516,14 @@ function decoratedBlocks(array $node,array $ids,array $styles,int $depth=0,array
     foreach ($node as $key=>$value) {
         if (!is_int($key) && !in_array($key,['text','summary','credit','caption','blocks','items','cells','button','buttons'],true)) continue;
         if ($value instanceof RichLabel) {
-            $text=$value->decorated($value->home?$homeIcons:$ids);
+            $text=$value->decorated($value->home?$homeIcons:$ids,$explicit);
             if (is_array($text)) $changes[$key]=$text;
             if (!$value->home && $key==='text' && !isset($node['style']) && is_string($node['callback_data']??null)) {
                 $style=validButtonStyle($styles[$node['callback_data']]??null);
                 if ($style!==null) $changes['style']=$style;
             }
         } elseif (is_array($value)) {
-            $child=decoratedBlocks($value,$ids,$styles,$depth+1,$homeIcons);
+            $child=decoratedBlocks($value,$ids,$styles,$depth+1,$homeIcons,$explicit);
             if ($child!==$value) $changes[$key]=$child;
         }
     }
@@ -534,7 +534,7 @@ function decoratedBlocks(array $node,array $ids,array $styles,int $depth=0,array
 function prepare(string $method, array $payload, bool $useEmoji=true): array {
     $options = policy();
     $payload=Authored::project($payload,$useEmoji && ($options['premium_emoji_enabled']??false)===true,
-        ($options['catalog_emoji_enabled']??false)===true);
+        ($options['catalog_emoji_enabled']??false)===true || array_key_exists('premium_emoji_owner_id',$options));
     if (($options['catalog_emoji_enabled']??false)===true &&
         !empty($GLOBALS['achbotTelegramDiagnosticContext']['exact_markup'])) return $payload;
     $ids = $useEmoji ? emojiIds($options) : [];
@@ -544,7 +544,8 @@ function prepare(string $method, array $payload, bool $useEmoji=true): array {
         ($options['rich_home_enabled']??false)===true && is_array($options['home_icons']??null))
         $homeIcons=$options['home_icons'];
     $labels=$ids;
-    if ($useEmoji && isset($payload['rich_message']) && ($options['premium_emoji_enabled']??false)===true) {
+    $explicit=$useEmoji && isset($payload['rich_message']) && ($options['premium_emoji_enabled']??false)===true;
+    if ($explicit) {
         if (is_array($options['rich_label_icons']??null))
             $labels=array_filter($options['rich_label_icons'],'is_array')+$ids;
     }
@@ -552,7 +553,7 @@ function prepare(string $method, array $payload, bool $useEmoji=true): array {
     $inline=[];
     if ($useEmoji && isset($payload['reply_markup']) && ($options['premium_emoji_enabled']??false)===true)
         $inline=emojiIds(['premium_emoji_enabled'=>true,'premium_emoji_ids'=>$options['inline_emoji_ids']??[]]);
-    if (!$labels && !$inline && !$homeIcons && ($options['button_styles_enabled'] ?? false) !== true) return $payload;
+    if (!$explicit && !$labels && !$inline && !$homeIcons && ($options['button_styles_enabled'] ?? false) !== true) return $payload;
 
     $field = match ($method) {
         'sendMessage','editMessageText' => 'text',
@@ -568,7 +569,7 @@ function prepare(string $method, array $payload, bool $useEmoji=true): array {
         $styles=($options['button_styles_enabled']??false)===true
             ? ($options['button_styles']['callback_data']??[]) : [];
         $rich=$payload['rich_message'];
-        $blocks=decoratedBlocks($rich['blocks'],$labels,is_array($styles)?$styles:[],0,$homeIcons);
+        $blocks=decoratedBlocks($rich['blocks'],$labels,is_array($styles)?$styles:[],0,$homeIcons,$explicit);
         if ($blocks!==$rich['blocks'])
             $payload=array_replace($payload,['rich_message'=>array_replace($rich,['blocks'=>$blocks])]);
     }
@@ -605,7 +606,8 @@ function rejectedDecoration($result,bool $emojiApplied=true): bool {
 function dispatch(string $method, array $payload, callable $send, ?callable $ownerPremium=null) {
     $decorated = prepare($method, $payload);
     $options=policy();
-    $fallback=Authored::project($payload,false,($options['catalog_emoji_enabled']??false)===true);
+    $fallback=Authored::project($payload,false,($options['catalog_emoji_enabled']??false)===true ||
+        array_key_exists('premium_emoji_owner_id',$options));
     // Inline icons have no alternative_text. Check before removing a label's
     // Unicode prefix. Never edit an acknowledged keyboard to repair it later:
     // that could restore controls already revoked by another request.

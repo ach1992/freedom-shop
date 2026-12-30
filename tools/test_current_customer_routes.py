@@ -67,6 +67,18 @@ def check_plan_metadata_editors(sql, run):
         assert any(b['callback_data']==f'wizwizplaneditdes{plan}' for row in rows for b in row),r
     baseline=sql('SELECT * FROM server_plans ORDER BY id')
     unrelated=sql('SELECT * FROM server_plans WHERE id<>7 AND id<>8 ORDER BY id')
+    # A custom emoji is presentation data. The literal title still belongs
+    # to the original plan. Read it again through another PHP process.
+    sql("UPDATE users SET step='wizwizplanname7',temp=NULL WHERE userid=9001")
+    r=run('plan_admin',actor=9001,text='✅ Plan',entities=[
+        {'type':'custom_emoji','offset':0,'length':1,'custom_emoji_id':'1234567'}])
+    assert r['user']['step']=='none' and sql('SELECT title FROM server_plans WHERE id=7')=='✅ Plan',r
+    ordinary=run('plan_admin',actor=9001,callback='planDetails7')
+    button=json.loads(ordinary['events'][0][2])['inline_keyboard'][0][0]
+    assert button.get('_ach_icon')==['✅','1234567'] and button['callback_data']=='wizwizplanname7',button
+    sql("UPDATE users SET step='wizwizplanname7',temp=NULL WHERE userid=9001")
+    assert_success(run('plan_admin',actor=9001,text='✅ Plan'),9001,7)
+    assert sql("SELECT COUNT(*) FROM setting WHERE type='emoji:plan:7:title'")=='0'
     # Actual callback opens the original historical identifier. The existing
     # prefix matching (including leading zeros and suffix) must remain valid.
     for selector,prompt,text,column,value in (

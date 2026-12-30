@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__.'/../Telegram/Presentation.php';
 require_once __DIR__.'/../Admin/Access.php';
 /** Native PasarGuard administrative configuration. Loaded only after webhook authentication. */
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}

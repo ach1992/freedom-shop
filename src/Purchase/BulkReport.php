@@ -7,6 +7,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
 }
 use AchBot\Telegram\Presentation\CatalogOffsets;
 
+require_once __DIR__.'/../Telegram/Presentation.php';
 require_once __DIR__.'/../../messages/loader.php';
 
 /** Count only confirmed local orders linked to their original 007 effects. */
