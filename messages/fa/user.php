@@ -30,7 +30,8 @@ return [
     ],
     'trial_offer' => [
         'button' => '🎁 دریافت تست رایگان',
-        'terms' => ['text'=>"<b>🎁 {name}</b>\nحجم: {volume}\nمدت: {duration}\nمهلت دریافت: {deadline}\n\nبرای دریافت، شرایط را تأیید کنید.",'parameters'=>['name','volume','duration','deadline']],
+        'title' => ['text'=>'<b>🎁 {name}</b>','parameters'=>['name']],
+        'terms' => ['text'=>"📦 حجم: {volume}\n📅 مدت: {duration}\n⏳ مهلت دریافت: {deadline}\n\n👇 برای دریافت، شرایط را تأیید کنید.",'parameters'=>['volume','duration','deadline']],
         'no_deadline' => 'بدون مهلت مشخص',
         'confirm' => '✅ تأیید و دریافت',
         'completed' => '✅ سرویس ثبت شد. وضعیت تحویل را در سرویس‌های من بررسی کنید.',

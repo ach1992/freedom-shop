@@ -2,6 +2,7 @@
 """Isolated trial entry, campaign recheck and simultaneous admission."""
 import concurrent.futures
 import json
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -53,9 +54,9 @@ try {
         'quote'=>$quote(),
         'campaign'=>achbotTrialOfferCampaignEntry($db,$uid,$a['offer'],$a['broadcast'],$a['message']),
         'wire'=>(function() use ($quote,$uid,$a) {
-            [$body,$keys]=achbotTrialOfferEntryView($quote(),$uid,$a['broadcast'],$a['message'],$a['campaign']);
             $GLOBALS['achbotTelegramPresentation']=['premium_emoji_enabled'=>true,'premium_emoji_owner_id'=>9001,
-                'catalog_emoji_enabled'=>true,'premium_emoji_ids'=>['🎁'=>'77']];
+                'catalog_emoji_enabled'=>true,'premium_emoji_ids'=>['🎁'=>'77','📦'=>'78','📅'=>'79','⏳'=>'80','👇'=>'81']];
+            [$body,$keys]=achbotTrialOfferEntryView($quote(),$uid,$a['broadcast'],$a['message'],$a['campaign']);
             $packet=['text'=>$body,'parse_mode'=>'HTML','reply_markup'=>$keys];
             $sent=[];
             foreach ([true,false,true] as $premium)
@@ -176,8 +177,16 @@ def check():
                 assert '<tg-emoji emoji-id="41">🎁</tg-emoji> &lt;&amp;&gt; <tg-emoji emoji-id="42">🎁</tg-emoji>' in decorated
                 active, expired, restored = call('wire', **binding)
                 assert active == restored and expired['text']==plain
-                assert active['text'].count('emoji-id="41"')==active['text'].count('emoji-id="42"')==1
+                def ids(packet):
+                    return re.findall(r'emoji-id="(\d+)"',packet['text'])
+                assert ids(active)==['41','42','78','79','80','81']
+                assert plain.splitlines()[0]=='<b>🎁 &lt;&amp;&gt; 🎁</b>'
+                assert [line[0] for line in plain.splitlines()[1:] if line]==['📦','📅','⏳','👇']
                 assert active['reply_markup']==expired['reply_markup']==actions
+                sql("UPDATE trial_offers SET name='B 🎁' WHERE id=2")
+                active, expired, restored = call('wire', **binding)
+                assert ids(active)==['77','78','79','80','81'] and restored==active
+                assert expired['text'].splitlines()[0]=='<b>🎁 B 🎁</b>'
                 sql("UPDATE trial_offers SET name='B' WHERE id=2")
                 body, keyboard = call('view')
                 assert 'tg-emoji' not in body

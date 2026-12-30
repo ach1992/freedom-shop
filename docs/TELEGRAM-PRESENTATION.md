@@ -120,6 +120,7 @@ message stays intact. Native forwards and copies retain Telegram semantics.
   custom menu entries and customer-facing offer copy. Trial drafts carry
   name selections separately from their terms. Save them with the offer
   and resolve them for display only, outside the quote and its callback.
+  When a trial name starts with 🎁, omit only the redundant template gift.
   Ticket history keeps the chosen category and staff reply icons bound to
   their original records.
   Reports, URL destinations, provider identifiers and financial matching
