@@ -409,10 +409,11 @@ function achbotFollowupDecodePacket(mysqli $db,?array $pay,array $r,?string $sou
         ?$packet:null;
 }
 
-function achbotFollowupValidateLocked(mysqli $db,array $pay,array $r): ?array {
+function achbotFollowupValidateLocked(mysqli $db,array $pay,array $r,?array &$rich=null): ?array {
+    $rich=null;
     if ($r['stage']==='receipt_admitted') {
         require_once __DIR__.'/ReceiptNotices.php';
-        return achbotReceiptNoticeValidateLocked($db,$pay,$r);
+        return achbotReceiptNoticeValidateLocked($db,$pay,$r,$rich);
     }
     if ($r['stage']==='wallet_credit') {
         require_once __DIR__.'/ReceiptReports.php';
@@ -657,10 +658,13 @@ function achbotFollowupDispatchOne(mysqli $db,int $id,int $actor=0,?string $conf
             $state=$actor===0?(string)$r['state']:'stale';
             $db->rollback();$opened=false;return $state;
         }
+        // Derived only from the current verified customer receipt. Never
+        // trust, persist or replay Rich content from a stored packet.
+        $rich=null;
         try {
             $packet=$ref!==null?achbotOperationalReportValidateLocked($db,$r):
                 ($walletId!==null?achbotWalletReportValidateLocked($db,$wallet,$r):
-                ($payId>0?achbotFollowupValidateLocked($db,$pay,$r):
+                ($payId>0?achbotFollowupValidateLocked($db,$pay,$r,$rich):
                 achbotServiceReportValidateLocked($db,$op,$quote,$r)));
         } catch (AchbotFollowupRecipientIneligible $denied) {
             // Never discard a corrupt or forged packet as an authorization
@@ -736,7 +740,11 @@ function achbotFollowupDispatchOne(mysqli $db,int $id,int $actor=0,?string $conf
         if ((int)($lock['owned']??0)!==1) throw new RuntimeException('followup_ownership_lost');
         $target=str_starts_with($wire['recipient'],'@')?$wire['recipient']:(int)$wire['recipient'];
         $mode=($packet['mode']??null)==='plain'?null:$packet['mode'];
-        $result=CatalogOffsets::duringDelivery($packet,static fn()=>match($wire['action']) {
+        if ($rich!==null && $wire['action']==='send' && !isset($packet['photo'])) {
+            $result=CatalogOffsets::duringDelivery($packet,static function() use($packet,$target,&$rich) {
+                return \AchBot\Presentation\Payment\send($packet['text'],$packet['keys'],$target,$rich);
+            });
+        } else $result=CatalogOffsets::duringDelivery($packet,static fn()=>match($wire['action']) {
             'edit_keys'=>editKeys((string)$packet['text'],$wire['message'],$target),
             'edit_text'=>editText($wire['message'],(string)$packet['text'],$packet['keys']??null,$mode,$target),
             'send'=>isset($packet['photo'])
@@ -760,7 +768,7 @@ function achbotFollowupDispatchOne(mysqli $db,int $id,int $actor=0,?string $conf
             [$receiptPay]=achbotCreditInvoiceLocked($db,$payId,(int)$pay['user_id']);
         }
         $status=achbotFollowupAttemptFinishLocked($db,$id,$token,$outcome);
-        if ($receiptPay!==null) achbotReceiptNoticeFinishLocked($db,$receiptPay,$r,$outcome,$packet);
+        if ($receiptPay!==null) achbotReceiptNoticeFinishLocked($db,$receiptPay,$r,$outcome,$packet,$rich);
         if (!$db->commit()) throw new RuntimeException('followup_ack_commit_unknown');
         achbotDiagnosticEvent('achbot.delivery.followup_result',[
             'followup_id'=>$id,'pay_id'=>$payId,'service_operation_id'=>$serviceId,'wallet_entry_id'=>$walletId,'operational_ref'=>$ref,'actor_id'=>$actor,

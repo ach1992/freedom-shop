@@ -103,7 +103,7 @@ function achbotCheckoutPublishSelector(mysqli $db,array $pay,string $body,string
                 return false;
             }
             $pending=achbotPayUxSelectorReplacementPending($db,$id,$actor);
-            $digest=achbotPayUxSelectorDigest($body,$keys,$rich);
+            $digest=achbotPayUxTextDigest($body,$keys,$rich);
             $publish=static function(?int $mid=null) use(&$rich,$body,$keys,$actor) {
                 return Commerce\transmit($rich,$body,static fn($text)=>$mid===null?
                     sendMessage($text,$keys,'HTML',$actor):editText($mid,$text,$keys,'HTML',$actor));

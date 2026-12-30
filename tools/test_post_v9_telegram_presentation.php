@@ -1262,6 +1262,129 @@ foreach ([true,false] as $eligible) {
 $achbotTelegramPresentation['rich_customer_enabled']=false;
 requireSame([$html,$keys],achbotTrialOfferEntryView(array_replace($quote,['ends_at'=>2000000000]),42,rich:$disabled),'identical trial actions');
 requireSame(null,$disabled,'customer opt-out');
+
+// A sealed invoice is the sole source of destinations and amounts.
+require_once __DIR__.'/../src/Finance/ReceiptHelpers.php';
+require_once __DIR__.'/../src/Finance/PaymentCredit.php';
+require_once __DIR__.'/../src/Finance/WalletPromotions.php';
+use AchBot\Presentation\Payment;
+$GLOBALS['achbotTelegramPresentation']=['rich_customer_enabled'=>true];
+$pay=['id'=>7,'user_id'=>1001,'price'=>500000,'hash_id'=>'QA-1234','type'=>'INCREASE_WALLET','state'=>'pending','checkout_draft_context'=>'{}'];
+$attempt=['id'=>4,'provider'=>'bank_transfer','pay_row_id'=>7,'stage'=>'pending','quote_currency'=>'toman','quote_amount'=>'500347','settlement_currency'=>null,'invoice_expires_at'=>2000000000,'receipt_grace_seconds'=>300,'evidence_profile'=>null,'checkout_url'=>achbotManualIntentEncode(['method'=>'bank_transfer','account'=>"0000000000000000\r\n0000000000000001",'holder'=>"QA <&> 🔑"])];
+$attempt['wallet_invoice_sha256']=achbotCreditInvoiceFingerprint($pay,$attempt);
+$html=achbotManualInvoiceText($pay,$attempt,$rich);
+$bank=$rich;
+requireSame(false,$bank['is_rtl'],'payment layout');
+requireSame(true,$bank['skip_entity_detection'],'no automatic financial links');
+$copies=static function(array $doc) use($wire) {
+    preg_match_all('/"copy_text":\{"text":"([^"]+)"\}/u',$wire($doc),$matches);
+    return $matches[1];
+};
+requireSame(['500347','5003470','0000000000000000','0000000000000001'],$copies($bank),'raw copies independent of display');
+requireSame('center',$bank['blocks'][1]['cells'][0][0]['align'],'center numeric amount');
+requireSame('left',$bank['blocks'][2]['cells'][2][0]['align'],'literal destination');
+foreach (['QA <&> 🔑','2033-05-18','07:03','0000 0000 0000 0001','500,347','5,003,470'] as $literal)
+    requireSame(true,str_contains($wire($bank),$literal),'invoice evidence '.$literal);
+requireSame(false,str_contains($wire($bank),'(IR)'),'local deadline');
+requireSame(null,Payment\bank('changed template',[],1,'',null),'unsupported template stays ordinary');
+$GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']=false;
+requireSame($html,achbotManualInvoiceText($pay,$attempt,$rich),'ordinary unchanged');
+requireSame(null,$rich,'opt out clears candidate');
+$GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']=true;
+requireSame('',achbotManualInvoiceText($pay,array_replace($attempt,['quote_amount'=>'500001']),$rich),'pin mismatch');
+requireSame(null,$rich,'unverified destination withheld');
+
+foreach (['manual_usdt','manual_trx'] as $method) {
+    $trx=$method==='manual_trx';
+    $asset=$trx?'TRX':'USDT';
+    $network=$trx?'TRON':'BEP20';
+    $address=$trx?'TJRabPrwbZy45sbavfcjinPJC18kjpRTv8':'0x'.str_repeat('1',40);
+    $a=array_replace($attempt,['provider'=>$method,'quote_amount'=>'3.25000000','quote_currency'=>$asset,
+        'settlement_currency'=>$network,'checkout_url'=>achbotManualIntentEncode([
+            'method'=>$method,'network'=>$network,'wallet'=>$address])]);
+    $a['wallet_invoice_sha256']=achbotCreditInvoiceFingerprint($pay,$a);
+    $body=achbotManualInvoiceText($pay,$a,$rich);
+    requireSame([$trx?'3.250000':'3.25'],$copies($rich),'exact '.$asset);
+    requireSame(true,str_contains($wire($rich),($trx?'3.250000':'3.25')."\u{00A0}".$asset),'keep amount with asset');
+    requireSame('left',$rich['blocks'][1]['cells'][1][0]['align'],'address left');
+    foreach ([$address,$network,$asset,'⚠️'] as $literal)
+        requireSame(true,str_contains($body,$literal)&&str_contains($wire($rich),$literal),'network warning '.$literal);
+    $a['quote_amount']='3.25000001';
+    $a['wallet_invoice_sha256']=achbotCreditInvoiceFingerprint($pay,$a);
+    requireSame(true,achbotManualInvoiceText($pay,$a,$rich)!=='','retain ordinary invoice');
+    requireSame(null,$rich,'no rounded copy target');
+}
+foreach ([null,'fixture'] as $profile) {
+    $a=array_replace($attempt,['provider'=>'gift_card','quote_amount'=>'500000','evidence_profile'=>$profile,
+        'checkout_url'=>achbotManualIntentEncode(['method'=>'gift_card','seller_url'=>'https://example.org/gift'])]);
+    $a['wallet_invoice_sha256']=achbotCreditInvoiceFingerprint($pay,$a);
+    $body=achbotManualInvoiceText($pay,$a,$rich);
+    requireSame(['500000'],$copies($rich),'gift face value');
+    requireSame(true,str_contains($wire($rich),"\u{00A0}تومان"),'gift unit outside copy');
+    $waiting=achbotPayUxStatusText($pay,$a+['provider_status'=>'receipt_started'],$giftStatus);
+    foreach ([$waiting,$wire($giftStatus)] as $statusText) {
+        requireSame($profile===null,str_contains($statusText,'تصویر'),'waiting for photo only');
+        requireSame($profile!==null,str_contains($statusText,'کد معتبر گیفت‌کارت'),'waiting for code only');
+        requireSame(true,str_contains($statusText,'زدن دکمه به معنی ثبت پرداخت نیست'),'no payment inference');
+    }
+    foreach (['اسکرین شات'=>$profile===null,'کد گیفت کارت'=>$profile!==null,'پشتیبانی'=>false] as $text=>$present)
+        requireSame([$present,$present],[str_contains($body,$text),str_contains($wire($rich),$text)],'gift evidence '.$text);
+}
+$fact=['version'=>1,'rule_id'=>1,'revision'=>str_repeat('a',64),'mode'=>'topup','principal'=>500000,'bonus'=>25000,'terms'=>['mode'=>'topup','config'=>[],'type'=>'amount','amount'=>25000,'min'=>0,'max'=>0,'cap'=>0]];
+$choices=[];
+foreach ([['bank_transfer',null,25000],['manual_usdt','TRC20',75000],['zarinpal',null,50000]] as [$method,$network,$bonus]) {
+    $choice=achbotSelectedPaymentMethodFacts($method,$network);
+    $item=$fact;
+    $item['bonus']=$item['terms']['amount']=$bonus;
+    $choices[achbotPaymentChoiceKey($choice)]=$item;
+}
+$draft=array_replace($pay,['checkout_draft_context'=>json_encode(['wallet_bonus_choices'=>$choices])]);
+$options=['bank_transfer'=>[],'manual_usdt'=>['TRC20'],'zarinpal'=>[]];
+$offers=achbotWalletTopupMethodOffersText($draft,$options,null,null,$rows);
+$selector=Payment\selector(500000,null,$rows,achbotMessage('payment.select_method'));
+requireSame([3,3,3,3],array_map('count',$selector['blocks'][3]['cells']),'three columns');
+foreach (['525,000','575,000','550,000'] as $total)
+    requireSame(true,str_contains($offers,$total)&&str_contains($wire($selector),$total),'method total '.$total);
+achbotWalletTopupMethodOffersText($draft,$options,'Z',null,$rows);
+requireSame(['550,000'],array_column($rows,2),'selected only');
+$intro=achbotMessage('manual_payment.manual_crypto.message.d05b7cfc7d').
+    achbotMessage('manual_payment.manual_crypto.text.0a49531de8').achbotMessage('manual_payment.manual_crypto.text.ee4ae4b0c7');
+achbotWalletTopupMethodOffersText($draft,['manual_usdt'=>['TRC20']],null,null,$rows);
+requireSame(['575,000'],array_column($rows,2),'network only');
+requireSame(6,count(Payment\networks($intro,true,$rows)['blocks']),'network instructions and terms');
+achbotWalletTopupMethodOffersText($draft,['manual_usdt'=>['BEP20']],null,null,$rows);
+requireSame([], $rows,'unavailable offer excluded');
+
+$issued=array_replace($pay,['payid'=>'qa-hosted','checkout_draft_context'=>json_encode(['wallet_bonus'=>$fact])]);
+foreach ([['zarinpal','toman','500000.00000000','500,000'],['nowpayments','usd','3.25000000',"3.25\u{00A0}USD"]] as [$provider,$currency,$price,$expected]) {
+    $a=array_replace($attempt,['provider'=>$provider,'quote_amount'=>$price,'quote_currency'=>$currency,
+        'provider_reference'=>'qa-hosted','checkout_url'=>'https://fixture.invalid/private']);
+    $a['wallet_invoice_sha256']=achbotCreditInvoiceFingerprint($issued,$a);
+    achbotPayUxStatusText($issued,$a,$rich);
+    requireSame(['QA-1234','1001'],$copies($rich),'order and actor');
+    foreach ([$expected,'525,000','25,000'] as $field)
+        requireSame(true,str_contains($wire($rich),$field),'hosted '.$field);
+    requireSame(false,str_contains($wire($rich),'private'),'no checkout secret');
+    $a['wallet_invoice_sha256']=str_repeat('0',64);
+    achbotPayUxStatusText($issued,$a,$rich);
+    requireSame(false,str_contains($wire($rich),'525,000'),'invalid pin no quote');
+}
+foreach (['consumed','held','released'] as $state) {
+    $paid=array_replace($pay,['state'=>'paid','projection_outcome'=>'wallet_credited',
+        'projection_wallet_promotion'=>['state'=>$state,'principal'=>500000,'bonus'=>25000,'balance'=>670000]]);
+    achbotPayUxStatusText($paid,$attempt,$rich);
+    requireSame(['QA-1234','1001'],$copies($rich),'paid references');
+    requireSame($state!=='released',str_contains($wire($rich),'25,000'),'bonus '.$state);
+    foreach (['525,000','670,000'] as $value)
+        requireSame($state==='consumed',str_contains($wire($rich),$value),'only posted '.$value);
+}
+foreach (['expired','have_sent','declined','service_superseded'] as $state) {
+    achbotPayUxStatusText(array_replace($pay,['state'=>$state]),$attempt,$rich);
+    requireSame(['QA-1234','1001'],$copies($rich),'no destination '.$state);
+    requireSame(false,str_contains($wire($rich),'2033-05-18'),'closed deadline '.$state);
+}
+achbotPayUxStatusText($pay+['unadmitted_closed'=>true],null,$rich);
+requireSame(null,$rich,'no invoice for closed draft');
 echo json_encode(['status'=>'PASS','cases'=>$cases,'pass'=>true,
     'scope'=>'isolated-presentation-no-network','default_unchanged'=>true],
     JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),"\n";

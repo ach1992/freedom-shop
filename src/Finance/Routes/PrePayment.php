@@ -31,8 +31,8 @@ if (preg_match('/\Aps_([A-Za-z0-9_-]{1,50})\z/D',(string)$data,$match)) {
                 if (!achbotPayUxClaimStatusRequest($connection,$claim,(int)($update->update_id??0))) return $deferred;
                 $projection=achbotPayUxProjection($connection,$pay,$attempt,$purpose);
                 if (!$projection) return $deferred;
-                [$body,$keys]=$projection;
-                $sent=sendMessage($body,$keys,'HTML',$actor);
+                $rich=$projection[3]??null;
+                $sent=\AchBot\Presentation\Payment\send($projection[0],$projection[1],$actor,$rich);
                 if (!achbotPayUxTrackMessage($connection,$id,$actor,$sent,$purpose)) return $deferred;
                 return $title;
             };

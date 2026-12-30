@@ -189,18 +189,20 @@ if ($isMenu || $isPick) {
             $body=achbotMessage('manual_payment.manual_crypto.message.d05b7cfc7d').
                 achbotMessage('manual_payment.manual_crypto.text.0a49531de8').
                 achbotMessage('manual_payment.manual_crypto.text.ee4ae4b0c7');
-            if ($pay['type']==='INCREASE_WALLET') {
+            $wallet=$pay['type']==='INCREASE_WALLET';
+            if ($wallet) {
                 require_once __DIR__.'/../WalletPromotions.php';
-                $offers=achbotWalletTopupMethodOffersText($pay,$available,null,array_keys($options));
-                if ($offers!=='') $body.="\n\n".$offers;
+                $offers=achbotWalletTopupMethodOffersText($pay,$available,null,array_keys($options),$rows);
             } else {
-                $offers=achbotServicePaymentOffersText($pay,$available,null,array_keys($options));
-                if ($offers!=='') $body.="\n\n".$offers;
+                $rows=\AchBot\Presentation\Commerce\enabled()?[]:null;
+                $offers=achbotServicePaymentOffersText($pay,$available,null,array_keys($options),methodRows:$rows);
             }
+            $rich=\AchBot\Presentation\Payment\networks($body,$wallet,$rows);
+            if ($offers!=='') $body.="\n\n".$offers;
             $keys=json_encode(['inline_keyboard'=>$keyboard],JSON_UNESCAPED_UNICODE);
-            $result=achbotPayUxApplyProjection($connection,$ref,$body,$keys);
+            $result=achbotPayUxApplyProjection($connection,$ref,$body,$keys,false,$rich);
             if ($result==='retired' && !achbotPayUxSelectorReplacementPending($connection,$payId,$actor)) {
-                $sent=sendMessage($body,$keys,'HTML',$actor);
+                $sent=\AchBot\Presentation\Payment\send($body,$keys,$actor,$rich);
                 achbotPayUxTrackMessage($connection,$payId,$actor,$sent,'selector');
             }
             answerCallbackQuery($callbackId);

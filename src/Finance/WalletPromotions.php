@@ -387,7 +387,8 @@ function achbotWalletTopupVerifyMethod(array $fact,array $attempt): void {
     if (isset($fact['payment']) && achbotOriginalReceiptMethodFacts($attempt)!==$fact['payment'])
         throw new RuntimeException('wallet_promotion_original_method_conflict');
 }
-function achbotWalletTopupMethodOffersText(array $pay,array $available,?string $selected=null,?array $onlyTags=null): string {
+function achbotWalletTopupMethodOffersText(array $pay,array $available,?string $selected=null,?array $onlyTags=null,?array &$rows=null): string {
+    $rows=[];
     $offers=achbotWalletTopupDraftOffers($pay);
     if ($offers===null) return '';
     $lines=[];
@@ -400,15 +401,17 @@ function achbotWalletTopupMethodOffersText(array $pay,array $available,?string $
             if ($choice===null) continue;
             $fact=$offers[achbotPaymentChoiceKey($choice)]??null;
             if ($fact===null) continue;
+            $label=($meta['label'])();$bonus=number_format($fact['bonus']);
+            $total=number_format($fact['principal']+$fact['bonus']);
+            $rows[]=[$label,$bonus,$total];
             $lines[]=achbotMessageHtml('wallet_promotion.topup_method_offer',[
-                'method'=>($meta['label'])(),'bonus'=>number_format($fact['bonus']),
-                'total'=>number_format($fact['principal']+$fact['bonus'])]);
+                'method'=>$label,'bonus'=>$bonus,'total'=>$total]);
         }
     }
     if (!$lines) return '';
     return achbotMessageHtml('wallet_promotion.topup_method_offers')."\n".implode("\n",$lines)."\n".achbotMessage('wallet_promotion.topup_terms');
 }
-function achbotWalletTopupQuoteText(array $pay): string {
+function achbotWalletTopupQuoteText(array $pay,?array &$fact=null): string {
     $fact=achbotWalletTopupDraftFact($pay);
     if ($fact===null) return '';
     return achbotMessageHtml('wallet_promotion.topup_quote',[

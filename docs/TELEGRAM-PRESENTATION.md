@@ -363,6 +363,25 @@ the digest of the accepted presentation. Keep HTML available for unsupported
 content, budget overflow or definite content rejection. Missing targets
 stay with the route owner. Never repeat an ambiguous send.
 
+### Customer payments, status and wallet top-ups
+
+Use the same opt-in and [cross-client layout](#cross-client-rich-layout)
+for initial views, edits and explicit recovery. The [payment lifecycle](PAYMENT-UX-LIFECYCLE.md)
+owns admissibility, deadlines, evidence, references and actions. Build
+customer receipt status at delivery from verified facts. Keep stored
+packets, staff notices, media captions and short callback answers unchanged.
+
+- Show payment destinations only on the active pinned invoice. Give each
+  nonempty bank line a separate left-aligned copy target. Keep raw digits
+  separate from display grouping. Keep crypto amounts, networks, addresses
+  and warnings together. Use the issued gift-card evidence type.
+- Put the state and next instruction first. Keep IDs independently copyable.
+  Distinguish receipt review, recorded funding, fulfillment and delivery.
+- Compare only offered methods in three columns, showing method, gift and
+  resulting credit from right to left. Keep terms visible. Show the actual
+  credited total and resulting balance only from the verified ledger
+  projection. Preserve pending and released explanations.
+
 ### Optional structured labels and navigation rows
 
 Use the existing private per-bot policy. In a PHP structured document,

@@ -5,6 +5,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     exit;
 }
 use AchBot\Telegram\Presentation\CatalogOffsets;
+use AchBot\Presentation\Payment;
 
 require_once __DIR__.'/../Telegram/Presentation.php';
 require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
@@ -455,7 +456,8 @@ function achbotManualReceiptPrompt(string $method): string {
 
 /** Render only the owned immutable, active manual invoice. Closed views
  * are rendered by the shared status owner without payment destinations. */
-function achbotManualInvoiceText(array $pay,array $attempt): string {
+function achbotManualInvoiceText(array $pay,array $attempt,?array &$rich=null): string {
+    $rich=null;
     try {
         require_once __DIR__.'/PaymentCredit.php';
         $method=(string)$attempt['provider'];$priceToman=(int)$pay['price'];
@@ -466,7 +468,8 @@ function achbotManualInvoiceText(array $pay,array $attempt): string {
         $intent = achbotManualIntentDecode((string)$attempt['checkout_url'], $method);
         if (!$intent) return '';
         require_once __DIR__.'/WalletPromotions.php';
-        $bonus=achbotWalletTopupQuoteText($pay);
+        $bonus=achbotWalletTopupQuoteText($pay,$offer);
+        $deadline=achbotPayUxDeadlineText($attempt,$local);
         $bonus=$bonus===''?'':"\n\n".$bonus;
         if (in_array($method, ['manual_usdt','manual_trx'], true)) {
             $network = (string)($intent['network'] ?? '');
@@ -482,14 +485,18 @@ function achbotManualInvoiceText(array $pay,array $attempt): string {
                 (float)$attempt['quote_amount'] <= 0) return '';
             $template = \achbotMessage('legacy_messages.'.($method === 'manual_trx'
                 ? 'brw_cart_to_cart_trx' : 'brw_cart_to_cart_usdt'));
+            $amount=number_format((float)$attempt['quote_amount'],$asset==='TRX'?6:2,'.','');
+            // Do not create a copy target if the legacy display would round the sealed quote.
+            if (rtrim($amount,'0')===rtrim((string)$attempt['quote_amount'],'0'))
+                $rich=Payment\crypto($template,$priceToman,$amount,$asset,$network,$wallet,$local,$offer);
             return CatalogOffsets::join('',[CatalogOffsets::replace($template, [
                 'PRICE-TOMAN-ROUND' => number_format($priceToman),
-                'PRICE-USDT' => number_format((float)$attempt['quote_amount'], 2, '.', ''),
+                'PRICE-USDT' => $amount,
                 'USDT-NETWORK' => htmlspecialchars($network, ENT_QUOTES, 'UTF-8'),
                 'USDT-WALLET' => htmlspecialchars($wallet, ENT_QUOTES, 'UTF-8'),
-                'PRICE-TRX' => number_format((float)$attempt['quote_amount'], 6, '.', ''),
+                'PRICE-TRX' => $amount,
                 'TRX-WALLET' => htmlspecialchars($wallet, ENT_QUOTES, 'UTF-8'),
-            ]),achbotPayUxDeadlineText($attempt),$bonus]);
+            ]),$deadline,$bonus]);
         }
         if ((string)$attempt['quote_currency'] !== 'toman') return '';
         $amount = (int)$attempt['quote_amount'];
@@ -497,17 +504,24 @@ function achbotManualInvoiceText(array $pay,array $attempt): string {
         if ($method === 'bank_transfer' &&
             (trim((string)($intent['account'] ?? '')) === '' ||
              trim((string)($intent['holder'] ?? '')) === '')) return '';
-        if(achbotManualTypedGiftAttempt($attempt))return CatalogOffsets::join('',[achbotMessageHtml('payment.api_payment.gift_invoice',['amount'=>number_format($amount)]),achbotPayUxDeadlineText($attempt),$bonus]);
+        if (achbotManualTypedGiftAttempt($attempt)) {
+            $body=achbotMessageHtml('payment.api_payment.gift_invoice',['amount'=>number_format($amount)]);
+            $rich=Payment\gift($body,$amount,$local,$offer);
+            return CatalogOffsets::join('',[$body,$deadline,$bonus]);
+        }
         $template = \achbotMessage('legacy_messages.'.($method === 'gift_card' ?
             'brw_cart_to_cart_gift' : 'brw_cart_to_cart_detail'));
-        return CatalogOffsets::join('',[CatalogOffsets::replace($template, [
-            'PAYMENT-DEADLINE' => ltrim(achbotPayUxDeadlineText($attempt),"\n"),
+        $body=CatalogOffsets::replace($template, [
+            'PAYMENT-DEADLINE' => ltrim($deadline,"\n"),
             'PRICE-TOMAN-ROUND' => number_format($priceToman),
             'PRICE-TOMAN' => number_format($amount),
             'PRICE-RIAL' => number_format($amount * 10),
             'ACCOUNT-NUMBER' => htmlspecialchars((string)($intent['account'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
             'HOLDER-NAME' => htmlspecialchars((string)($intent['holder'] ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
-        ]),($method==='bank_transfer'?'':achbotPayUxDeadlineText($attempt)),$bonus]);
+        ]);
+        if ($method==='bank_transfer') $rich=Payment\bank($template,$intent,$amount,$local,$offer);
+        elseif ($method==='gift_card') $rich=Payment\gift($body,$priceToman,$local,$offer);
+        return CatalogOffsets::join('',[$body,$method==='bank_transfer'?'':$deadline,$bonus]);
     } catch (Throwable $error) {
         return '';
     }
