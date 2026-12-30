@@ -9,6 +9,7 @@ require_once __DIR__ . '/../../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
 
 require_once dirname(__DIR__) . '/WalletTransferFlow.php';
 require_once __DIR__.'/../../Presentation/Text.php';
+require_once __DIR__.'/../../Presentation/Home.php';
 
 if (!function_exists('achbotWalletTransferRestart')) {
 function achbotWalletTransferRestart(bool $unavailable = false): void
@@ -335,8 +336,12 @@ if ((str_starts_with($transferStep,'achbotTransferAmount:') ||
         $sendTransferNotice(\achbotCompose(\achbotMessage('wallet.admin_wallet.admin_wallet_report_result.customer.a5b15e454e'), number_format($amount),
             \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.text.8e5e1ee663')),
             $removeKeyboard, null, $from_id, 'sender');
-        $sendTransferNotice(\achbotMessage('labels.select_option'),
-            getMainKeys(), null, $from_id, 'sender_menu');
+        try {
+            if (!\AchBot\Presentation\Home\navigate((int)$from_id,ordinary:\achbotMessage('labels.select_option')))
+                $deliveryProblems[]='sender_menu';
+        } catch (Throwable $noticeError) {
+            $deliveryProblems[]='sender_menu';
+        }
 
     // A committed transfer is never undone because an outbound Telegram
     // notification failed. Surface precise destination-level diagnostics

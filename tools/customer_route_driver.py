@@ -25,6 +25,7 @@ $telegramWebhookSecret='Synthetic_Current_Routes_2026';
 $_SERVER['REQUEST_METHOD']='POST';$_SERVER['HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN']=$telegramWebhookSecret;
 $spec=json_decode($argv[4],true,512,JSON_THROW_ON_ERROR);
 if (!empty($spec['rich_customer'])) $GLOBALS['achbotTelegramPresentation']=['rich_customer_enabled'=>true];
+if (!empty($spec['rich_home'])) $GLOBALS['achbotTelegramPresentation']['rich_home_enabled']=true;
 if (isset($spec['fixture_native_loopback'])) {
     // Comparative route fixture can use the existing owned PasarGuard HTTP
     // peer only. It never loads any real configuration or credentials.
@@ -75,6 +76,11 @@ if (($spec['op']??'')==='broadcast' && isset($update->message)) {
 }
 if (isset($spec['photo']) && isset($update->message)) $update->message->photo=[(object)['file_id'=>$spec['photo']]];
 if (isset($spec['contact']) && isset($update->message)) $update->message->contact=(object)$spec['contact'];
+if (!empty($spec['cancel_keyboard'])) {
+    $GLOBALS['achbotTelegramPresentation']??=[];
+    $GLOBALS['achbotTelegramPresentation']+=['catalog_emoji_enabled'=>true,'premium_emoji_enabled'=>true,'premium_emoji_ids'=>['❌'=>'12345']];
+    require $root.'/src/Telegram/UpdateBindings.php';
+}
 // Exercise the same scoped pre-route refresh as authenticated bootstrap.
 require_once $root.'/src/Telegram/Conversation.php';
 $userInfo=\AchBot\Telegram\Conversation\guardBroadcastProjection($connection,$from_id,$userInfo,$update);

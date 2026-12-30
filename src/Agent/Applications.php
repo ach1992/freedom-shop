@@ -31,7 +31,15 @@ if ($data==='requestAgency' && $agencyCallback) {
         achbotOperationalReportDispatch($connection,$result['ref'],8.0);break;
     case 2: alert(achbotMessage('legacy_messages.agency_request_already_sent'));break;
     case -1: alert(achbotCurrentMessage('agency_request_declined'));break;
-    case 1: editText($message_id,achbotMessage('labels.select_option'),getMainKeys());break;
+    case 1:
+        require_once __DIR__.'/../Presentation/Home.php';
+        // A request can also be made from a retained ordinary result with
+        // the menu attached. Only the proven disposable body is editable.
+        $edit=isset(\AchBot\Presentation\Home\bodyActions($agencyCallback)['requestAgency']) &&
+            \AchBot\Telegram\Conversation\verifiedCallback($update,$agencyActor,(int)$message_id,true)
+            ?(int)$message_id:null;
+        \AchBot\Presentation\Home\navigate($agencyActor,edit:$edit,ordinary:achbotMessage('labels.select_option'));
+        break;
     default: alert(achbotMessage('legacy_messages.config_not_found'));
     }
     return;

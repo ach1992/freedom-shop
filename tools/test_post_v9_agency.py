@@ -53,7 +53,8 @@ function getAgentsList(){return '{}';}
 function getRejectedAgentList(){return '{}';}
 function getUserInfoKeys($id){return ['inline_keyboard'=>[]];}
 function delMessage(){throw new RuntimeException('fixture disposable prompt unavailable');}
-function getMainKeys(){return '{}';}
+if (!empty($spec['rich_home'])) $GLOBALS['achbotTelegramPresentation']['rich_home_enabled']=true;
+function getMainKeys(){return '{"inline_keyboard":[[{"text":"Agent","callback_data":"agencySettings"},{"text":"Account","callback_data":"myInfo"},{"text":"Wallet","callback_data":"increaseMyWallet"}]]}';}
 function alert($v,...$args){$GLOBALS['events'][]=['alert',$v];}
 function answerCallbackQuery(...$args){$GLOBALS['events'][]=['answer',$args];}
 function editText(...$args){$GLOBALS['events'][]=['editText',$args];}
@@ -327,6 +328,9 @@ def main():
             check(tag+':decided_replay_no_mutation',field(1001,'is_agent')=='1')
             run(9001,'releaseRejectedAgent1001',route='rejected',strict=strict)
             check(tag+':old_rejected_control_cannot_reset_agent',field(1001,'is_agent')=='1')
+            retained,_=request(strict=strict,rich_home=True)
+            check(tag+':existing_agent_keeps_source_and_own_home',len(retained)==1 and retained[0][:2]==['send',1001] and
+                  'agencySettings' in str(retained[0][2]) and 'requestAgency' not in str(retained[0][2]) and field(1001,'is_agent')=='1')
             run(9001,'editAgentDiscountNormal1001_0',route='discount',strict=strict)
             step=field(9001,'step')
             check(tag+':discount_editor_survives_missing_prompt',step=='editAgentDiscountNormal1001_0_77')

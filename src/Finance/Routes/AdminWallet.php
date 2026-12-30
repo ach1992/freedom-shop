@@ -15,6 +15,7 @@ require_once __DIR__ . '/../../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
 
 require_once dirname(__DIR__) . '/WalletAdjustments.php';
 require_once __DIR__.'/../../Presentation/Text.php';
+require_once __DIR__.'/../../Presentation/Home.php';
 require_once __DIR__.'/../../Telegram/Markup.php';
 
 if (!function_exists('achbotAdminWalletPrivateCallback')) {
@@ -413,17 +414,20 @@ if (!function_exists('achbotAdminWalletReportResult')) {
                     \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.dff0fbb433'), number_format($operation['before']),
                     \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.a3e128be40'), number_format($operation['after']),
                     \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.4a74d658e8'), $operation['correlation']), $removeKeyboard, 'HTML']],
-                ['operator_menu', [\achbotCurrentMessage('reached_main_menu'), getMainKeys(), 'HTML']],
+                ['operator_menu', []],
                 ['target_notice', [$customer, \AchBot\Telegram\Markup\evidenceHome(), 'HTML', $operation['target']]]
             ];
             foreach ($notices as [$stage, $args]) {
                 try {
-                    if ($stage==='target_notice' && ($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true) {
+                    if ($stage==='operator_menu') {
+                        $delivered=\AchBot\Presentation\Home\navigate((int)$from_id);
+                    } elseif ($stage==='target_notice' && ($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true) {
                         require_once __DIR__.'/../../Presentation/Payment.php';
                         $rich=\AchBot\Presentation\Payment\adjustment($operation);
-                        $delivery=\AchBot\Presentation\Payment\send($customer,$args[1],(int)$operation['target'],$rich);
-                    } else $delivery = sendMessage(...$args);
-                    if (!is_object($delivery) || ($delivery->ok ?? false) !== true) {
+                        $delivered=\AchBot\Telegram\Response\isSuccessful(
+                            \AchBot\Presentation\Payment\send($customer,$args[1],(int)$operation['target'],$rich));
+                    } else $delivered=\AchBot\Telegram\Response\isSuccessful(sendMessage(...$args));
+                    if (!$delivered) {
                         error_log('achbot_admin_wallet_notification_deferred update_id=' .
                             $updateId . ' stage=' . $stage);
                     }
@@ -491,7 +495,7 @@ if ($achbotWalletCanAdmin && isset($achbotWalletModes[$achbotWalletStep]) &&
             sendMessage($matches > 1 ?
                 \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.message.840dca2362') :
                 \achbotMessage('legacy_messages.user_not_found'), $removeKeyboard, 'HTML');
-            sendMessage(\achbotCurrentMessage('reached_main_menu'), getMainKeys(), 'HTML');
+            \AchBot\Presentation\Home\navigate((int)$from_id);
         } else {
             [$kind, $prefix, $prompt] = $achbotWalletModes[$achbotWalletStep];
             if (!setUser($prefix . $achbotWalletTarget)) return;
@@ -562,8 +566,8 @@ if ($achbotWalletCanAdmin &&
         $cancelResult = achbotCancelAdminWalletPendingStep($connection,
             (int)$from_id, $achbotWalletStep, (int)$admin);
         if ($cancelResult === 'canceled') {
-            sendMessage(\achbotMessage('wallet.admin_wallet.admin_wallet_report_result.message.2f08aabfdd'),
-                $removeKeyboard, 'HTML');
+            \AchBot\Presentation\Home\afterCancellation((int)$from_id,
+                \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.message.2f08aabfdd'));
         } else {
             achbotAdminWalletReportResult($cancelResult, null, (int)$update->update_id);
         }

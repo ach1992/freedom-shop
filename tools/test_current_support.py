@@ -21,7 +21,7 @@ $admin=9001;$telegramWebhookSecret='Synthetic_Ticket_Secret_2026';
 $botState=['rewardChannel'=>'@fixture_channel'];
 require $root.'/src/Support/Routes.php';
 $spec=json_decode($argv[5],true,512,JSON_THROW_ON_ERROR);
-$GLOBALS['achbotTelegramPresentation']=['rich_customer_enabled'=>!empty($spec['rich'])];
+$GLOBALS['achbotTelegramPresentation']=['rich_customer_enabled'=>!empty($spec['rich']),'rich_home_enabled'=>!empty($spec['rich_home'])];
 $from_id=(int)($spec['actor']??1001);$callbackId='fixture';
 $events=[];$counter=0;
 function transportFixture($kind,$body,$keys,$mode,$to,$message=null,$photo=null) {
@@ -54,7 +54,7 @@ function editKeys($keys=null,$id=null,$to=null) {return transportFixture('markup
 function delMessage($id=null,$to=null) {$GLOBALS['events'][]=['kind'=>'delete','message'=>$id,'to'=>$to];if ($GLOBALS['spec']['delete_fail']??false) throw new RuntimeException('fixture_delete_failure');}
 function alert(...$args) {$GLOBALS['events'][]=['kind'=>'alert','body'=>$args[0]??''];}
 function answerCallbackQuery(...$args) {$GLOBALS['events'][]=['kind'=>'ack','body'=>$args[1]??''];}
-function getMainKeys(){return '{"inline_keyboard":[]}';}
+function getMainKeys(){return '{"inline_keyboard":[[{"text":"Account","callback_data":"myInfo"},{"text":"Wallet","callback_data":"increaseMyWallet"}]]}';}
 $cached=achbotProviderRow($connection,'SELECT * FROM users WHERE userid=?','i',[$from_id]);
 if (isset($spec['cached_step'])) $cached['step']=$spec['cached_step'];
 $mid=(int)($spec['mid']??100);
@@ -106,6 +106,9 @@ def main():
             sql("UPDATE users SET step='none',temp=NULL WHERE userid IN (1001,9001,9002)")
             r=run(mode,callback='usersNewTicket',mid=base)
             assert 'supportCat50' in r['events'][0]['keys'],r
+            assert json.loads(r['events'][0]['keys'])['inline_keyboard'][-1][0]['callback_data']=='supportSection',r
+            parent=run(mode,callback='supportSection',mid=base)
+            assert 'navHome' in parent['events'][0]['keys'] and 'usersNewTicket' in parent['events'][0]['keys'],parent
             assert r['events'][0]['body']=='📂 لطفاً بخش مرتبط با درخواست خود را انتخاب کنید.',r
             assert run(mode,callback='supportCat999',mid=base+1)['status'] and step()=='none'
             r=start(base+2,delete_fail=True)
@@ -325,7 +328,9 @@ def main():
             run(mode,cancel=True,mid=base+82,cached_step=st)
             assert step()=='unrelated_newer_editor' and sql("SELECT temp FROM users WHERE userid=1001")=='must stay'
             start(base+83);run(mode,text='Cancel draft',mid=base+84)
-            r=run(mode,cancel=True,mid=base+85)
+            r=run(mode,cancel=True,mid=base+85,rich_home=True,cleanup_fail=True)
+            assert len(r['events'])==2 and len(removed(r))==1,r
+            assert r['events'][1]['body']['blocks'][0]['cells'][0][0]['text'][1]['button']['copy_text']['text']=='1001',r
             assert step()=='none' and sql("SELECT temp IS NULL FROM users WHERE userid=1001")=='1'
             assert not [x for x in r['events'] if x['kind']=='delete']
             start(base+86);run(mode,text='Leave draft',mid=base+87)

@@ -97,14 +97,13 @@ if (preg_match('/\A(pm_([bg])|rs|rv|rc|dc)_([A-Za-z0-9_-]{1,50})\z/D',$action,$m
             $done=achbotPayUxWithLease($connection,(int)$pay['id'],static function() use ($connection,$pay,$actor,$message_id,$update,$receipt,$receiptStep,$hash): bool {
                 $ref=achbotPayUxSelectorRef($connection,(int)$pay['id'],$actor,(int)$message_id,$update);
                 if (!$ref || !achbotPayUxCancelDraft($connection,$ref,$hash)) return false;
-                $body=achbotMessage('legacy_messages.operation_canceled')."\n\n".achbotCurrentMessage('reached_main_menu');
-                $presented=\AchBot\Telegram\Conversation\replaceTransient($actor,(int)$message_id,$body,getMainKeys(),
+                $presented=\AchBot\Presentation\Home\navigate($actor,'inline',(int)$message_id,
                     \AchBot\Telegram\Conversation\verifiedCallback($update,$actor,(int)$message_id));
                 if (($receipt['hash']??null)===$hash && achbotReceiptStepChange($connection,$actor,$receiptStep,'none',$update) &&
                     $receipt['prompt']>0 && $receipt['prompt']!==(int)$message_id)
                     delMessage($receipt['prompt'],$actor);
                 achbotPayUxSyncMessages($connection,(int)$pay['id']);
-                if ($presented===null) alert(achbotMessage('payment.checkout.draft_cancelled'),true);
+                if (!$presented) alert(achbotMessage('payment.checkout.draft_cancelled'),true);
                 else answerCallbackQuery((string)($GLOBALS['callbackId']??''));
                 return true;
             },false);

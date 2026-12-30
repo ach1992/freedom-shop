@@ -796,7 +796,31 @@ def main():
             assert any(e[0]=='send' for e in r['events']) and not any(e[0]=='edit' for e in r['events']),r
             r=run('shortcut',actor=2001,callback='navHome',unproven_button=True)
             assert any(e[0]=='send' for e in r['events']) and not any(e[0]=='edit' for e in r['events']),r
+            for action,method in (('navHome','edit'),('mainMenu','send'),('evidenceHome','send')):
+                menu,=run('shortcut',actor=2001,callback=action,rich_home=True)['events']
+                assert menu[0]==method and menu[2] is None and not any(b['type']=='details' for b in menu[1]['blocks']),menu
+            missing=dict(ok=False,error_code=400,description='Bad Request: message to edit not found')
+            unknown=run('shortcut',actor=2001,callback='navHome',rich_home=True,edit_result=missing,send_result=None)
+            assert [e[0] for e in unknown['events']]==['edit','send'] and all(isinstance(e[1],dict) for e in unknown['events']),unknown
+            rejected=dict(ok=False,error_code=400,description='Bad Request: unsupported document')
+            first,second=run('shortcut',actor=2001,callback='navHome',rich_home=True,edit_results=[rejected])['events']
+            assert first[0]==second[0]=='edit' and isinstance(first[1],dict) and '<code>2001</code>' in second[1],second
             cases.append('disposable_home_reuses_screen_retained_home_preserves_record')
+            for src in (120,130):
+                r=run('subscription_list',callback='searchMyConfig',message_id=src)
+                assert r['user']['step']==f'searchMyConfig_{src}',r
+                for old,extra in ((src-1,{}),(src,{'unproven_button':True}),(src,{'source_bot_id':1})):
+                    stale=run('subscription_list',callback=f'cancelSearchConfig_{old}',message_id=src+1,**extra)
+                    assert stale['user']['step']==r['user']['step'] and not stale['events'],stale
+                request=dict(rich_home=True,callback=f'cancelSearchConfig_{src}',message_id=src+2)
+                if src==130: request['edit_result']=None
+                done=run('subscription_list',**request)
+                assert done['user']['step']=='none' and len(done['events'])==2,done
+                cleanup,menu=done['events']
+                assert json.loads(cleanup[2])=={'remove_keyboard':True} and menu[0]=='edit' and menu[4]==src+2,done
+                assert menu[1]['blocks'][0]['cells'][0][0]['text'][1]['button']['copy_text']['text']=='2001',done
+                assert str(done['events']).count(catalog_message('legacy_messages.operation_canceled'))==1,done
+            cases.append('search_cancel_verified_prompt_one_reply_removal_no_unknown_replay')
             r=run('exemption',actor=9001,callback='addExemptUser',update_id=500,message_id=50)
             assert r['user']['step'].startswith('achbotExempt:500:50:'),r
             assert any(e[0]=='send' and e[2] and json.loads(e[2]).get('keyboard') for e in r['events']),r
@@ -804,7 +828,9 @@ def main():
             before=sql("SELECT value FROM setting WHERE type='EXEMPTED_USERS'")
             old=run('exemption',actor=9001,text=cancel,update_id=499,message_id=49)
             assert old['user']['step']==r['user']['step'] and not old['events'],old
-            done=run('exemption',actor=9001,text=cancel,update_id=501,message_id=51)
+            done=run('exemption',actor=9001,text=cancel,update_id=501,message_id=51,rich_home=True)
+            assert done['events'][1][1]['blocks'][0]['cells'][0][0]['text'][1]['button']['copy_text']['text']=='9001',done
+            assert str(done['events']).count(catalog_message('legacy_messages.operation_canceled'))==1,done
             assert done['user']['step']=='none' and len(done['events'])==2,done
             assert sql("SELECT value FROM setting WHERE type='EXEMPTED_USERS'")==before
             assert any(e[0]=='send' and e[2] and json.loads(e[2]).get('remove_keyboard') for e in done['events']),done

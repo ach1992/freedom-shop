@@ -17,11 +17,12 @@ $searchStep=achbotSubscriptionSearchEditor((string)($userInfo['step']??''));
 if (preg_match('/^cancelSearchConfig_([1-9][0-9]*)$/D',(string)$data,$cancelSearch)) {
     $source=\AchBot\Telegram\Conversation\source($update,$searchActor,true);
     if ($source && $searchStep!==null && $searchStep['source']===(int)$cancelSearch[1] &&
-        \AchBot\Telegram\Conversation\transitionEditor($connection,$searchActor,$userInfo)!==null) {
-        // The no-result prompt is disposable. Keyboard removal is independent.
-        sendMessage(achbotMessage('legacy_messages.operation_canceled'),$removeKeyboard,'HTML');
-        \AchBot\Telegram\Conversation\replaceTransient($searchActor,$source->message_id,
-            achbotCurrentMessage('reached_main_menu'),getMainKeys());
+        $source->message_id>$searchStep['source'] &&
+        \AchBot\Telegram\Conversation\verifiedCallback($update,$searchActor,$source->message_id) &&
+        \AchBot\Telegram\Conversation\transitionEditor($connection,$searchActor,$userInfo,update:$update)!==null) {
+        // Only the verified no-result prompt is disposable.
+        require_once __DIR__.'/../Presentation/Home.php';
+        \AchBot\Presentation\Home\navigate($searchActor,'reply',$source->message_id);
     }
     return;
 }

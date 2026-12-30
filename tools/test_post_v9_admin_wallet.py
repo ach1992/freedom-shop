@@ -119,7 +119,9 @@ function sendMessage(...$args) {
     return isset($GLOBALS['achbotTelegramDiagnosticContext']['followup_id'])?fixtureMessageAck($args[3]):(object)['ok'=>true];
 }
 function delMessage(...$args) {$GLOBALS['events'][]=['kind'=>'delMessage'];}
-function getMainKeys() {return 'main-keys';}
+if (!empty($spec['rich_home'])) $GLOBALS['achbotTelegramPresentation']['rich_home_enabled']=true;
+function getMainKeys() {return !empty($GLOBALS['spec']['rich_home'])?
+    '{"inline_keyboard":[[{"text":"Account","callback_data":"myInfo"},{"text":"Wallet","callback_data":"increaseMyWallet"}]]}':'main-keys';}
 function getAdminKeys() {return 'admin-keys';}
 function editText(...$args) {
     $GLOBALS['events'][]=['kind'=>'editText','args'=>$args];
@@ -403,6 +405,16 @@ def main():
         assert any('تأیید' in m and catalog_message('wallet.admin_wallet.admin_wallet_report_result.text.bacd083a7f').strip() in m for m in messages(out))
         assert step(work,env).startswith('achbotWalletDebt:1001:50351:50350:')
         cases.append('routine_debit_cannot_create_debt')
+        cancel=json.loads(next(e['args'][1] for e in out['events'] if e['kind']=='sendMessage'))['inline_keyboard'][1][0]['callback_data']
+        closed=execute(work,env,data=cancel,update_id=711,message_id=92,rich_home=True)
+        notice,menu=[e['args'] for e in closed['events'] if e['kind']=='sendMessage']
+        assert notice[0]==catalog_message('wallet.admin_wallet.admin_wallet_report_result.message.2f08aabfdd') and json.loads(notice[1])=={'remove_keyboard':True},closed
+        assert menu[3]==9001 and menu[0]['blocks'][0]['cells'][0][0]['text'][1]['button']['copy_text']['text']=='9001',closed
+        assert step(work,env)=='none'
+        stale=execute(work,env,data=cancel,update_id=712,message_id=92,rich_home=True)
+        assert all(not isinstance(e['args'][0],dict) for e in stale['events'] if e['kind']=='sendMessage'),stale
+        assert_state(work,env,50350,1)
+        cases.append('debt_cancel_operator_home_only_after_verified_transition')
 
         move_to_reason(work,env,'debit',50)
         execute(work,env,text='routine debit',update_id=703)
@@ -824,6 +836,7 @@ def main():
         assert len(edited)==1 and 'لغو شد' in edited[0],edited
         assert not any('✅' in m for m in messages(canceled))
         assert len(keyboard_removals(canceled))==1 and keyboard_removals(canceled)[0][2:]==['HTML',9001]
+        assert keyboard_removals(canceled)[0][0]==catalog_message('labels.back_to_admin')
         stale_reason=execute(work,env,text='Should be canceled',
             update_id=821,message_id=91)
         assert_state(work,env,current_wallet,current_rows)

@@ -2176,8 +2176,7 @@ function achbotHandleChannelExemption($data, $text, $cached): bool {
     if ($start) {
         sendMessage(achbotMessage($remove?'admin_settings.user_access.remove_prompt':'admin_settings.config.handle_channel_exemption.message.f4395ba7cb'),$cancelKey, 'HTML');
     } elseif ($cancel) {
-        \AchBot\Telegram\Conversation\removeReplyKeyboard(achbotMessage('legacy_messages.operation_canceled'),(int)$from_id);
-        sendMessage(achbotCurrentMessage('start_message'),getMainKeys(),'HTML');
+        \AchBot\Presentation\Home\navigate((int)$from_id,'reply',ordinary:achbotCurrentMessage('start_message'));
     } elseif ($remove) {
         sendMessage(achbotMessage($already?'admin_settings.user_access.removed':'admin_settings.user_access.not_exempt',['targetId'=>$targetId]),$removeKeyboard,'HTML');
     } elseif ($already) {
