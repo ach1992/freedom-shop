@@ -70,7 +70,12 @@ Retire pending Reply keyboards before disabling the catalog flag and restoring t
 Color ordinary bodies, captions, tagged Rich labels and the Cancel Reply
 button with Solar Line. Solar Outline is used on eligible Inline callbacks.
 The optional `catalog_emoji_enabled` adds fixed catalog labels to known
-actions. Preserve custom Home labels, URLs, exact broadcast packets and
+actions. For ordinary messages and captions it records the byte positions of
+catalog glyphs before substitution. A bounded, request-local index holds
+digests and positions only. User parameters, including names, remain literal.
+Ticket composition explicitly retains the header positions. Untracked
+concatenations, evicted entries and replayed strings without template context
+keep Unicode. Preserve custom Home labels, URLs, exact broadcast packets and
 unrecognized dynamic controls. Inline buttons expose one icon before their
 text. Keep icon-only buttons intact to avoid a blank or duplicated title.
 Plain callback alerts, manually supplied entities, protected spans and

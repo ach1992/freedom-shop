@@ -66,7 +66,13 @@ function achbotMessage(string $key, array $values = []): string {
     }
     $replace = [];
     foreach ($expected as $name) $replace['{' . $name . '}'] = (string)$values[$name];
-    return $replace ? strtr($text, $replace) : $text;
+    $rendered=$replace ? strtr($text, $replace) : $text;
+    if (($GLOBALS['achbotTelegramPresentation']['catalog_emoji_enabled']??false)===true &&
+        ($GLOBALS['achbotTelegramPresentation']['premium_emoji_enabled']??false)===true) {
+        require_once __DIR__.'/../src/Telegram/Presentation.php';
+        \AchBot\Telegram\Presentation\CatalogOffsets::record($text,$replace,$rendered);
+    }
+    return $rendered;
 }
 
 /** For new HTML callers whose explicit parameters are entirely untrusted. */

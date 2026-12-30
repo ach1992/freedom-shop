@@ -103,18 +103,18 @@ function emojiIds(array $policy): array {
 const DISPLAY_TOKEN = '~(?:[A-Za-z][A-Za-z0-9+.-]*://|mailto:|t\.me/|www\.)[^\s<>]+|&(?:#[0-9]+|#x[0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]+);|\X~iu';
 
 /** Custom emoji must not alter HTML attributes, URLs or literal code spans. */
-function htmlEmoji(string $html, array $ids): string {
+function htmlEmoji(string $html, array $ids,?array $offsets=null): string {
     if (!$ids || preg_match('//u', $html) !== 1) return $html;
     // Split only at complete quoted HTML tags; preserving entities within a
     // text token lets a bare URL containing &amp; stay intact. Do not decode
     // or re-encode markup, whitespace, URLs or copyable data.
     $tokens = preg_split(
         '~(<(?:[^\x22\x27<>]|\x22[^\x22]*\x22|\x27[^\x27]*\x27)+>)~u',
-        $html, -1, PREG_SPLIT_DELIM_CAPTURE
+        $html, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_OFFSET_CAPTURE
     );
     if (!is_array($tokens)) return $html;
     $out = ''; $protected = [];
-    foreach ($tokens as $token) {
+    foreach ($tokens as [$token,$base]) {
         if ($token !== '' && $token[0] === '<' && str_ends_with($token, '>')) {
             if (preg_match('~^<(/?)([a-zA-Z][a-zA-Z0-9-]*)\b~', $token, $tag)) {
                 $name = strtolower($tag[2]);
@@ -140,12 +140,12 @@ function htmlEmoji(string $html, array $ids): string {
         if ($protected || $token === '') { $out .= $token; continue; }
         $replaced = preg_replace_callback(
             DISPLAY_TOKEN,
-            static function (array $match) use ($ids): string {
-                $emoji = $match[0];
-                return isset($ids[$emoji])
+            static function (array $match) use ($ids,$offsets,$base): string {
+                [$emoji,$at]=$match[0];
+                return isset($ids[$emoji]) && ($offsets===null || isset($offsets[$base+$at]))
                     ? '<tg-emoji emoji-id="'.$ids[$emoji].'">'.$emoji.'</tg-emoji>'
                     : $emoji;
-            }, $token);
+            }, $token,-1,$count,PREG_OFFSET_CAPTURE);
         $out .= $replaced ?? $token;
     }
     return $out;
@@ -166,7 +166,18 @@ function decoratedText(array $payload, string $field, array $ids): array {
     $html = $mode === null
         ? htmlspecialchars($original, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
         : $original;
-    $decorated = htmlEmoji($html, $ids);
+    $allowed=null;
+    if ((policy()['catalog_emoji_enabled']??false)===true) {
+        $allowed=CatalogOffsets::read($original);
+        if (!$allowed) return $payload;
+        if ($html!==$original) {
+            $escaped=[];
+            foreach ($allowed as $at=>$_)
+                $escaped[strlen(htmlspecialchars(substr($original,0,$at),ENT_QUOTES | ENT_SUBSTITUTE,'UTF-8'))]=true;
+            $allowed=$escaped;
+        }
+    }
+    $decorated = htmlEmoji($html, $ids,$allowed);
     if ($decorated === $html) return $payload;
     $payload[$field] = $decorated;
     $payload['parse_mode'] = 'HTML';
@@ -196,21 +207,55 @@ function ownedInlineAction(mixed $action): bool {
         '|switchLocation[0-9]+_[0-9]+_0_0|toC_[0-9a-z]+_[0-9a-z]+_[0-9a-z]+_[0-9a-f]{32})\z/D',$action)===1;
 }
 
-/** Recognize complete fixed labels from both catalogs. Never treat a
- * template wildcard or a matching first emoji as proof of authorship. */
-function catalogLabel(string $label): bool {
-    static $labels=null;
-    if ($labels===null) {
-        require_once __DIR__.'/../../messages/loader.php';
-        $labels=[];
-        foreach (\achbotMessageCatalog() as $entries) foreach ($entries as $entry) {
-            $title=is_string($entry)?$entry:($entry['text']??'');
-            if (is_string($title) && $title!=='' && !str_contains($title,"\n") &&
-                preg_match('/\p{Extended_Pictographic}|\p{Regional_Indicator}|\x{20E3}/u',$title))
-                $labels[$title]=true;
-        }
+/** Track only offsets of glyphs in source-owned template literals.
+ * No names, captions or credentials are retained. Eviction simply leaves
+ * an older composition undecorated. The original strings never change. */
+final class CatalogOffsets {
+    private static array $positions=[];
+
+    public static function read(string $text): array {
+        return self::$positions[hash('sha256',$text)]??[];
     }
-    return isset($labels[$label]);
+
+    private static function remember(string $text,array $offsets): void {
+        if (count(self::$positions)>=256) array_shift(self::$positions);
+        self::$positions[hash('sha256',$text)]=$offsets;
+    }
+
+    public static function record(string $template,array $arguments,string $result): void {
+        if (!preg_match('/\p{Extended_Pictographic}|\p{Regional_Indicator}|\x{20E3}/u',$template)) return;
+        // Byte-preserving blanks omit all untrusted substitutions, including
+        // ones containing the very same glyph as the static label.
+        $mask=$arguments?strtr($template,array_map(static fn($v)=>str_repeat(' ',strlen($v)),$arguments)):$template;
+        preg_match_all('/\X/u',$mask,$tokens,PREG_OFFSET_CAPTURE);
+        $offsets=[];
+        foreach ($tokens[0] as [$glyph,$at])
+            if (isset($GLOBALS['achbotTelegramPresentation']['premium_emoji_ids'][$glyph])) $offsets[$at]=true;
+        if ($offsets) self::remember($result,$offsets);
+    }
+
+    public static function appendLiteral(string $header,string $literal): string {
+        $text=$header.$literal;
+        if ($positions=self::read($header)) self::remember($text,$positions);
+        return $text;
+    }
+}
+
+/** Only fixed operations whose labels are not taken from catalog items,
+ * customer names or operator-configured buttons may consume a prefix. */
+function catalogAction(string $action): bool {
+    return in_array($action,[
+        'shortcutBuy','shortcutMySubs','searchAgentConfig','searchMyConfig',
+        'botReports','adminsList','userReports','messageToSpeceficUser','increaseUserWallet','decreaseUserWallet',
+        'createMultipleAccounts','giftVolumeAndDay','banUser','unbanUser','manageorderdatabase','serversSetting',
+        'categoriesSetting','backplan','promoHome','mainMenuButtons','ticketsList','message2All','agentsList',
+        'attentionInbox','userAccess','gateWays_Channels','botSettings','availableServers2','usersNewTicket',
+        'usersOpenTickets','userAllTickets','ticketsCategory','addTicketCategory','allTickets','openTickets',
+        'newTickets','addNewAdmin','addNewCategory','addNewMainButton','addManagedServer','addPanelGroup',
+        'paymentPolicySettings','changePaymentKeys','editSupportID','editLockChannel','editRewardChannel',
+        'inviteSetting','planDays','planVolume','plansList','managePanelGroups','agent_users_list'
+    ],true) || preg_match('/\A(?:(?:replySupport_|reply_|closeTicket_c_|closeTicket_|moreTicket_|latestMsg_)[0-9]+|'.
+        'rate_[0-9]+_[1-5]|(?:pw_|dc_|pv_|pv_back_|mkpref_|ps_|dsc_|dsr_|pm_[bg]_|mc_[bcet]_)[a-zA-Z0-9_-]+)\z/D',$action)===1;
 }
 
 /** Telegram reports the Reply button's visible text, without its icon.
@@ -263,8 +308,7 @@ function decoratedMarkup($markup, array $policy, array $ids,array $inline=[]) {
             } elseif (isset($inline[$glyph])) {
                 $action=$button['callback_data']??null;
                 if (!ownedInlineAction($action) && !($catalog && is_string($action) &&
-                    !str_starts_with($action,'showMainButtonAns') && $action!=='wizwizch' &&
-                    !str_starts_with($action,'selectCategory') && catalogLabel($button['text']))) continue;
+                    catalogAction($action) && isset(CatalogOffsets::read($button['text'])[0]))) continue;
                 $icon=$inline[$glyph];
             } elseif ($catalog) {
                 // Never fall back to a fixed body color on a glass button.
