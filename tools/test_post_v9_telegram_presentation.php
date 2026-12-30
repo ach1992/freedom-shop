@@ -1017,6 +1017,13 @@ foreach (['createAccPlan1','createAccCategory1_1','supportCat7','other','wizwizc
     $packet=['reply_markup'=>json_encode(['inline_keyboard'=>[[['text'=>$pay,'callback_data'=>$unowned]]]])];
     requireSame($packet,prepare('sendMessage',$packet),'catalog collision');
 }
+$serverTitle=achbotMessage('admin_settings.management.add_server');
+$server=['text'=>$serverTitle,'callback_data'=>'showServerSettings1_0'];
+$add=['text'=>$serverTitle,'callback_data'=>'addManagedServer'];
+$packet=['reply_markup'=>json_encode(['inline_keyboard'=>[[$server],[$add]]])];
+$rows=json_decode(prepare('editMessageReplyMarkup',$packet)['reply_markup'],true)['inline_keyboard'];
+requireSame($server,$rows[0][0],'literal server name equals static label');
+requireSame($outline['➕'],$rows[1][0]['icon_custom_emoji_id'],'only authored add icon');
 $name='💰 Ali 👤';
 $welcome=achbotMessage('bot.bot.manage_panel.msg.5db5d59c90',['first_name'=>$name]);
 foreach (['HTML',null] as $mode) {

@@ -252,14 +252,14 @@ function catalogAction(string $action): bool {
         'attentionInbox','userAccess','gateWays_Channels','botSettings','availableServers2','usersNewTicket',
         'usersOpenTickets','userAllTickets','ticketsCategory','addTicketCategory','allTickets','openTickets',
         'newTickets','addNewAdmin','addNewCategory','addNewMainButton','addManagedServer','addPanelGroup',
-        'paymentPolicySettings','changePaymentKeys','editSupportID','editLockChannel','editRewardChannel',
+        'paymentPolicySettings',
         'inviteSetting','planDays','planVolume','plansList','managePanelGroups','agent_users_list',
         'haveJoined','noDontDelete','addExemptUser','removeExemptUser','inviteBanner','editInviteBannerText',
         'stats_exclusions_edit','show_stats_menu','addManagedPlan','volumePlanSettings','dayPlanSettings',
         'editCustomPlan','editCustomgbPrice','editCustomdayPrice'
     ],true) || preg_match('/\A(?:
         # Fixed labels on numeric IDs. Do not include orderDetails, selectServer,
-        # createAccServer or wizwizch. Those also render literal names.
+        # createAccServer, showServerSettings or wizwizch. Those also render literal names.
         (?:replySupport_|reply_|closeTicket_c_|closeTicket_|moreTicket_|latestMsg_|
            renewAccount|yesDeleteConfig|yesDeleteUserConfig|addToOrders|addSubscriptionToCustomer|
            delUserConfig|nextServerPage|sendMessageToUser|channelExemptList_|giftToAll|giftToUser|
@@ -270,7 +270,7 @@ function catalogAction(string $action): bool {
            attentionService(?:Resume|CloseC|RefundC)_|banUserDirect_|noop_sum_|
            broadcastHistory_|jobCreate_(?:pin|unpin|delete)_|editBroadcastAsk_|broadcastDispatch_|
            pinManageSelect_|jobsStatus_)[0-9]+
-        |(?:showServerSettings|jobsStatusBid_|attentionServicePage_|reviewPlanCorrection_|
+        |(?:jobsStatusBid_|attentionServicePage_|reviewPlanCorrection_|
            confirmPlanCorrection_)[0-9]+_[0-9]+
         |rate_[0-9]+_[1-5]
         |pinManageSelect_[0-9]+_p[0-9]+|selectCustomPlan[0-9]+_[0-9]+_(?:none|one|much)
