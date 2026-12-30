@@ -74,12 +74,15 @@ case 'credited_activity_fixture':
             sql(f"INSERT INTO discounts(hash_id,rule_mode,title,rule_config,type,amount,expire_date,expire_count,can_use,is_active,starts_at,priority) VALUES ('{code}','{mode}','{code}','{{}}','{typ}',{amount},0,{quota},{limit},1,0,{priority})")
             return int(sql("SELECT MAX(id) FROM discounts"))
         def balance(uid=2001):return int(sql(f'SELECT wallet FROM users WHERE userid={uid}'))
-        def gift(code,uid=2001):
+        def gift(code,uid=2001,**options):
             run('wallet_gift',actor=uid,callback='walletGift')
-            return run('wallet_gift',actor=uid,text=code)
+            return run('wallet_gift',actor=uid,text=code,**options)
         g=rule('gift','WALLET50',50000)
         a=balance()
-        r=gift('WALLET50')
+        r=gift('WALLET50',rich_customer=True)
+        sent,=[e for e in r['events'] if e[0]=='send']
+        assert len(sent[1]['blocks'][0]['cells'])==2 and '50,000' in str(sent[1]),r
+        assert json.loads(sent[2])['inline_keyboard'][0][0]['callback_data']=='myInfo'
         assert balance()==a+50000,r
         assert sql(f"SELECT state FROM discount_redemptions WHERE discount_id={g}")=='consumed'
         assert sql(f"SELECT expire_count FROM discounts WHERE id={g}")=='0'
@@ -319,7 +322,10 @@ case 'credited_activity_fixture':
         assert run('wallet_bonus_recovery_fixture')['events']==[['recovered',0]]
         assert recovery_notices(pid)==1
         intent=int(sql(f"SELECT f.id FROM payment_followup_intents f JOIN discount_redemptions r ON r.wallet_entry_id=f.wallet_entry_id WHERE r.wallet_pay_id={pid} AND f.role='customer'"))
-        notice=body(run('dispatch_fixture',actor=2004,intent=intent))
+        recovered=run('dispatch_fixture',actor=2004,intent=intent,rich_customer=True)
+        event,=[e for e in recovered['events'] if e[0]=='send']
+        assert not event[1]['is_rtl'] and len(event[1]['blocks'][0]['cells'])==2
+        notice=json.dumps(event[1],ensure_ascii=False)
         assert '30,000' in notice and '2,147,453,647' in notice,notice
         cases.append('pending and recovered reward status, one truthful credit notice before or after recovery')
         before_report=report(t2)

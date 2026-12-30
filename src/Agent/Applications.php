@@ -13,7 +13,14 @@ if (!achbotAdminRequestAllowed(is_string($data??null)?$data:null,is_string($text
 $agencyActor=(int)$from_id;
 $agencyCallback=\AchBot\Telegram\Conversation\source($update,$agencyActor,true);
 if ($data==='agencySettings' && $agencyCallback && (int)$userInfo['is_agent']===1) {
-    editText($message_id,achbotMessage('legacy_messages.agent_setting_message'),getAgentKeys());
+    $body=achbotMessage('legacy_messages.agent_setting_message');
+    $keys=getAgentKeys();
+    if (($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true) {
+        require_once __DIR__.'/../Presentation/Customer.php';
+        $view=\AchBot\Presentation\Customer\partner($body,$keys);
+        if (\AchBot\Presentation\Customer\deliver($view,$agencyActor,(int)$message_id)!==null) return;
+    }
+    editText($message_id,$body,$keys);
     return;
 }
 if ($data==='requestAgency' && $agencyCallback) {

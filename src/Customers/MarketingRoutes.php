@@ -37,6 +37,11 @@ function achbotMarketingHandlePreference(mysqli $db,int $actor,$update): bool {
         [['text'=>achbotMessage('legacy_buttons.back_button'),'callback_data'=>'myInfo']]
     ]]);
     $text=achbotMessageHtml('customer_marketing.settings',['status'=>$status]);
+    if (($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true) {
+        require_once __DIR__.'/../Presentation/Customer.php';
+        $view=\AchBot\Presentation\Customer\notifications($text,$status,$keys);
+        if (\AchBot\Presentation\Customer\deliver($view,$actor,$frame->message_id,$data==='mksettings')!==null) return true;
+    }
     if ($data==='mksettings') \AchBot\Telegram\Conversation\replaceTransient($actor,$frame->message_id,$text,$keys);
     else editText($frame->message_id,$text,$keys,'HTML',$actor);
     return true;

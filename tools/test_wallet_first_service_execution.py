@@ -140,7 +140,9 @@ function sendMessage($text,$keys=null,$mode=null,$uid=null) {
             ($a['wire_message_id']===null?null:(int)$a['wire_message_id'])!==$wireMessage)
             throw new RuntimeException('fixture_followup_wire_not_committed');
         if (is_array($text)) {
-            if (empty($x['rich_receipt']) || $d['stage']!=='receipt_admitted' || (int)$uid!==1001)
+            $receipt=!empty($x['rich_receipt']) && $d['stage']==='receipt_admitted' && (int)$uid===1001;
+            $reward=isset($x['reward_recipient']) && $d['stage']==='wallet_movement' && (int)$uid===$x['reward_recipient'];
+            if (!$receipt && !$reward)
                 throw new RuntimeException('fixture_unexpected_rich_delivery');
             $text=json_encode($text,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
         }
@@ -743,7 +745,10 @@ try {
     }
     elseif ($x['op']==='referral') $r=achbotServiceReferralComplete($db,$x['id'],9001);
     elseif ($x['op']==='maintain_referrals') $r=achbotServiceReferralMaintainPending($db,9001,$x['limit'],10.0);
-    elseif ($x['op']==='followup') $r=achbotFollowupDispatchOne($db,$x['id'],(int)($x['actor']??0),$x['confirmation']??null);
+    elseif ($x['op']==='followup') {
+        if (isset($x['reward_recipient'])) $GLOBALS['achbotTelegramPresentation']=['rich_customer_enabled'=>true];
+        $r=achbotFollowupDispatchOne($db,$x['id'],(int)($x['actor']??0),$x['confirmation']??null);
+    }
     elseif ($x['op']==='historical_auto_report_stage') {
         require_once $argv[1].'/src/Finance/ServiceReports.php';
         $db->begin_transaction();
@@ -2031,6 +2036,14 @@ def main():
                     assert sql(f"SELECT COUNT(*) FROM wallet_entries WHERE source_kind='wallet_service_reward' AND userid={uid} AND delta_toman=35")=='1'
                     entry=int(sql(f"SELECT wallet_entry_id FROM discount_redemptions WHERE service_operation_id={op} AND discount_id={rid}"))
                     assert sql(f"SELECT COUNT(*) FROM payment_followup_intents WHERE wallet_entry_id={entry} AND role='customer'")=='1'
+                    notice=int(sql(f"SELECT id FROM payment_followup_intents WHERE wallet_entry_id={entry} AND role='customer'"))
+                    assert php(mode,'followup',id=notice,reward_recipient=uid)=='acknowledged'
+                    assert php(mode,'followup',id=notice,reward_recipient=uid)=='acknowledged'
+                    sent=sql(f"SELECT HEX(text) FROM fixture_followup WHERE intent_id={notice} AND recipient='{uid}' AND keys_json IS NULL")
+                    doc=json.loads(bytes.fromhex(sent))
+                    first,second=doc['blocks'][0]['cells']
+                    assert '35\u00a0' in str(first[0]['text'][1]) and '9,965\u00a0' in second[0]['text'][1]['text'],doc
+                    assert balance()==9965 and len(requests)==wire
                     assert php(mode,'checkout_wallet',hash=h,actor=uid)['status']=='already_funded'
                     sql(f"UPDATE discounts SET is_active=1 WHERE id={rid}")
                     pid3,h3=draft('earned');assert 'service_reward' not in view(pid3)

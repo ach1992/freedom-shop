@@ -104,7 +104,7 @@ return [
         'progress_count' => 'ثبت‌شده',
         'progress_verified' => ['text'=>'{scope}: {count} از {threshold} {metric} ({basis}). پاداش منوط به احراز شرایط و موفقیت است.','parameters'=>['scope','metric','count','threshold','basis']],
         'service_reward_pending' => ['text'=>'پاداش {bonus} تومانی بابت نتیجهٔ مشمول پاداش سرویس ثبت شد. در زمان ثبت این پیام هنوز به کیف پول واریز نشده بود؛ پیام تأیید واریز جداگانه ارسال می‌شود.','parameters'=>['bonus']],
-        'service_reward_credited' => ['text'=>'🎁 پاداش سرویس به کیف پول شما اضافه شد: {bonus} تومان\nموجودی: {balance} تومان','parameters'=>['bonus','balance']],
+        'service_reward_credited' => ['text'=>"🎁 پاداش سرویس به کیف پول شما اضافه شد: {bonus} تومان\nموجودی: {balance} تومان",'parameters'=>['bonus','balance']],
         'gift_menu' => '🎁 ورود کد هدیه',
         'gift_prompt' => '🎁 کد هدیه کیف پول را ارسال کنید. این کد با کد تخفیف خرید و گیفت‌کارت پرداخت متفاوت است.',
         'gift_invalid' => '⚠️ کد هدیه معتبر یا قابل استفاده نیست. کد دیگری وارد کنید یا بازگردید.',

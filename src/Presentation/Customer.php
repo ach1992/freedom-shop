@@ -44,6 +44,34 @@ function account(int $actor,string $name,string $username,string $balance,int $o
     ];
 }
 
+/** Reuse the existing count, Jalali dates and Back without another query. */
+function partner(string $body,string $keys): ?array {
+    $rows=json_decode($keys,true)['inline_keyboard']??[];
+    if (count($rows)!==4 || count($rows[3])!==1 || array_column($rows[3],'callback_data')!==['mainMenu']) return null;
+    $back=array_pop($rows);
+    $cells=[];
+    foreach ($rows as $i=>$pair) {
+        if (count($pair)!==2 || array_column($pair,'callback_data')!==['wizwizch','wizwizch']) return null;
+        $value=Text\decimalDigits((string)$pair[0]['text']);
+        if ($i>0 && !preg_match('/\A[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\z/D',$value)) return null;
+        $cells[]=[$i===0?Layout\cell($value,true):Layout\deadline($value),
+            Layout\cell(new RichLabel($pair[1]['text']))];
+    }
+    $lines=preg_split('/\n+/',$body);
+    $heading=array_shift($lines);
+    $instructions=array_map(static fn($line)=>Layout\cell(new RichLabel($line)),$lines);
+    return [[Layout\title(new RichLabel($heading)),Layout\facts($cells),Layout\compactRows($instructions)],
+        json_encode(['inline_keyboard'=>[$back]],JSON_THROW_ON_ERROR)];
+}
+
+function notifications(string $body,string $status,string $keys): ?array {
+    $parts=explode("\n\n",$body);
+    if (count($parts)!==3 || !str_ends_with($parts[1],': '.$status)) return null;
+    $label=substr($parts[1],0,-strlen(': '.$status));
+    return [[Layout\title(new RichLabel(literal($parts[0]))),
+        facts([[$label,['type'=>'bold','text'=>$status],true]]),Layout\line($parts[2])],$keys];
+}
+
 /** Keep configured destinations in their original order. Only Back is a callback. */
 function guides(array $rows,string $support,bool $hasChannel=false): ?array {
     $back=array_pop($rows);
@@ -146,7 +174,9 @@ function deliver(?array $view,int $actor,?int $target,bool $owned=false): ?bool 
         return false;
     }
     if ($outcome['result']==='acknowledged') return true;
-    if ($outcome['result']==='rejected' && in_array($outcome['code'],[400,404],true)) return null;
+    // A missing or uneditable target cannot be repaired by changing formats.
+    if ($outcome['result']==='rejected' && !isset($outcome['reason']) &&
+        in_array($outcome['code'],[400,404],true)) return null;
     error_log('achbot_customer_rich_unconfirmed result='.$outcome['result']);
     return false;
 }

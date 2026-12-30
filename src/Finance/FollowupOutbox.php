@@ -658,7 +658,7 @@ function achbotFollowupDispatchOne(mysqli $db,int $id,int $actor=0,?string $conf
             $state=$actor===0?(string)$r['state']:'stale';
             $db->rollback();$opened=false;return $state;
         }
-        // Derived only from the current verified customer receipt. Never
+        // Derived only from verified customer facts. Never
         // trust, persist or replay Rich content from a stored packet.
         $rich=null;
         try {
@@ -666,6 +666,11 @@ function achbotFollowupDispatchOne(mysqli $db,int $id,int $actor=0,?string $conf
                 ($walletId!==null?achbotWalletReportValidateLocked($db,$wallet,$r):
                 ($payId>0?achbotFollowupValidateLocked($db,$pay,$r,$rich):
                 achbotServiceReportValidateLocked($db,$op,$quote,$r)));
+            if ($walletId!==null && $r['role']==='customer' && $packet!==null &&
+                ($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true) {
+                require_once __DIR__.'/../Presentation/Payment.php';
+                $rich=\AchBot\Presentation\Payment\reward($wallet,$packet);
+            }
         } catch (AchbotFollowupRecipientIneligible $denied) {
             // Never discard a corrupt or forged packet as an authorization
             // decision. Keep all original attempt evidence, including UNKNOWN.
@@ -742,7 +747,7 @@ function achbotFollowupDispatchOne(mysqli $db,int $id,int $actor=0,?string $conf
         $mode=($packet['mode']??null)==='plain'?null:$packet['mode'];
         if ($rich!==null && $wire['action']==='send' && !isset($packet['photo'])) {
             $result=CatalogOffsets::duringDelivery($packet,static function() use($packet,$target,&$rich) {
-                return \AchBot\Presentation\Payment\send($packet['text'],$packet['keys'],$target,$rich);
+                return \AchBot\Presentation\Payment\send($packet['text'],$packet['keys']??null,$target,$rich);
             });
         } else $result=CatalogOffsets::duringDelivery($packet,static fn()=>match($wire['action']) {
             'edit_keys'=>editKeys((string)$packet['text'],$wire['message'],$target),

@@ -12,13 +12,39 @@ require_once __DIR__.'/Commerce.php';
 
 /** The caller owns the frozen facts, keyboard, target and acknowledgement.
  * The ordinary body remains available even when Rich content is rejected. */
-function send(string $html,string $keys,int $actor,?array &$rich): mixed {
+function send(string $html,?string $keys,int $actor,?array &$rich): mixed {
     return C\transmit($rich,$html,static fn($body)=>\sendMessage($body,$keys,'HTML',$actor));
 }
 
 function money(string $label,int $amount,bool $bold=false): array {
     $value=L\quantity(number_format($amount).\achbotMessage('labels.currency_toman_suffix'));
     return L\row(new RichLabel($label),$bold?C\bold($value):$value,true);
+}
+
+/** Only current, authenticated credit notices qualify. A historical packet
+ * with different wording or amounts keeps its original wire representation. */
+function reward(array $entry,array $packet): ?array {
+    return C\document(static function() use($entry,$packet) {
+        $bonus=(int)$entry['delta_toman'];
+        $balance=(int)$entry['balance_after'];
+        if ($bonus<=0 || ($packet['mode']??null)!=='HTML') return [];
+        $values=['bonus'=>number_format($bonus),'balance'=>number_format($balance)];
+        $expected=match ($entry['source_kind']) {
+            'wallet_gift'=>\achbotMessageHtml('wallet_promotion.gift_success',$values),
+            'wallet_topup_bonus'=>\achbotMessageHtml('wallet_promotion.topup_bonus_recovered',$values),
+            'wallet_service_reward'=>\achbotMessageHtml('wallet_promotion.service_reward_credited',$values),
+            default=>null,
+        };
+        if ($packet['text']!==$expected) return [];
+        $lines=templateLines($packet['text'],2);
+        $rows=[];
+        foreach ([$bonus,$balance] as $i=>$amount) {
+            $pair=explode(': ',$lines[$i],2);
+            if (count($pair)!==2) return [];
+            $rows[]=money($pair[0],$amount,$i===1);
+        }
+        return [L\facts($rows)];
+    });
 }
 
 function deadline(string $local): array {
