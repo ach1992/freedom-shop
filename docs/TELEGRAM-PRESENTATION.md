@@ -205,6 +205,30 @@ Custom labels remain literal. Missing mappings, unavailable owner Premium
 or rejected emoji retain the original catalogue glyphs even if a sticker
 uses a different alternative. See [subscription expiry](#subscription-expiry-and-renewal).
 
+### Customer account, guides and subscription details
+
+Enable `rich_customer_enabled` separately from Home in the private bot policy.
+Account shows balance, a copyable numeric ID, counts, identity and the existing
+phone status. Guides keep configured link labels, order and destinations as
+URL buttons in the body. Back remains an Inline action. Empty or unsupported
+link sets keep the original keyboard.
+
+Customer subscription details reuse the existing authorized rendering and
+provider observation. The two informational time and volume rows move to a
+compact table. The remaining Inline actions retain their order and callback
+data. Staff, multipart and unsupported detail views keep their ordinary
+presentation. Preserve the native code spans, hidden-link policy, and status
+when the observation is uncertain. A definitive 400 or 404 can fall back
+to the ordinary route. Never replay an unknown outcome.
+
+For marked Rich labels, `rich_label_icons` maps an original grapheme to
+the verified Solar Line sticker's string `id` and `emoji` alternative.
+`rich_inline_emoji_ids` maps a button prefix to a Solar Fill string ID for
+Inline keyboards attached to Rich messages. Both maps are optional and
+apply to Rich messages across the installation. Home-specific labels still
+use `home_icons`. Verify owner eligibility and returned button icons and
+test Unicode fallback before customer activation.
+
 ### Optional structured labels and navigation rows
 
 Use the existing private per-bot policy. In a PHP structured document,

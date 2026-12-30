@@ -763,6 +763,58 @@ requireSame(achbotMessage('broadcast.routes.outcome_total_unknown'),$report[1]['
 requireSame(achbotMessage('broadcast.routes.outcome_legacy_note'),$report[3]['text'],'legacy uncertainty retained');
 requireSame(achbotMessage('broadcast.routes.outcome_downgraded',['count'=>'2']),$report[4]['text'],'downgraded evidence retained');
 
+require_once __DIR__.'/../src/Presentation/Customer.php';
+use AchBot\Presentation\Customer;
+$achbotTelegramPresentation=['rich_customer_enabled'=>true,'premium_emoji_enabled'=>true,
+    'premium_emoji_owner_id'=>9001,'rich_label_icons'=>['💰'=>['id'=>'17','emoji'=>'💳']],
+    'rich_inline_emoji_ids'=>['↪️'=>'18']];
+$back=[['text'=>achbotMessage('legacy_buttons.back_button'),'callback_data'=>'mainMenu']];
+$guideRows=[[['text'=>'A & B','url'=>'https://example.org/guide?a=1&b=2']],$back];
+$guide=Customer\guides($guideRows,'@support');
+requireSame($guideRows[0],$guide[0][2]['buttons'],'guide label and URL');
+requireSame([$back],json_decode($guide[1],true)['inline_keyboard'],'guide back');
+requireSame(null,Customer\guides([$back],''),'no links preserve ordinary guidance');
+requireSame(null,Customer\guides([[['text'=>'broken','url'=>'javascript:bad']],$back],''),'unsupported guide');
+$account=Customer\account(1024,'💰 &lt;A&gt;','name','-1,000',3,achbotMessage('phone_assurance.status_none'));
+$packet=['rich_message'=>['is_rtl'=>true,'blocks'=>$account],'reply_markup'=>$guide[1]];
+$plain=json_encode($packet,JSON_THROW_ON_ERROR);
+foreach ([true,false] as $eligible) {
+    $seen=[];
+    dispatch('editMessageText',$packet,static function($p)use(&$seen){$seen[]=$p;return (object)['ok'=>true];},static fn()=>$eligible);
+    requireSame(1,count($seen),'one account request');
+    $cells=$seen[0]['rich_message']['blocks'][1]['cells'];
+    requireSame(['type'=>'code','text'=>'1024'],$cells[1][0]['text'],'account code');
+    requireSame('💰 <A>',$cells[3][0]['text'],'untrusted display name');
+    requireSame('-1,000',$cells[0][0]['text']['text'],'debt retained');
+    if (!$eligible) requireSame($plain,json_encode($seen[0],JSON_THROW_ON_ERROR),'ordinary account and buttons');
+    else {
+        requireSame('💳',$cells[0][1]['text'][0]['alternative_text'],'verified pack alternative');
+        requireSame('18',json_decode($seen[0]['reply_markup'],true)['inline_keyboard'][0][0]['icon_custom_emoji_id'],'inline icon');
+    }
+}
+$meta=static fn($v,$k)=>[['text'=>$v,'callback_data'=>'wizwizch'],['text'=>$k,'callback_data'=>'wizwizch']];
+$rows=[$meta('3h','time'),$meta('1 GB','left'),$back];
+$uri='vless://fixture?id=1&x=2#💰';
+$testHtml='<b>fixture</b>'."\n\n".'<code>'.htmlspecialchars($uri,ENT_QUOTES,'UTF-8').'</code>';
+$sub=Customer\subscription($testHtml,$rows);
+requireSame('3h',$sub[0][0]['cells'][0][0]['text']->text,'remaining time');
+requireSame('1 GB',$sub[0][0]['cells'][1][0]['text']->text,'remaining volume');
+requireSame(['type'=>'code','text'=>$uri],$sub[0][2]['text'],'native bytes');
+requireSame([$back],json_decode($sub[1],true)['inline_keyboard'],'only real actions');
+requireSame(null,Customer\subscription($testHtml,[$back]),'staff unchanged');
+requireSame(null,Customer\subscription('<pre>unsupported</pre>',$rows),'unsupported HTML');
+requireSame(null,Customer\subscription("<code>a\n\nb</code>",$rows),'opaque multiline');
+function editText(...$args) { $GLOBALS['customerCalls']++;return $GLOBALS['customerResponse']; }
+foreach ([400,404,403,429,500,null] as $code) {
+    $customerCalls=0;
+    $customerResponse=$code===null?null:(object)['ok'=>false,'error_code'=>$code,'description'=>'fixture'];
+    requireSame(in_array($code,[400,404],true)?null:false,Customer\deliver($sub,1024,31),'customer fallback boundary');
+    requireSame(1,$customerCalls,'no replay inside presenter');
+}
+$customerResponse=(object)['ok'=>true,'result'=>(object)['chat'=>(object)['id'=>1024],'message_id'=>31]];
+requireSame(true,Customer\deliver($sub,1024,31),'exact target');
+requireSame(false,Customer\deliver($sub,1024,32),'wrong target');
+
 echo json_encode(['status'=>'PASS','cases'=>$cases,'pass'=>true,
     'scope'=>'isolated-presentation-no-network','default_unchanged'=>true],
     JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),"\n";

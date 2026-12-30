@@ -240,7 +240,7 @@ final readonly class RichLabel implements \JsonSerializable {
         if (!$ids || !preg_match_all(DISPLAY_TOKEN,$this->text,$matches,PREG_OFFSET_CAPTURE)) return $this->text;
         $parts=[];$start=0;
         foreach ($matches[0] as [$glyph,$offset]) {
-            if ($this->home) {
+            if ($this->home || is_array($ids[$glyph]??null)) {
                 $key=$offset===0 && $this->iconName!==null?$this->iconName:$glyph;
                 $icon=$this->customId!==null?['id'=>$this->customId,'emoji'=>$glyph]:($ids[$key]??null);
                 if (!is_array($icon) || !is_string($icon['id']??null) ||
@@ -318,7 +318,13 @@ function prepare(string $method, array $payload, bool $useEmoji=true): array {
         ($options['premium_emoji_enabled']??false)===true &&
         ($options['rich_home_enabled']??false)===true && is_array($options['home_icons']??null))
         $homeIcons=$options['home_icons'];
-    if (!$ids && !$homeIcons && ($options['button_styles_enabled'] ?? false) !== true) return $payload;
+    $labels=$ids;
+    if ($useEmoji && isset($payload['rich_message']) && ($options['premium_emoji_enabled']??false)===true) {
+        if (is_array($options['rich_label_icons']??null))
+            $labels=array_filter($options['rich_label_icons'],'is_array')+$ids;
+        $ids=emojiIds(['premium_emoji_enabled'=>true,'premium_emoji_ids'=>$options['rich_inline_emoji_ids']??[]])+$ids;
+    }
+    if (!$labels && !$ids && !$homeIcons && ($options['button_styles_enabled'] ?? false) !== true) return $payload;
 
     $field = match ($method) {
         'sendMessage','editMessageText' => 'text',
@@ -334,7 +340,7 @@ function prepare(string $method, array $payload, bool $useEmoji=true): array {
         $styles=($options['button_styles_enabled']??false)===true
             ? ($options['button_styles']['callback_data']??[]) : [];
         $rich=$payload['rich_message'];
-        $blocks=decoratedBlocks($rich['blocks'],$ids,is_array($styles)?$styles:[],0,$homeIcons);
+        $blocks=decoratedBlocks($rich['blocks'],$labels,is_array($styles)?$styles:[],0,$homeIcons);
         if ($blocks!==$rich['blocks'])
             $payload=array_replace($payload,['rich_message'=>array_replace($rich,['blocks'=>$blocks])]);
     }

@@ -55,6 +55,9 @@ $nowpaymentsIpnSecret = '';
 // Use valid Custom Emoji IDs only after checking bot eligibility and Telegram.
 $achbotTelegramPresentation = [
     'rich_home_enabled' => false,
+    'rich_customer_enabled' => false,
+    'rich_label_icons' => [], // Glyph => ['id'=>verified string, 'emoji'=>sticker alternative]
+    'rich_inline_emoji_ids' => [], // Glyph => verified string ID for Inline actions below Rich content
     'home_icons' => [ // Original prefix => verified Solar ID and its Telegram emoji
         // '🔐' => ['id'=>'VERIFIED_ID', 'emoji'=>'👤'],
     ],
