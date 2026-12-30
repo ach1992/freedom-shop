@@ -148,8 +148,9 @@ if(preg_match('/^wizwizplanacclist(\d+)/',$data,$match) and achbotAdminCanFor($c
         $remark = $order['remark'];
         $date = jdate('Y-m-d H:i', $date);
         $uname = $ures['name'];
-        $sold = \achbotCompose(\achbotMessage('plans.administration.edit_custom_plan.sold.caead5bf3e'), $uname, " ($date)");
-        $txt = \achbotMessage('plans.administration.edit_custom_plan.sold_remark.908883cc30', ['sold' => $sold, 'remark' => $remark]);
+        $txt = \achbotCompose(\achbotMessage('plans.administration.edit_custom_plan.sold.caead5bf3e'),
+            \achbotMessage('plans.administration.edit_custom_plan.sold_remark.908883cc30',
+                ['sold' => $uname." ($date)", 'remark' => $remark]));
         $server=getServerConfigById((int)$order['server_id']);
         $presentation=achbotOrderPresentation($connection,$order,$server,$botState);
         $txt=\achbotCompose($txt, "\n", $presentation['config_html'], "\n", $presentation['subscription_html'],

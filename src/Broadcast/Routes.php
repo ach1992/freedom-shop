@@ -186,7 +186,7 @@ if(preg_match('/^pinManageSelect_(\d+)(?:_p([0-9]+))?$/D', $data, $m) && ($from_
     $room=4096-\AchBot\Subscription\Presentation\textLength($identity);
     $parts=\AchBot\Subscription\Presentation\messageParts($escaped,$room);
     $detailPage=min(max(0,$detailPage),count($parts)-1);
-    $body=($detailPage>0?$identity:'').$parts[$detailPage];
+    $body=\achbotCompose($detailPage>0?$identity:'',$parts[$detailPage]);
     $nav=[];
     if ($detailPage>0) $nav[]=['text'=>achbotMessage('broadcast.routes.broadcast_start.button.4210cf7432'),'callback_data'=>'pinManageSelect_'.$bid.'_p'.($detailPage-1)];
     if ($detailPage+1<count($parts)) $nav[]=['text'=>achbotMessage('broadcast.routes.broadcast_start.button.876ba507e6'),'callback_data'=>'pinManageSelect_'.$bid.'_p'.($detailPage+1)];
@@ -238,7 +238,7 @@ if(preg_match('/^jobsStatusBid_(\d+)_(\d+)$/', $data, $m) && ($from_id == $admin
     $txt = \achbotCompose(\achbotMessage('broadcast.routes.pm_noop.txt.b846cf96a2', ['bid' => $bid]), ($page+1), \achbotMessage('broadcast.routes.pin_manage_all.text.a624a1e41f'), ($maxPage+1), "\n\n");
     [$txt,$kb]=achbotBroadcastActionProgressRows($res,$txt,$page,$maxPage,"jobsStatusBid_{$bid}_","pinManageSelect_$bid");
 
-    sendMessage(CatalogOffsets::escape(CatalogOffsets::slice($txt,strlen($txt)-strlen(ltrim($txt)),strlen(trim($txt)))), json_encode(['inline_keyboard'=>$kb]), 'HTML');
+    sendMessage(CatalogOffsets::escape(CatalogOffsets::trimmed($txt)), json_encode(['inline_keyboard'=>$kb]), 'HTML');
 }
 
 if(preg_match('/^editBroadcast(?:Ask|Policy)_(\d+)(?:_(keep|buy|none))?$/D', $data, $m) && ($from_id == $admin || $userInfo['isAdmin'] == true)){
@@ -448,7 +448,7 @@ if(preg_match('/^jobsStatus_(\d+)$/', $data, $m) && ($from_id == $admin || $user
     $txt = \achbotCompose(\achbotMessage('broadcast.routes.pm_noop.txt.c79ae91fbd'), ($page+1), \achbotMessage('broadcast.routes.pin_manage_all.text.a624a1e41f'), ($maxPage+1), "\n\n");
     [$txt,$kb]=achbotBroadcastActionProgressRows($res,$txt,$page,$maxPage,"jobsStatus_",$historyBack);
 
-    sendMessage(CatalogOffsets::escape(CatalogOffsets::slice($txt,strlen($txt)-strlen(ltrim($txt)),strlen(trim($txt)))), json_encode(['inline_keyboard'=>$kb]), 'HTML');
+    sendMessage(CatalogOffsets::escape(CatalogOffsets::trimmed($txt)), json_encode(['inline_keyboard'=>$kb]), 'HTML');
 }
 
 if(preg_match('/^jobCancel_(\d+)$/', $data, $m) && ($from_id == $admin || $userInfo['isAdmin'] == true)){

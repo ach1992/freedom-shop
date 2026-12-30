@@ -318,6 +318,11 @@ final class CatalogOffsets {
         return $html;
     }
 
+    public static function trimmed(string $source,string $characters=" \n\r\t\v\0"): string {
+        $from=strlen($source)-strlen(ltrim($source,$characters));
+        return self::slice($source,$from,strlen(trim($source,$characters)));
+    }
+
     /** Split existing markup without rescanning inserted or user-owned text. */
     public static function slice(string $source,int $from,int $length): string {
         return self::page($source,$from,$from+$length,'',substr($source,$from,$length));
@@ -327,7 +332,7 @@ final class CatalogOffsets {
         $positions=[];
         foreach (self::read($source) as $at=>$_)
             if ($at>=$from && $at<$until) $positions[$at-$from+strlen($prefix)]=true;
-        if ($positions) self::remember($page,$positions);
+        self::remember($page,$positions);
         return $page;
     }
 

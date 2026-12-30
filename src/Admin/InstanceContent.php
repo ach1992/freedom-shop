@@ -80,7 +80,7 @@ function achbotInstanceContextMessage(string $key): string {
 
     $text=achbotMessage('legacy_messages.'.$key);
     if ($key==='join_channel_message')
-        $text=str_replace('CHANNEL-ID','LOCKCHANNEL',$text);
+        $text=\AchBot\Telegram\Presentation\CatalogOffsets::replace($text,['CHANNEL-ID'=>'LOCKCHANNEL']);
 
     $modes=['banned'=>'HTML','send_config_uuid'=>'HTML',
             'join_channel_message'=>'HTML','agency_request_declined'=>null];

@@ -2,6 +2,9 @@
 /** Private, resumable transport of ONE verified ZIP; not a second dump engine. */
 namespace AchBot\Backup\Database;
 
+use AchBot\Telegram\Presentation\CatalogOffsets;
+require_once __DIR__.'/../Telegram/Presentation.php';
+
 if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     http_response_code(404);exit;
 }
@@ -135,6 +138,7 @@ function stageMultipart(string $dir,string $zip,int $bytes,array $plan,string $c
     $state=['version'=>1,'id'=>bin2hex(random_bytes(12)),'recipient'=>$recipient,
         'caption'=>$caption,'bytes'=>$bytes,'part_bytes'=>$plan['part_bytes'],
         'sha256'=>hash_final($whole),'digests'=>$digests,'next'=>0];
+    if ($map=CatalogOffsets::snapshot(['text'=>$caption])) $state['catalog_offsets']=$map;
     writeMultipartManifest($dir,$state);
     return $state;
 }
@@ -180,8 +184,12 @@ function deliverMultipart(string $dir,array $state,callable $deliver,$channelId)
         if ($actual===false) throw new \RuntimeException('backup_multipart_part_hash_read_failed');
         if ($actual!==$state['digests'][$next])
             throw new \RuntimeException('backup_multipart_part_integrity_failed');
-        $caption=\achbotCompose($state['caption'], "\n", \achbotMessage('backup.database.multipart_part',[
-            'id'=>$state['id'],'part'=>$next+1,'total'=>$total,'sha256'=>$state['sha256']]));
+        // A later Cron invocation no longer has the initial caption's positions.
+        $suffix=\achbotMessage('backup.database.multipart_part',[
+            'id'=>$state['id'],'part'=>$next+1,'total'=>$total,'sha256'=>$state['sha256']]);
+        $map=$state['catalog_offsets']??[];
+        $contexts=['catalog_offsets'=>(CatalogOffsets::validSnapshot($map)?$map:[])+CatalogOffsets::snapshot(['text'=>$suffix])];
+        $caption=CatalogOffsets::duringDelivery($contexts,static fn()=>\achbotCompose($state['caption'],"\n",$suffix));
         $result=backupDeliveryResult($deliver($part,$caption,$channelId),(string)$channelId);
         if ($result!==true) {
             error_log('[AChBot backup] multipart_upload_failed id='.$state['id'].' part='.($next+1).' total='.$total);

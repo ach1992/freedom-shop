@@ -53,10 +53,10 @@ function achbotGroupBack(array $e): array {
     return achbotGroupRow($e,achbotMessage('payment.customer_groups.back'),'back');
 }
 function achbotGroupHtml(string $text): string {
-    return htmlspecialchars($text,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
+    return \AchBot\Telegram\Presentation\CatalogOffsets::escape($text);
 }
 function achbotGroupViewText(string $title,array $lines,array $rows): array {
-    $text=\achbotCompose($title, ($lines?\achbotCompose("\n\n", implode("\n",$lines)):''));
+    $text=\achbotCompose($title, ($lines?\achbotCompose("\n\n", \AchBot\Telegram\Presentation\CatalogOffsets::join("\n",$lines)):''));
     return [achbotGroupHtml(achbotPromotionLiteralExcerpt($text,4096)),achbotPromotionKeyboard($rows)];
 }
 function achbotGroupMetrics(): array {

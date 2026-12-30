@@ -512,7 +512,7 @@ function achbotManualInvoiceText(array $pay,array $attempt,?array &$rich=null): 
         $template = \achbotMessage('legacy_messages.'.($method === 'gift_card' ?
             'brw_cart_to_cart_gift' : 'brw_cart_to_cart_detail'));
         $body=CatalogOffsets::replace($template, [
-            'PAYMENT-DEADLINE' => CatalogOffsets::slice($deadline,strlen($deadline)-strlen(ltrim($deadline,"\n")),strlen($deadline)),
+            'PAYMENT-DEADLINE' => CatalogOffsets::trimmed($deadline,"\n"),
             'PRICE-TOMAN-ROUND' => number_format($priceToman),
             'PRICE-TOMAN' => number_format($amount),
             'PRICE-RIAL' => number_format($amount * 10),

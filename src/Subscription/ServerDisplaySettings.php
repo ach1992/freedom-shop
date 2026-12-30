@@ -342,8 +342,8 @@ function achbotServerDisplayPrompt(string $field): string {
     $contextFields=['dprotocols'=>'protocols','vprotocols'=>'protocols','dnames'=>'names','vnames'=>'names'];
     if (isset($contextFields[$field])) {
         $context=\achbotMessage($field[0]==='d'?'admin_settings.display.delivery_configs':'admin_settings.display.view_configs');
-        return \achbotMessage('admin_settings.display.editing_context',['context'=>$context])."\n\n".
-            achbotServerDisplayPrompt($contextFields[$field]);
+        return \achbotCompose(\achbotMessage('admin_settings.display.editing_context',['context'=>$context]),"\n\n",
+            achbotServerDisplayPrompt($contextFields[$field]));
     }
     return [
         'max'=>\achbotMessage('subscription.server_display_settings.server_display_prompt.text.9314449c88'),

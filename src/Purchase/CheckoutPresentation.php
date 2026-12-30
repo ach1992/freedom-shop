@@ -417,7 +417,7 @@ function achbotRenderCheckoutDraft(mysqli $db,array $view,string $botUrl,bool $o
     else {
         if ($amount===0) $msg=achbotMessage('renewal.free_confirmation.prompt');
         elseif ($renew) $msg=\achbotCompose(achbotMessageHtml('renewal.renewal_checkout.message.24ae8c4399',['amount'=>number_format($amount)]),
-            ($noMethod && !$discountRejectionAlreadyShown?"\n\n".$notice:''));
+            ($noMethod && !$discountRejectionAlreadyShown?\achbotCompose("\n\n",$notice):''));
         else $msg=\achbotCompose(achbotMessageHtml('renewal.extensions.amount',['amount'=>number_format($amount)]), "\n\n",
             achbotMessage($noMethod?'payment.no_available_method':'payment.select_method'));
         $rich=Commerce\simple($view,$msg);
