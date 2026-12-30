@@ -243,7 +243,7 @@ function achbotServiceRewardSettleLocked(mysqli $db,int $uid,int $id,int $primar
         achbotFollowupStoreLocked($db,null,null,'wallet_movement','customer','send',(string)$uid,null,$context['fingerprint'],[
             'text'=>achbotMessageHtml('wallet_promotion.service_reward_credited',[
                 'bonus'=>number_format($amount),'balance'=>number_format($entry['after'])]),
-            'keys'=>achbotWalletRewardHomeKeys(),'mode'=>'HTML'],$entry['id']);
+            'keys'=>\AchBot\Telegram\Markup\evidenceHome(),'mode'=>'HTML'],$entry['id']);
     }
     return $result;
 }

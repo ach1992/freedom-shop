@@ -1444,6 +1444,59 @@ foreach (['wallet_gift'=>'gift_success','wallet_service_reward'=>'service_reward
     $GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']=true;
 }
 
+// Delayed notices use frozen values. Keep the original keyboard and
+// preserve clipboard data separately from presentation controls.
+require_once __DIR__.'/../src/Notifications/WarningText.php';
+require_once __DIR__.'/../src/Telegram/Markup.php';
+$clock=1800000000;
+foreach ([[36,null,null],[30,null,'time'],[12,null,'time'],[null,536870912,null],
+          [null,536870911,'volume'],[0,null,'time_ended'],[30,0,'volume_ended'],
+          [-1,0,'both_ended'],[null,null,null]] as [$hours,$bytes,$expectedWarning]) {
+    $obs=['verified'=>true,'status'=>'active','expire'=>$hours===null?null:$clock+3600*$hours,'remaining'=>$bytes];
+    $policyNow=achbotServiceLifecycle($obs,$clock,['time_seconds'=>7200,'volume_bytes'=>214748365]);
+    requireSame($expectedWarning===null,$policyNow['warning']==='','only existing warning boundaries');
+    if ($expectedWarning===null) continue;
+    $warning=achbotServiceWarningText('<id>&',$obs,$policyNow,$clock);
+    requireSame(true,str_contains($warning,achbotMessage('notifications.warnings.'.$expectedWarning)),'correct near/ended reason');
+    requireSame(true,str_contains($warning,'&lt;id&gt;&amp;'),'literal warning login');
+    requireSame(true,str_contains($warning,'3 '),'retain approved grace copy');
+}
+$auto=['remark'=>'qa<&> 🔑','amount'=>'120,000','wallet_before'=>'120,000','wallet_after'=>'0',
+    'days'=>'30 days','volume'=>achbotMessage('renewal.automatic_renewal.unlimited_volume'),'payment_ref'=>'rn_'.str_repeat('a',32)];
+$low=['remark'=>$auto['remark'],'amount'=>'120,000','wallet'=>'-5,000','shortfall'=>'125,000'];
+foreach ([false,true] as $refused) {
+    $v=$refused?$low:$auto;
+    $k=$refused?'renewal.automatic_renewal.low_wallet':'renewal.automatic_renewal.success_customer';
+    $packet=['mode'=>'HTML','text'=>achbotMessageHtml($k,$v),'catalog_offsets'=>[]];
+    $doc=Payment\automaticRenewal($packet,$v,$refused);
+    requireSame(false,$doc['is_rtl'],'physical column order');
+    requireSame($refused?4:7,count($doc['blocks'][1]['cells']),'renewal fields');
+    requireSame($refused?[$v['remark']]:[$v['remark'],$v['payment_ref']],$copies($doc),'raw copy without escaping');
+    if ($refused) {
+        requireSame('bold',$doc['blocks'][1]['cells'][3][0]['text'][1]['type'],'shortfall emphasis');
+        requireSame(true,str_contains($wire($doc),explode("\n\n",$packet['text'])[2]),'disable and reactivate guidance');
+    }
+    requireSame(null,Payment\automaticRenewal($packet,['amount'=>'0']+$v,$refused),'different historical notice');
+    requireSame(null,Payment\automaticRenewal(['mode'=>null]+$packet,$v,$refused),'preserve plain delivery');
+}
+foreach (['credit'=>350,'debit'=>0,'debt'=>-10] as $change=>$after) {
+    $doc=Payment\adjustment(['kind'=>$change,'amount'=>350,'after'=>$after]);
+    requireSame(true,str_contains($wire($doc),$after."\u{00A0}"),'signed adjustment');
+}
+requireSame(3,count(Payment\referral(100,-50,50)['blocks'][0]['cells']),'inviter facts only');
+$resolution=['amount'=>3500,'retained'=>2,'cancelled'=>1];
+$body=achbotMessageHtml('automatic_gateway_review.resolution_buy_notice',['id'=>53,'amount'=>'3,500']+$resolution);
+$doc=Payment\purchaseResolution(53,$resolution,$body);
+requireSame(['53'],$copies($doc),'original operation reference');
+requireSame(3,count($doc['blocks'][1]['cells']),'partial resolution facts');
+requireSame(true,str_contains($wire($doc),"3,500\u{00A0}"),'returned value');
+requireSame(null,Payment\purchaseResolution(54,$resolution,$body),'wrong original operation');
+$home=json_decode(\AchBot\Telegram\Markup\evidenceHome(),true);
+requireSame([[['text'=>achbotMessage('labels.home'),'callback_data'=>'evidenceHome']]],$home['inline_keyboard'],'single non-destructive Home');
+$GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']=false;
+requireSame(null,Payment\referral(100,0,100),'ordinary referral');
+$GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']=true;
+
 // The two actor-owned previews share cross-client layout and no-replay delivery.
 require_once __DIR__.'/../src/Presentation/Previews.php';
 require_once __DIR__.'/../src/Subscription/ImportPreview.php';

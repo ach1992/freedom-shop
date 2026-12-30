@@ -145,12 +145,13 @@ function achbotSubscriptionSendQrPart(array $part,int $uid,?string $qrFsDir=null
     }
 }
 
-function achbotSubscriptionSendPart(array $part,int $uid,?string $qrFsDir=null): array {
+function achbotSubscriptionSendPart(array $part,int $uid,?string $qrFsDir=null,?array $rich=null): array {
     if ($part['kind']==='qr') return achbotSubscriptionSendQrPart($part,$uid,$qrFsDir);
     if ($part['kind']!=='text') throw new InvalidArgumentException('delivery_part_kind');
     require_once __DIR__.'/../Telegram/Response.php';
     $text=$part['text'];$keys=$part['keys'];$mode=$part['mode'];
-    $res=CatalogOffsets::duringDelivery($part,static fn()=>sendMessage($text,$keys,$mode,$uid));
+    $res=CatalogOffsets::duringDelivery($part,static fn()=>$rich===null?sendMessage($text,$keys,$mode,$uid):
+        \AchBot\Presentation\Payment\send($text,$keys,$uid,$rich,$mode));
     return achbotSubscriptionDeliveryOutcome($res,$uid);
 }
 

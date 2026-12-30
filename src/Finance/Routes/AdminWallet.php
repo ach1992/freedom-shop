@@ -15,6 +15,7 @@ require_once __DIR__ . '/../../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
 
 require_once dirname(__DIR__) . '/WalletAdjustments.php';
 require_once __DIR__.'/../../Presentation/Text.php';
+require_once __DIR__.'/../../Telegram/Markup.php';
 
 if (!function_exists('achbotAdminWalletPrivateCallback')) {
     /** Enter the privileged wallet flow only via the operator's own bot DM. */
@@ -413,11 +414,15 @@ if (!function_exists('achbotAdminWalletReportResult')) {
                     \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.a3e128be40') . number_format($operation['after']) .
                     \achbotMessage('wallet.admin_wallet.admin_wallet_report_result.text.4a74d658e8') . $operation['correlation'], $removeKeyboard, 'HTML']],
                 ['operator_menu', [\achbotCurrentMessage('reached_main_menu'), getMainKeys(), 'HTML']],
-                ['target_notice', [$customer, null, 'HTML', $operation['target']]]
+                ['target_notice', [$customer, \AchBot\Telegram\Markup\evidenceHome(), 'HTML', $operation['target']]]
             ];
             foreach ($notices as [$stage, $args]) {
                 try {
-                    $delivery = sendMessage(...$args);
+                    if ($stage==='target_notice' && ($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true) {
+                        require_once __DIR__.'/../../Presentation/Payment.php';
+                        $rich=\AchBot\Presentation\Payment\adjustment($operation);
+                        $delivery=\AchBot\Presentation\Payment\send($customer,$args[1],(int)$operation['target'],$rich);
+                    } else $delivery = sendMessage(...$args);
                     if (!is_object($delivery) || ($delivery->ok ?? false) !== true) {
                         error_log('achbot_admin_wallet_notification_deferred update_id=' .
                             $updateId . ' stage=' . $stage);

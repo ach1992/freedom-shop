@@ -108,6 +108,7 @@ if (!empty($spec['cached_admin_override'])) {
 // synthetic translation arrays can make this fixture pass incorrectly.
 $botState=['rewardChannel'=>'@fixture_report','instanceMessages'=>[
     'reached_main_menu'=>['format'=>'html','text'=>'main']]];
+if (!empty($spec['rich_customer'])) $GLOBALS['achbotTelegramPresentation']=['rich_customer_enabled'=>true];
 $cancelKey='cancel';
 $removeKeyboard='remove';
 function sendMessage(...$args) {
@@ -423,7 +424,10 @@ def main():
               if e['kind']=='sendMessage' and len(e['args'])>1
               and isinstance(e['args'][1],str) and e['args'][1].startswith('{')]
         token=keys[0]['inline_keyboard'][0][0]['callback_data']
-        execute(work,env,data=token,update_id=709,message_id=92)
+        debt_notice=execute(work,env,data=token,update_id=709,message_id=92,rich_customer=True)
+        target,=[e['args'] for e in debt_notice['events'] if e['kind']=='sendMessage' and isinstance(e['args'][0],dict)]
+        assert target[2:]==['HTML',1001] and '-100' in str(target[0]),target
+        assert json.loads(target[1])['inline_keyboard']==[[dict(text=catalog_message('labels.home'),callback_data='evidenceHome')]]
         assert_state(work,env,-100,3)
         assert journal(work,env,709)=='9001:1001:debt:50400:50300:-100'
         cases.append('explicit_privileged_negative_debt')

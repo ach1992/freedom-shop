@@ -401,6 +401,28 @@ Back to `myInfo`. Both Rich and ordinary delivery reuse the stored keyboard.
 Keep previously queued controls, pending notices and staff reports intact.
 Never update stored delivery evidence or retry an uncertain send.
 
+### Renewal, referral and adjustment notices
+
+Use the customer opt-in and the original verified facts. A successful
+automatic renewal keeps the subscription details action, copyable login
+and payment reference, amount, recorded balances and service terms.
+For insufficient funds, emphasize the shortfall and keep the disabled
+state, reactivation guidance and both actions visible. Never substitute
+a later balance or recalculate a renewal at dispatch.
+
+Show only the inviter's credit and balances for a purchase referral.
+A manual adjustment identifies the direction, amount and signed resulting
+balance. A purchase refund shows the operation ID, retained and cancelled
+counts and actual wallet refund. Keep concise closure and other refund
+messages ordinary. New customer referral, adjustment and purchase refund
+notices use one evidence-preserving Home button. Keep staff reports,
+previously stored keyboards, parse modes and original delivery parts intact.
+
+Expiry warnings stay lightweight. Use the same observation and clock as
+the [scheduled lifecycle](UNIFIED-SERVICE-MANAGEMENT.md#scheduled-lifecycle-and-capacity).
+Distinguish less than 36 hours or 0.5 GiB from exhausted time, volume or
+both. An ended boundary takes precedence over a near-end warning.
+
 ### Service availability
 
 Use the customer opt-in and [cross-client layout](#cross-client-rich-layout)

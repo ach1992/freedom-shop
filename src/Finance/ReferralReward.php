@@ -8,6 +8,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     exit;
 }
 use AchBot\Telegram\Presentation\CatalogOffsets;
+require_once __DIR__.'/../Telegram/Markup.php';
 
 require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
 
@@ -34,19 +35,23 @@ function achbotPurchaseReferralPolicyAmount(mysqli $db,string $prefix='referral_
     return $amount;
 }
 
-/** Stage exactly the existing referral notice and authorized report fanout
- * with the credit. The optional service ID identifies the real completed
- * source, while the displayed pay ID is the real funding receipt. */
-function achbotPurchaseReferralStageReportsLocked(mysqli $db,array $pay,int $buyer,int $inviter,
-    int $amount,int $before,int $after,int $owner,int $serviceId,int $walletId,int $creditActor): void {
-    $payId=(int)$pay['id'];
-    $buyerMsg=\achbotMessage('payment.referral_reward.give_referral_reward.buyer_msg.51caba68b5').
+function achbotPurchaseReferralNotice(int $amount,int $before,int $after): string {
+    return \achbotMessage('payment.referral_reward.give_referral_reward.buyer_msg.51caba68b5').
         number_format($amount).
         \achbotMessage('payment.referral_reward.give_referral_reward.text.b87aec1eb7').
         number_format($before).
         \achbotMessage('payment.referral_reward.give_referral_reward.text.c0780ce268').
         number_format($after).
         \achbotMessage('labels.currency_toman_suffix');
+}
+
+/** Stage exactly the existing referral notice and authorized report fanout
+ * with the credit. The optional service ID identifies the real completed
+ * source, while the displayed pay ID is the real funding receipt. */
+function achbotPurchaseReferralStageReportsLocked(mysqli $db,array $pay,int $buyer,int $inviter,
+    int $amount,int $before,int $after,int $owner,int $serviceId,int $walletId,int $creditActor): void {
+    $payId=(int)$pay['id'];
+    $buyerMsg=achbotPurchaseReferralNotice($amount,$before,$after);
     require_once __DIR__.'/WalletReports.php';
     // Use the original award ledger once; payment and service references
     // also have exactly one home in the operator report.
@@ -57,7 +62,7 @@ function achbotPurchaseReferralStageReportsLocked(mysqli $db,array $pay,int $buy
         achbotMessageHtml('operational_reports.source_reference',['reference'=>'P'.$payId.' / '.$pay['hash_id'].' / svc_'.$serviceId])]);
     if ($creditActor>0) $operatorMsg=CatalogOffsets::join("\n",[$operatorMsg,achbotMessageHtml('operational_reports.actor',['actor'=>$creditActor])]);
     achbotFollowupInsertLocked($db,$pay,'referral_reward','referral_inviter',
-        'send',(string)$inviter,null,['text'=>$buyerMsg,'keys'=>null,'mode'=>null],$serviceId);
+        'send',(string)$inviter,null,['text'=>$buyerMsg,'keys'=>\AchBot\Telegram\Markup\evidenceHome(),'mode'=>null],$serviceId);
     achbotFollowupStageAdminReportLocked($db,$payId,$serviceId,'referral_reward',
         achbotPaymentEvidencePayFingerprint($pay),$owner,(string)($GLOBALS['botState']['rewardChannel']??''),
         ['text'=>$operatorMsg,'keys'=>null,'mode'=>'HTML'],$creditActor);

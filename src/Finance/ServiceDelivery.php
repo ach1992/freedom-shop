@@ -436,6 +436,15 @@ function achbotServiceDeliveryDispatch(mysqli $db,int $id,int $actor=0,int $part
                     $physicalLock=$name;
                 }
             }
+            // Project the one authenticated renewal text only. The immutable
+            // delivery part, claim, original keyboard and ACK stay authoritative.
+            $rich=null;
+            if (!$nonpaid && $op['command_kind']==='automatic_renewal' &&
+                ($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true) {
+                require_once __DIR__.'/ServiceReports.php';
+                require_once __DIR__.'/../Presentation/Payment.php';
+                $rich=\AchBot\Presentation\Payment\automaticRenewal($parts[0],achbotServiceAutoRenewNoticeValues($db,$op,$quote),false);
+            }
             $claim=achbotDeliveryPartClaimLocked($db,$d,$p,$actor,$confirmation);
             if ($claim['status']!=='claimed') {$db->rollback();return $claim['status'];}
             $cursor=$claim['part_no'];
@@ -450,7 +459,7 @@ function achbotServiceDeliveryDispatch(mysqli $db,int $id,int $actor=0,int $part
                 'delivery_part'=>$cursor,'delivery_attempt'=>$claim['attempt'],'delivery_actor'=>$actor];
             $outcome=['result'=>'unknown','code'=>null,'retry_after'=>null];
             try {
-                $outcome=achbotSubscriptionSendPart($parts[$cursor-1],$owner);
+                $outcome=achbotSubscriptionSendPart($parts[$cursor-1],$owner,rich:$rich);
             } catch (Throwable $e) {
                 achbotDiagnosticEvent('achbot.delivery.service_transport_unconfirmed',
                     ['service_operation_id'=>$serviceId,'delivery_id'=>$id,'ordinal'=>(int)$d['ordinal'],

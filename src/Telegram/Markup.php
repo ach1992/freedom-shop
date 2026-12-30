@@ -18,6 +18,11 @@ function inlineKeyboard(array $rows): string {
 }
 
 
+/** Open Home without replacing the original customer receipt. */
+function evidenceHome(): string {
+    return json_encode(['inline_keyboard'=>[[['text'=>\achbotMessage('labels.home'),'callback_data'=>'evidenceHome']]]],
+        JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+}
 /** Native body callbacks are identified by their typed RichText/RichBlock
  * position, never by a recursive search for arbitrary callback_data keys.
  * The caller still verifies the authenticated sender, bot, chat and message

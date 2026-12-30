@@ -4,6 +4,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(40
 require_once __DIR__.'/PromotionAdministration.php';
 require_once __DIR__.'/../Wallet/Ledger.php';
 require_once __DIR__.'/WalletReports.php';
+require_once __DIR__.'/../Telegram/Markup.php';
 
 /** The existing promotion rule owns eligibility/allowance. Wallet benefits
  * are credits, not savings against a fictitious service or external receipt. */
@@ -228,11 +229,6 @@ function achbotWalletPromotionPostLocked(mysqli $db,array $rule,array $row,array
     achbotWalletReportStageLocked($db,$entry['id'],$primary);
     return ['status'=>'credited','bonus'=>$bonus,'entry'=>$entry];
 }
-/** Standalone credits can arrive later. Open Home without replacing the evidence. */
-function achbotWalletRewardHomeKeys(): string {
-    return json_encode(['inline_keyboard'=>[[['text'=>achbotMessage('labels.home'),'callback_data'=>'evidenceHome']]]],
-        JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
-}
 function achbotWalletPromotionCreditLocked(mysqli $db,array $rule,array $row,array $fact,array $owner,int $actor,int $primary): array {
     $uid=(int)$row['userid'];$bonus=$fact['bonus'];
     $kind=$fact['mode']==='gift'?'wallet_gift':'wallet_topup_bonus';
@@ -258,7 +254,7 @@ function achbotWalletPromotionCreditLocked(mysqli $db,array $rule,array $row,arr
                 'bonus'=>number_format($bonus),'balance'=>number_format($entry['after'])]),
             'keys'=>$fact['mode']==='gift'
                 ?json_encode(['inline_keyboard'=>[[['text'=>achbotMessage('legacy_buttons.back_button'),'callback_data'=>'myInfo']]]],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)
-                :achbotWalletRewardHomeKeys(),
+                :\AchBot\Telegram\Markup\evidenceHome(),
             'mode'=>'HTML'],$entry['id']);
     }
     return ['status'=>'credited','bonus'=>$bonus,'entry'=>$entry];

@@ -12,8 +12,8 @@ require_once __DIR__.'/Commerce.php';
 
 /** The caller owns the frozen facts, keyboard, target and acknowledgement.
  * The ordinary body remains available even when Rich content is rejected. */
-function send(string $html,?string $keys,int $actor,?array &$rich): mixed {
-    return C\transmit($rich,$html,static fn($body)=>\sendMessage($body,$keys,'HTML',$actor));
+function send(string $html,?string $keys,int $actor,?array &$rich,?string $mode='HTML'): mixed {
+    return C\transmit($rich,$html,static fn($body)=>\sendMessage($body,$keys,$mode,$actor));
 }
 
 function money(string $label,int $amount,bool $bold=false): array {
@@ -44,6 +44,66 @@ function reward(array $entry,array $packet): ?array {
             $rows[]=money($pair[0],$amount,$i===1);
         }
         return [L\facts($rows)];
+    });
+}
+
+function referral(int $amount,int $before,int $after): ?array {
+    return C\document(static fn()=>[L\facts([
+        money(\achbotMessage('customer_views.referral_credit'),$amount,true),
+        money(\achbotMessage('customer_views.wallet_before'),$before),
+        money(\achbotMessage('customer_views.wallet_after'),$after,true),
+    ])]);
+}
+
+function adjustment(array $operation): ?array {
+    return C\document(static fn()=>[L\facts([
+        money($operation['kind']==='credit'?\achbotMessage('customer_views.wallet_added'):\achbotMessage('customer_views.wallet_removed'),
+            (int)$operation['amount']),
+        money(\achbotMessage('customer_views.wallet_adjusted'),(int)$operation['after'],true),
+    ])]);
+}
+
+/** Labels come from the same approved notice. Values come from the
+ * verified operation, never from a later subscription or Wallet read. */
+function noticeLabel(string $line): RichLabel {
+    $pair=explode(': ',$line,2);
+    if (count($pair)!==2 || $pair[0]==='') throw new \UnexpectedValueException();
+    return new RichLabel($pair[0]);
+}
+
+function purchaseResolution(int $id,array $facts,string $text): ?array {
+    return C\document(static function() use($id,$facts,$text) {
+        [$title,$kept,$cancelled,$refund]=templateLines($text,4);
+        $suffix='#'.$id;
+        if (!str_ends_with($title,$suffix)) return [];
+        return [L\title([new RichLabel(substr($title,0,-strlen($suffix))),R\copyValue((string)$id,$suffix)]),
+            L\facts([
+                L\row(noticeLabel($kept),(string)$facts['retained'],true),
+                L\row(noticeLabel($cancelled),(string)$facts['cancelled'],true),
+                money(noticeLabel($refund)->text,(int)$facts['amount'],true),
+            ])];
+    });
+}
+
+function automaticRenewal(array $packet,array $values,bool $refused): ?array {
+    return C\document(static function() use($packet,$values,$refused) {
+        $expected=$refused?\achbotMessageHtml('renewal.automatic_renewal.low_wallet',$values):
+            \achbotMessageHtml('renewal.automatic_renewal.success_customer',$values);
+        if (($packet['mode']??null)!=='HTML' || $packet['text']!==$expected ||
+            !\AchBot\Presentation\Customer\copyable($values['remark']) || strpbrk($values['remark'],"\r\n")!==false) return [];
+        $lines=templateLines($packet['text'],$refused?6:8);
+        $title=L\title(new RichLabel(\AchBot\Presentation\Customer\literal($lines[0])));
+        $rows=[L\row(noticeLabel($lines[1]),R\copyValue($values['remark']),true)];
+        $fields=$refused?['amount','wallet','shortfall']:['amount','wallet_before','wallet_after'];
+        foreach ($fields as $i=>$field) {
+            $value=L\quantity($values[$field].\achbotMessage('labels.currency_toman_suffix'));
+            $rows[]=L\row(noticeLabel($lines[$i+2]),$field===($refused?'shortfall':'amount')?C\bold($value):$value,true);
+        }
+        if ($refused) return [$title,L\facts($rows),L\line(new RichLabel($lines[5]))];
+        $rows[]=L\row(noticeLabel($lines[5]),L\generatedUnits($values['days']),true);
+        $rows[]=L\row(noticeLabel($lines[6]),L\generatedUnits(explode(': ',$lines[6],2)[1]),true);
+        $rows[]=L\row(noticeLabel($lines[7]),R\copyValue($values['payment_ref']),true);
+        return [$title,L\facts($rows)];
     });
 }
 

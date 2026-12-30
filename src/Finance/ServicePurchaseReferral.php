@@ -135,12 +135,14 @@ function achbotServiceReferralComplete(mysqli $db,int $id,int $owner): string {
 /** The 020 report source is the completed service AND the real receipt and
  * Wallet award. Historical reports remain on their original v1 validator.
  * No later order/plan/policy changes can invalidate a financial report. */
-function achbotServiceReferralReportValid(mysqli $db,array $pay,array $r): bool {
+function achbotServiceReferralReportValid(mysqli $db,array $pay,array $r,?array &$credit=null): bool {
+    $credit=null;
     $id=(int)$r['service_operation_id'];$payId=(int)$pay['id'];
     if ($id<=0 || $r['stage']!=='referral_reward' || $r['kind']!=='send' ||
         $r['message_id']!==null || !in_array($r['role'],['referral_inviter','service_admin','service_channel','report_actor'],true))
         return false;
-    $award=achbotProviderRow($db,"SELECT a.inviter_userid,a.inviter_user_row_id,c.actor_userid AS credit_actor FROM referral_awards a
+    $award=achbotProviderRow($db,"SELECT a.inviter_userid,a.inviter_user_row_id,c.actor_userid AS credit_actor,
+        w.delta_toman,w.balance_before,w.balance_after FROM referral_awards a
         JOIN service_operations o ON o.id=a.service_operation_id
         JOIN payment_attempts p ON p.pay_row_id=a.pay_row_id AND p.service_operation_id=o.id
         JOIN wallet_entries c ON c.id=p.wallet_credit_entry_id
@@ -162,7 +164,9 @@ function achbotServiceReferralReportValid(mysqli $db,array $pay,array $r): bool 
             WHERE userid=? ORDER BY id LIMIT 2 LOCK IN SHARE MODE NOWAIT',
             'i',[(int)$award['inviter_userid']]);
         $current=$q->get_result()->fetch_all(MYSQLI_ASSOC);$q->close();
-        return count($current)===1 && (int)$current[0]['id']===(int)$award['inviter_user_row_id'];
+        if (count($current)!==1 || (int)$current[0]['id']!==(int)$award['inviter_user_row_id']) return false;
+        $credit=[(int)$award['delta_toman'],(int)$award['balance_before'],(int)$award['balance_after']];
+        return true;
     }
     return achbotFollowupAdminReportAllowed($db,$r,(int)$award['credit_actor']);
 }
