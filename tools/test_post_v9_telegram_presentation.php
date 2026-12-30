@@ -1102,6 +1102,14 @@ $achbotTelegramPresentation['catalog_emoji_enabled']=true;
 [$merged,$combined]=Authored::combine([[$literal,$meta],[' / ',[]],[$literal,$meta]]);
 requireSame($html.' / '.$html,Authored::html($merged,$combined),'combine explicit fields');
 requireSame('<tg-emoji emoji-id="11">✅</tg-emoji>…',Authored::html($literal,$meta,'✅…'),'shortened title');
+require_once __DIR__.'/../src/Purchase/CheckoutPresentation.php';
+foreach ([[63,'✅',1],[62,'🧑‍💻',5]] as [$width,$glyph,$units]) {
+    $prefix=str_repeat('a',$width);
+    $title=$prefix.$glyph.'b';
+    $icons=Authored::capture((object)['text'=>$title,'entities'=>[
+        ['type'=>'custom_emoji','offset'=>$width,'length'=>$units,'custom_emoji_id'=>'11']]],$title);
+    requireSame($prefix.'…',Authored::html($title,$icons,achbotCheckoutRewardTitle($title)),'cut before complete glyph, never decorate ellipsis');
+}
 $sent=[];
 dispatch('sendMessage',['text'=>$html,'parse_mode'=>'HTML'],static function($p)use(&$sent) {
     $sent[]=$p;

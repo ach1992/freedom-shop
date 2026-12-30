@@ -179,7 +179,15 @@ function achbotCheckoutRewardTitle(?string $title): string {
     if ($title===null||$title==='') return '';
     // A compact label is presentation only; preserve the full authored
     // public copy in the optional description. Never truncate the amounts.
-    return mb_strlen($title)>64?mb_substr($title,0,63).'…':$title;
+    if (mb_strlen($title)<=64) return $title;
+    preg_match_all('/\X/u',$title,$tokens);
+    $short='';$room=63;
+    foreach ($tokens[0] as $glyph) {
+        $room-=mb_strlen($glyph);
+        if ($room<0) break;
+        $short.=$glyph;
+    }
+    return $short.'…';
 }
 function achbotCheckoutRewardProgressText(array $progress,bool $html=true): string {
     $metrics=$progress['metrics']??[];$count=number_format($progress['verified_count']);$threshold=number_format($progress['next_threshold']);

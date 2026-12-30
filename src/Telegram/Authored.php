@@ -92,19 +92,17 @@ final class Authored {
     }
 
     public static function html(string $value,array $meta,?string $visible=null): string {
-        if ($visible!==null && $visible!==$value) {
-            $prefix=str_ends_with($visible,'…')?substr($visible,0,-strlen('…')):$visible;
-            if (!str_starts_with($value,$prefix) || ($meta['hash']??null)!==hash('sha256',$value)) $meta=[];
-            else $meta['hash']=hash('sha256',$visible);
-            $value=$visible;
-        }
+        $visible??=$value;
+        $prefix=$visible!==$value && str_ends_with($visible,'…')?substr($visible,0,-strlen('…')):$visible;
+        if (!str_starts_with($value,$prefix)) return htmlspecialchars($visible,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
         $out='';$start=0;
         foreach (self::spans($value,$meta) as [$at,$glyph,$id]) {
+            if ($at+strlen($glyph)>strlen($prefix)) break;
             $out.=htmlspecialchars(substr($value,$start,$at-$start),ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8')
                 .'<tg-emoji emoji-id="'.$id.'">'.htmlspecialchars($glyph,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</tg-emoji>';
             $start=$at+strlen($glyph);
         }
-        return $out.htmlspecialchars(substr($value,$start),ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
+        return $out.htmlspecialchars(substr($visible,$start),ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
     }
 
     public static function fields(array $values,array $maps): array {
