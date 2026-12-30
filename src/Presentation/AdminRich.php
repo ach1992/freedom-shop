@@ -18,6 +18,18 @@ function paragraph(string|array|RichLabel $text): array {return ['type'=>'paragr
 function cell(string|array|RichLabel $text,bool $header=false,string $align='center'): array {
     return ['text'=>$text,'align'=>$align,'valign'=>'middle']+($header?['is_header'=>true]:[]);
 }
+/** Keep column order independent of the client locale. The initial isolated
+ * LRM stabilizes paragraph direction while the visible Persian run is RTL.
+ * Direction marks must always stay outside the actual copy target. */
+function customerCell(string|array|RichLabel $value): array {
+    $text=is_array($value) && ($value['type']??null)==='button'
+        ?["\u{200E}",$value]
+        :["\u{2068}\u{200E}\u{2069}\u{200F}\u{2067}",$value,"\u{2069}"];
+    return cell($text,false,'right');
+}
+function copyValue(string $value,?string $label=null): array {
+    return ['type'=>'button','button'=>['text'=>$label??$value,'copy_text'=>['text'=>$value]]];
+}
 function cellValue(mixed $value): string|array|RichLabel {
     return is_array($value) || $value instanceof RichLabel ? $value : (string)$value;
 }

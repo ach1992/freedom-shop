@@ -191,8 +191,8 @@ function introduction(string $source,int $actor,bool $compact,string $abandoned,
     }
     preg_match('/\A\X/u',$identity,$prefix);
     $label=[new P\RichLabel($prefix[0],true,'identity'),rtrim(substr($identity,strlen($prefix[0])),': ')];
-    $intro[]=['type'=>'table','is_bordered'=>true,'is_compact'=>true,'cells'=>[[
-        Rich\cell(['type'=>'code','text'=>(string)$actor]),Rich\cell($label,true)
+    $intro[]=['type'=>'table','is_bordered'=>true,'is_compact'=>false,'cells'=>[[
+        Rich\customerCell(Rich\copyValue((string)$actor)),Rich\customerCell($label)
     ]]];
     return $intro;
 }

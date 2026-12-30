@@ -74,7 +74,7 @@ function document(string $html,string $keys,int $actor,bool $compact=false,strin
     if (!Rich\fits(...Rich\cost($all))) return null;
     // Home introductions can include public help URLs and mentions.
     // Retain Telegram's default entity detection for this customer surface.
-    $rich=['blocks'=>$all,'is_rtl'=>true];
+    $rich=['blocks'=>$all,'is_rtl'=>false];
     // The pack's alternative may contain a variation selector absent from
     // the original. Budget both representations before the first request.
     $wire=Presentation\prepare('sendRichMessage',['rich_message'=>$rich])['rich_message'];
@@ -120,8 +120,15 @@ function bodyActions(object $message): ?array {
         if (!is_array($cells) || count($cells)!==1 || !is_array($cells[0]??null) || count($cells[0])!==2) return null;
         if (!$headed) {
             $id=$cells[0][0]->text??null;
-            if (($id->type??null)!=='code' || !isset($message->chat->id) ||
-                ($id->text??null)!==(string)$message->chat->id) return null;
+            if (!isset($message->chat->id)) return null;
+            $actor=(string)$message->chat->id;
+            // Older signed menus used a code span. Check both the displayed
+            // identity and the native clipboard value in current messages.
+            if (is_array($id)) {
+                if (count($id)!==2 || ($id[0]??null)!=="\u{200E}" ||
+                    ($id[1]->type??null)!=='button' || ($id[1]->button->text??null)!==$actor ||
+                    ($id[1]->button->copy_text->text??null)!==$actor) return null;
+            } elseif (($id->type??null)!=='code' || ($id->text??null)!==$actor) return null;
         }
         $at++;
     } elseif (!$headed || $at!==2 || $blocks[1]->type!=='paragraph') return null;

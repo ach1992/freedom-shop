@@ -163,7 +163,9 @@ line separates its visible first paragraph (the slogan) from the initially
 closed details. Home navigation reuses that same slogan as a paragraph
 without the details. A single paragraph stays visible in both views.
 Both variants keep the current actor's decimal Telegram ID
-as code in a separate one-row table above the buttons. An actual editor
+as a native copy button in its own table. Check both the visible ID and
+the exact clipboard value against the private chat. Earlier signed code
+spans continue to work. The ordinary presentation retains its code span. An actual editor
 cancellation suppresses the entire introduction, including the slogan,
 even when triggered by /start. Show the notice once, either in the
 message or on the separate reply-keyboard removal. The legacy identity footer is
@@ -208,7 +210,11 @@ uses a different alternative. See [subscription expiry](#subscription-expiry-and
 ### Customer account, guides and subscription details
 
 Enable `rich_customer_enabled` separately from Home in the private bot policy.
-Account shows balance, a copyable numeric ID, counts, identity and a phone row in the same table. Preserve masking and verification
+Home, account and guides use physical column order without document-wide
+RTL. In customer identity tables the value precedes its label, both cells
+align right and directional controls stay outside the clipboard payload.
+Account shows balance, a copyable numeric ID, counts, name, username and
+a phone row in the same table. Copy the bare username only if present. Preserve masking and verification
 status, including the unregistered state. Guides keep configured link labels, order and destinations as
 URL buttons in the body. Back remains an Inline action. Empty or unsupported
 link sets keep the original keyboard.

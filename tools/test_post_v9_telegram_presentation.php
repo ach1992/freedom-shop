@@ -776,8 +776,8 @@ requireSame([$back],json_decode($guide[1],true)['inline_keyboard'],'guide back')
 requireSame(null,Customer\guides([$back],''),'no links preserve ordinary guidance');
 requireSame(null,Customer\guides([[['text'=>'broken','url'=>'javascript:bad']],$back],''),'unsupported guide');
 $account=Customer\account(1024,'💰 &lt;A&gt;','name','-1,000',3,achbotMessage('phone_assurance.status_none'));
-requireSame(3,count($account),'no separate phone paragraph');
-requireSame(achbotMessage('phone_assurance.status_none'),$account[1]['cells'][5][0]['text'],'phone row missing');
+requireSame(2,count($account),'no separate phone paragraph');
+requireSame(achbotMessage('phone_assurance.status_none'),$account[1]['cells'][5][0]['text'][1],'phone row missing');
 require_once __DIR__.'/../src/Finance/PhoneCheckout.php';
 require_once __DIR__.'/../src/Customers/PhoneIdentity.php';
 foreach ([false,true] as $verified) {
@@ -785,9 +785,11 @@ foreach ([false,true] as $verified) {
     if ($verified) $row+=['phone_verification_source'=>'telegram_contact','phone_verified_at'=>'2026-01-01 00:00:00'];
     $status=achbotMessage($verified?'phone_assurance.status_verified':'phone_assurance.status_unknown');
     $test=Customer\account(1024,'x','user','0',0,achbotPhoneProfileLine($row,true));
-    requireSame('••••0198 ('.$status.')',$test[1]['cells'][5][0]['text'],'masked phone status');
+    requireSame('••••0198 ('.$status.')',$test[1]['cells'][5][0]['text'][1],'masked phone status');
     requireSame(false,str_contains(json_encode($test),'1202555'),'no raw phone');
 }
+$absent=Customer\account(1024,'A',' ندارد ','0',0,'');
+requireSame(1,substr_count(json_encode($absent),'copy_text'),'missing username');
 $channel=achbotMessage('instance_content.help_button');
 $links=[[['text'=>$channel,'url'=>'https://example.org/app']],[['text'=>$channel,'url'=>'https://example.org/help']],$back];
 $both=Customer\guides($links,'',true);
@@ -846,19 +848,22 @@ foreach (['sendMessage','editMessageText','editMessageReplyMarkup','sendPhoto'] 
 }
 $reply=['reply_markup'=>json_encode(['keyboard'=>[$back]])];
 requireSame($reply,prepare('sendMessage',$reply),'reply text stays intact');
-$packet=['rich_message'=>['is_rtl'=>true,'blocks'=>$account],'reply_markup'=>$guide[1]];
+$packet=['rich_message'=>['is_rtl'=>false,'blocks'=>$account],'reply_markup'=>$guide[1]];
 $plain=json_encode($packet,JSON_THROW_ON_ERROR);
 foreach ([true,false] as $eligible) {
     $seen=[];
     dispatch('editMessageText',$packet,static function($p)use(&$seen){$seen[]=$p;return (object)['ok'=>true];},static fn()=>$eligible);
     requireSame(1,count($seen),'one account request');
     $cells=$seen[0]['rich_message']['blocks'][1]['cells'];
-    requireSame(['type'=>'code','text'=>'1024'],$cells[1][0]['text'],'account code');
-    requireSame('💰 <A>',$cells[3][0]['text'],'untrusted display name');
-    requireSame('-1,000',$cells[0][0]['text']['text'],'debt retained');
+    requireSame('1024',$cells[1][0]['text'][1]['button']['copy_text']['text'],'account ID copy');
+    requireSame('name',$cells[4][0]['text'][1]['button']['copy_text']['text'],'username copy');
+    requireSame('@name',$cells[4][0]['text'][1]['button']['text'],'username display');
+    foreach ($cells as $row) foreach ($row as $cell) requireSame('right',$cell['align'],'stable cell');
+    requireSame('💰 <A>',$cells[3][0]['text'][1],'untrusted display name');
+    requireSame('-1,000',$cells[0][0]['text'][1]['text'],'debt retained');
     if (!$eligible) requireSame($plain,json_encode($seen[0],JSON_THROW_ON_ERROR),'ordinary account and buttons');
     else {
-        requireSame('💳',$cells[0][1]['text'][0]['alternative_text'],'verified pack alternative');
+        requireSame('💳',$cells[0][1]['text'][1][0]['alternative_text'],'verified pack alternative');
         requireSame('18',json_decode($seen[0]['reply_markup'],true)['inline_keyboard'][0][0]['icon_custom_emoji_id'],'inline icon');
     }
 }

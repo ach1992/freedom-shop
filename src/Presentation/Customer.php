@@ -15,8 +15,8 @@ require_once __DIR__.'/../Telegram/Conversation.php';
 
 function facts(array $pairs): array {
     $rows=[];
-    foreach ($pairs as [$label,$value]) $rows[]=[R\cell($value),R\cell(new RichLabel($label),true)];
-    return ['type'=>'table','cells'=>$rows,'is_compact'=>true,'is_bordered'=>true];
+    foreach ($pairs as [$label,$value]) $rows[]=[R\customerCell($value),R\customerCell(new RichLabel($label))];
+    return ['type'=>'table','cells'=>$rows,'is_compact'=>false,'is_bordered'=>true];
 }
 
 /** The ordinary binders have already escaped names for HTML. Rich text is literal. */
@@ -26,18 +26,20 @@ function literal(string $html): string {
 
 function account(int $actor,string $name,string $username,string $balance,int $orders,string $phone): array {
     $handle=literal($username);
-    if (preg_match('/\A[A-Za-z0-9_]+\z/D',$handle)) $handle='@'.$handle;
+    if (preg_match('/\A@?([A-Za-z0-9_]{1,32})\z/D',$handle,$match))
+        $handle=R\copyValue($match[1],'@'.$match[1]);
     return [
-        R\heading(new RichLabel(\achbotMessage('legacy_buttons.my_info'))),
+        ['type'=>'table','is_bordered'=>false,'is_compact'=>true,'cells'=>[[
+            R\customerCell(['type'=>'bold','text'=>new RichLabel(\achbotMessage('legacy_buttons.my_info'))])
+        ]]],
         facts([
             [\achbotMessage('customer_views.balance'),['type'=>'bold','text'=>$balance]],
-            [\achbotMessage('customer_views.identity'),['type'=>'code','text'=>(string)$actor]],
+            [\achbotMessage('customer_views.identity'),R\copyValue((string)$actor)],
             [\achbotMessage('customer_views.orders'),(string)$orders],
             [\achbotMessage('customer_views.name'),literal($name)],
             [\achbotMessage('customer_views.username'),$handle],
             [\achbotMessage('customer_views.phone'),literal($phone)],
         ]),
-        R\paragraph(new RichLabel(\achbotMessage('customer_views.balance_tip'))),
     ];
 }
 
@@ -69,7 +71,9 @@ function subscription(string $html,array $rows): ?array {
     }
     $parsed=HomeIntro\compile($html);
     if (!$parsed || count($rows)<3) return null;
-    $blocks=[facts($pairs)];
+    $rowsInfo=[];
+    foreach ($pairs as [$label,$value]) $rowsInfo[]=[R\cell($value),R\cell(new RichLabel($label),true)];
+    $blocks=[['type'=>'table','cells'=>$rowsInfo,'is_compact'=>true,'is_bordered'=>true]];
     // A double newline inside a credential must never become a block break.
     // The ordinary multipart path already preserves such opaque values.
     if (preg_match('~<code>[^<]*\n\n~u',$html)) return null;
@@ -96,7 +100,7 @@ function subscription(string $html,array $rows): ?array {
         }
         $blocks[]=R\paragraph($text);
     }
-    return [$blocks,json_encode(['inline_keyboard'=>array_slice($rows,2)],JSON_THROW_ON_ERROR)];
+    return [$blocks,json_encode(['inline_keyboard'=>array_slice($rows,2)],JSON_THROW_ON_ERROR),true];
 }
 
 /** null permits the original presentation. An unknown result is final.
@@ -105,7 +109,7 @@ function deliver(?array $view,int $actor,?int $target,bool $owned=false): ?bool 
     if ($view===null || $actor<=0) return null;
     [$blocks,$keys]=$view;
     if (!R\fits(...R\cost($blocks))) return null;
-    $doc=['blocks'=>$blocks,'is_rtl'=>true];
+    $doc=['blocks'=>$blocks,'is_rtl'=>$view[2]??false];
     try {
         if ($owned && $target!==null) {
             $report=Conversation\replaceTransientResult($actor,$target,$doc,$keys);
