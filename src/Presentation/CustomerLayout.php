@@ -11,14 +11,10 @@ require_once __DIR__.'/AdminRich.php';
 /** Split text nodes only. Carry each enclosing style or link to both
  * sides of a paragraph break so the two fragments remain independent. */
 function splitText(string|array|RichLabel $text,string $separator): array {
-    if ($text instanceof RichLabel) {
-        if (!str_contains($text->text,$separator)) return [$text];
-        return array_map(static fn($line)=>$line===''?'':new RichLabel($line,$text->home,$text->iconName,$text->customId),
-            explode($separator,$text->text));
-    }
+    if ($text instanceof RichLabel) return $text->split($separator);
     if (is_string($text)) return explode($separator,$text);
     if (!array_is_list($text)) {
-        if (in_array($text['type'],['custom_emoji','button'],true)) return [$text];
+        if (in_array($text['type'],['custom_emoji','button','code'],true)) return [$text];
         $out=[];
         foreach (splitText($text['text'],$separator) as $part)
             $out[]=$part===''?'':array_replace($text,['text'=>$part]);
@@ -86,13 +82,21 @@ function compactRows(array $cells): array {
         'cells'=>array_map(static fn($cell)=>[$cell],$cells)];
 }
 
+/** A multiline cell aligns the paragraph as a whole on iOS. Keep a
+ * single table, but give each line its own alignment. Facts use cell(). */
 function line(string|array|RichLabel $value): array {
+    return compactRows(array_map(lineCell(...),splitText($value,"\n")));
+}
+
+function lineCell(string|array|RichLabel $value): array {
+    if (is_array($value) && in_array($value['type']??null,['code','button'],true))
+        return literalCell($value);
     // Look only at the entire visible span. Never inspect or rewrite
     // a hidden destination, a mixed sentence or a caption in Persian.
     $span=singleSpan($value);
     if (is_string($span) && preg_match('~\A(?:(?:https?://|t\.me/)\S+|@[A-Za-z0-9_]+|\+?[0-9][0-9 -]*)\z~iD',$span))
-        return compactRows([literalCell($value)]);
-    return compactRows([cell($value)]);
+        return literalCell($value);
+    return cell($value);
 }
 
 function title(string|array|RichLabel $value): array {

@@ -776,6 +776,21 @@ requireSame("-1,000.50\u{00A0}تومان (2026 تومان)",Layout\quantity('-1,
 $linkLabel=new RichLabel('https://t.me/example');
 $linkCell=Layout\line($linkLabel)['cells'][0][0];
 requireSame(['left',["\u{200E}",$linkLabel]],[$linkCell['align'],$linkCell['text']],'deferred standalone URL');
+$prose=Layout\line(['type'=>'bold','text'=>$literal]);
+requireSame([false,true,[1,1,1]],[$prose['is_bordered'],$prose['is_compact'],array_map('count',$prose['cells'])],'one compact row per line including blank lines');
+foreach (['نام USDT','','2026 تومان'] as $i=>$text) {
+    $expected=$text===''?'':['type'=>'bold','text'=>$text];
+    requireSame(['right',Layout\persian($expected)],[$prose['cells'][$i][0]['align'],$prose['cells'][$i][0]['text']],'independent right-aligned styled line');
+}
+$code=['type'=>'code','text'=>"token-1\n\ntoken-2"];
+$copy=AdminRich\copyValue("literal\ncopy");
+$wrapped=Layout\line(["توضیح\n",$code,"\n",$copy]);
+requireSame([[Layout\cell('توضیح')],[Layout\literalCell($code)],[Layout\literalCell($copy)]],$wrapped['cells'],'code and copy stay atomic');
+$scoped=new RichLabel("✅\n✅ ✅",positions:[strlen("✅\n")=>true]);
+$scopedRows=Layout\line($scoped)['cells'];
+requireSame('✅',$scopedRows[0][0]['text'][1]->decorated(['✅'=>'27']),'literal label unaffected by splitting');
+requireSame([['type'=>'custom_emoji','custom_emoji_id'=>'27','alternative_text'=>'✅'],' ✅'],
+    $scopedRows[1][0]['text'][1]->decorated(['✅'=>'27']),'trusted emoji offsets follow the line');
 $latin=['type'=>'bold','text'=>"1\u{00A0}GB"];
 requireSame(["\u{200E}",$latin],Layout\cell($latin,true)['text'],'bold Latin quantity stays LTR');
 requireSame([32768,2],AdminRich\cost([Layout\line(str_repeat('a',32763))]),'include marks and row cost');
@@ -1287,6 +1302,16 @@ requireSame(true,str_contains($wire($detail['rich']),'پلاس & <x>'),'literal 
 requireSame(false,$order['is_rtl'],'physical column order');
 requireSame(true,$order['skip_entity_detection'],'literal dynamic values');
 requireSame(['table','table','details','table','table'],array_column($order['blocks'],'type'),'no extra headings');
+$multiline=$view;
+$multiline['plan']['descr']="شرایط\n\nhttps://example.org/info?a=1&b=2\nتوضیح";
+achbotCheckoutBenefitCard($multiline,false,false,null,$multiOrder);
+$description=$multiOrder['blocks'][2];
+requireSame($wire($order['blocks'][2]['summary']),$wire($description['summary']),'native checkout summary unchanged');
+requireSame(1,count($description['blocks']),'one table for the whole description');
+requireSame([[Layout\cell('شرایط')],[Layout\cell('')],[Layout\literalCell('https://example.org/info?a=1&b=2')],[Layout\cell('توضیح')]],
+    $description['blocks'][0]['cells'],'checkout rows respect blank lines, escapes and standalone URL direction');
+requireSame($wire($order['blocks'][1]),$wire($multiOrder['blocks'][1]),'checkout facts unchanged');
+requireSame(null,Commerce\document(static fn()=>[Layout\line(str_repeat("x\n",499))]),'line rows count against the native limit');
 foreach ([$order['blocks'][0],$order['blocks'][4],$order['blocks'][2]['blocks'][0],$account[0],$guide[0][1]] as $block) {
     requireSame([false,true,'right'],[$block['is_bordered'],$block['is_compact'],$block['cells'][0][0]['align']],'right aligned prose');
 }
@@ -1638,6 +1663,7 @@ $meta=['hash'=>hash('sha256',$literal),'icons'=>[0=>'732']];
 $ticket=Previews\ticket('✅ subject',$literal,'author',$literal,['category'=>$meta,'lastmsg'=>$meta],'{}');
 requireSame(2,count($ticket[0][0]['cells']),'ticket subject and category');
 requireSame('right',$ticket[0][2]['cells'][0][0]['align'],'right aligned message');
+requireSame(2,count($ticket[0][2]['cells']),'ticket message lines have separate rows');
 foreach ([true,false] as $eligible) {
     $observed=[];
     dispatch('sendRichMessage',['rich_message'=>['blocks'=>$ticket[0]]],static function($packet) use(&$observed,$wire) {
@@ -1807,6 +1833,24 @@ $homeDoc=\AchBot\Presentation\Home\document('🎁 ✅ <code>✅</code>',json_enc
 $wireHome=prepare('sendRichMessage',['rich_message'=>$homeDoc]);
 requireSame(2,substr_count(json_encode($wireHome),'"custom_emoji_id":"104"'),'Home custom label and managed intro');
 requireSame(1,substr_count(json_encode($wireHome),'"custom_emoji_id":"88"'),'Home palette wins');
+$homeKeys=json_encode(['inline_keyboard'=>[[['text'=>'Account','callback_data'=>'myInfo'],['text'=>'Wallet','callback_data'=>'increaseMyWallet']]]]);
+$intro="عنوان\n\n".'<a href="https://example.org/help"><i>راهنما'."\n".'پرسش</i></a>'."\n".
+    '<tg-emoji emoji-id="34">✅</tg-emoji>'."\nhttps://example.org/";
+$multiHome=\AchBot\Presentation\Home\document($intro,$homeKeys,111);
+$introBlock=$multiHome['blocks'][0];
+requireSame(['type'=>'bold','text'=>'عنوان'],$introBlock['summary'],'native Home summary unchanged');
+requireSame(1,count($introBlock['blocks']),'one table per Home paragraph');
+$introCells=$introBlock['blocks'][0]['cells'];
+requireSame(['right','right','right','left'],array_column(array_column($introCells,0),'align'),'Home per-line alignment');
+foreach (['راهنما','پرسش'] as $i=>$caption)
+    requireSame(['type'=>'url','text'=>['type'=>'italic','text'=>$caption],'url'=>'https://example.org/help'],
+        $introCells[$i][0]['text'][1],'Home link caption retains nested styles and destination');
+requireSame('111',$multiHome['blocks'][1]['cells'][0][0]['text'][1]['button']['copy_text']['text'],'Home identity unchanged');
+foreach ([true,false] as $enabled) {
+    $projection=prepare('sendRichMessage',['rich_message'=>$multiHome],$enabled);
+    requireSame($enabled?1:0,substr_count(json_encode($projection),'"custom_emoji_id":"34"'),'one explicit Home icon or its fallback');
+}
+requireSame(null,\AchBot\Presentation\Home\document(str_repeat("خط\n",497).'خط',$homeKeys,111),'Home rows plus controls exceed block budget');
 
 foreach (['forwardall','copy'] as $native) {
     $copy=$draft;

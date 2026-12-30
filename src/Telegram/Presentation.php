@@ -489,6 +489,26 @@ final readonly class RichLabel implements \JsonSerializable {
         return $positions?new self($label,positions:$positions):$label;
     }
 
+    /** A split must not turn trusted byte offsets into a whole-label opt-in. */
+    public function split(string $separator): array {
+        if (!str_contains($this->text,$separator)) return [$this];
+        $offsets=array_keys($this->positions??[]);
+        sort($offsets,SORT_NUMERIC);
+        $result=[];$start=$i=0;
+        foreach (explode($separator,$this->text) as $part) {
+            $end=$start+strlen($part);
+            $positions=$this->positions===null?null:[];
+            while (isset($offsets[$i]) && $offsets[$i]<$end) {
+                $at=$offsets[$i++];
+                if ($at>=$start) $positions[$at-$start]=true;
+            }
+            $result[]=$part===''?'':new self($part,$this->home,$start===0?$this->iconName:null,
+                $this->customId,$positions,$this->alternative);
+            $start=$end+strlen($separator);
+        }
+        return $result;
+    }
+
     /** Decorate every mapped grapheme, including paired button icons.
      * Telegram validates each pack alternative. Plain serialization always
      * returns the complete original label. */
