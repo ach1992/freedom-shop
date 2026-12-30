@@ -109,6 +109,22 @@ function subject(array $quote): array {
     return ($quote['order_id']??0)>0 && ($quote['remark']??'')!==''
         ?[Layout\row(new RichLabel(\achbotMessage('customer_views.login')),(string)$quote['remark'],true)]:[];
 }
+function methodOffers(array $methods): array {
+    if (!$methods) throw new \UnexpectedValueException();
+    $heading=Layout\line(content(\achbotMessage('payment.discounts.method_offer_heading')));
+    $rows=[];
+    foreach ($methods as [$method,$amount,$tail,$savings]) {
+        $value=[bold(content(Layout\quantity($amount)))];
+        if ($tail!=='') $value[]=content($tail);
+        foreach ($savings as $line) {
+            [$label,$amountSaved]=pair($line);
+            array_push($value,"\n",$label,': ',content(Layout\quantity($amountSaved)));
+        }
+        $rows[]=Layout\row(new RichLabel($method),$value,$tail==='' && !$savings);
+    }
+    return [$heading,Layout\facts($rows)];
+}
+
 function order(string $title,array $quote,array $context,string $plan,string $quantity,string $units,
     array $offers,array $prices,?array $methods,string $description,string $prompt): ?array {
     return document(static function() use($title,$quote,$context,$plan,$quantity,$units,$offers,$prices,$methods,$description,$prompt) {
@@ -125,19 +141,7 @@ function order(string $title,array $quote,array $context,string $plan,string $qu
         }
         if ($money) $blocks[]=Layout\facts($money);
         if ($methods!==null) {
-            if (!$methods) throw new \UnexpectedValueException();
-            $blocks[]=Layout\line(content(\achbotMessage('payment.discounts.method_offer_heading')));
-            $rows=[];
-            foreach ($methods as [$method,$amount,$tail,$savings]) {
-                $value=[bold(content(Layout\quantity($amount)))];
-                if ($tail!=='') $value[]=content($tail);
-                foreach ($savings as $line) {
-                    [$label,$amountSaved]=pair($line);
-                    array_push($value,"\n",$label,': ',content(Layout\quantity($amountSaved)));
-                }
-                $rows[]=Layout\row(new RichLabel($method),$value,$tail==='' && !$savings);
-            }
-            $blocks[]=Layout\facts($rows);
+            array_push($blocks,...methodOffers($methods));
         }
         $blocks[]=Layout\line(marked($prompt));
         return $blocks;

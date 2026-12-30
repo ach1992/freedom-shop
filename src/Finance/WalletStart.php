@@ -167,7 +167,7 @@ function startWalletPayment(mysqli $connection, $botUrl,
     return achbotWalletTopupPresentSelector($connection,$draftId,$actor,$botUrl);
 }
 
-function achbotWalletTopupSelectorProjection(mysqli $db,array $pay,string $botUrl,?string $selected=null): array {
+function achbotWalletTopupSelectorProjection(mysqli $db,array $pay,string $botUrl,?string $selected=null,?array &$rich=null): array {
     require_once __DIR__.'/../Purchase/CheckoutPresentation.php';
     require_once __DIR__.'/WalletPromotions.php';
     $amount=(int)$pay['price'];$hash=(string)$pay['hash_id'];$needed=[];
@@ -178,10 +178,12 @@ function achbotWalletTopupSelectorProjection(mysqli $db,array $pay,string $botUr
             ($choice['network']!==null && !in_array($choice['network'],$options[$choice['method']],true))) $selected=null;
     }
     $keyboard=achbotCheckoutPaymentKeyboard('topup',$hash,$amount,array_keys($options),$botUrl,$needed,$selected);
-    $body=achbotWalletTopupQuoteText($pay)?:achbotMessageHtml('wallet.wallet_start.selector_amount',['amount'=>number_format($amount)]);
-    $offers=achbotWalletTopupMethodOffersText($pay,$options,$selected);
+    $body=achbotWalletTopupQuoteText($pay,$fact)?:achbotMessageHtml('wallet.wallet_start.selector_amount',['amount'=>number_format($amount)]);
+    $offers=achbotWalletTopupMethodOffersText($pay,$options,$selected,null,$rows);
     if ($offers!=='') $body.="\n\n".$offers;
-    $body.="\n\n".achbotMessage($keyboard?'payment.select_method':'payment.no_available_method');
+    $prompt=achbotMessage($keyboard?'payment.select_method':'payment.no_available_method');
+    $body.="\n\n".$prompt;
+    $rich=\AchBot\Presentation\Payment\selector($amount,$fact,$rows,$prompt);
     if ($selected===null) $keyboard[]=[['text'=>achbotMessage('legacy_buttons.cancel'),'callback_data'=>'dc_'.$hash]];
     return [$body,$keyboard];
 }
@@ -202,8 +204,9 @@ function achbotWalletTopupPresentSelector(mysqli $db,int $draftId,int $actor,str
                 WHERE pay_row_id=? AND chat_id=? AND purpose IN ('selector','replace_wait') AND retired_reason IS NULL LIMIT 1",'ii',[$draftId,$actor]);
             if ($known) return 'created';
             require_once __DIR__.'/../Purchase/CheckoutPresentation.php';
-            [$body,$keyboard]=achbotWalletTopupSelectorProjection($db,$pay,$botUrl);
-            $reply=sendMessage($body,json_encode(['inline_keyboard'=>$keyboard],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),'HTML',$actor);
+            [$body,$keyboard]=achbotWalletTopupSelectorProjection($db,$pay,$botUrl,null,$rich);
+            $keys=json_encode(['inline_keyboard'=>$keyboard],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+            $reply=\AchBot\Presentation\Payment\send($body,$keys,$actor,$rich);
             $sentId=\AchBot\Telegram\Conversation\acknowledgedMessage($reply,$actor);
             if ($sentId===null || $sentId===$prompt || !achbotPayUxRegister($db,$draftId,$actor,$sentId,'selector')) {
                 error_log('achbot_wallet_topup_delivery_unconfirmed pay_id='.$draftId);

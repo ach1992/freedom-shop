@@ -781,7 +781,8 @@ function achbotPayUxOwnedReference(mysqli $db, string $hash, int $actor): ?array
 }
 
 /** Public-facing messages cannot include a raw provider link or secret. */
-function achbotPayUxStatusText(array $pay, ?array $attempt): string {
+function achbotPayUxStatusText(array $pay, ?array $attempt,?array &$rich=null): string {
+    $rich=null;
     require_once __DIR__.'/ReceiptMethods.php';
     $state = achbotPayUxState($pay,$attempt);
     if ($state==='draft_closed') return achbotMessage('payment.payment_lifecycle.draft_closed');
@@ -842,44 +843,55 @@ function achbotPayUxStatusText(array $pay, ?array $attempt): string {
             default=>achbotMessage('payment.payment_lifecycle.progress_unverified'),
         };
     }
-    if ($state==='awaiting_payment' && achbotPayUxHostedProvider((string)($attempt['provider']??'')))
-        $next=achbotMessage('payment.payment_lifecycle.hosted_awaiting_next');
+    $hosted=$state==='awaiting_payment' && achbotPayUxHostedProvider((string)($attempt['provider']??''));
+    if ($hosted) $next=achbotMessage('payment.payment_lifecycle.hosted_awaiting_next');
     if ($attempt!==null && (str_starts_with($state,'receipt_') || $state==='needs_review') &&
         in_array($pay['state']??null,['expired','service_superseded'],true))
         $next.="\n".achbotMessage('payment.payment_lifecycle.pay_ux_status_text.service_superseded_next');
+    $posted=$offer=$invoice=null;
     $details=achbotMessage('payment.payment_lifecycle.pay_ux_status_text.text.20714482be',['amount'=>$amount]).$safe($next);
     if ($state==='payment_recorded' && $outcome==='wallet_credited' && isset($pay['projection_wallet_promotion'])) {
         require_once __DIR__.'/WalletPromotions.php';
-        $details="\n\n".achbotWalletTopupResultText($pay['projection_wallet_promotion']);
+        $posted=$pay['projection_wallet_promotion'];
+        $details="\n\n".achbotWalletTopupResultText($posted);
     } elseif (($pay['type']??null)==='INCREASE_WALLET' && $attempt!==null && $state==='awaiting_payment' &&
         achbotPayUxHostedLinkOpen($pay,$attempt)) {
         require_once __DIR__.'/WalletPromotions.php';
         require_once __DIR__.'/PaymentCredit.php';
-        $quote=achbotWalletTopupQuoteText($pay);
+        $quote=achbotWalletTopupQuoteText($pay,$fact);
         if ($quote!=='' && hash_equals($attempt['wallet_invoice_sha256'],achbotCreditInvoiceFingerprint($pay,$attempt))) {
             // A USD invoice is the merchant's quoted price, not a promise
             // about the crypto asset/network/fees chosen at the gateway.
             $invoiceAmount=(string)$attempt['quote_amount'];
             if (str_contains($invoiceAmount,'.')) $invoiceAmount=rtrim(rtrim($invoiceAmount,'0'),'.');
-            $payable=strtolower($attempt['quote_currency'])==='toman'
+            $offer=$fact;
+            $invoice=[$invoiceAmount,strtolower($attempt['quote_currency'])];
+            $payable=$invoice[1]==='toman'
                 ?achbotMessageHtml('payment.discounts.card_final',['final'=>number_format((int)$attempt['quote_amount'])])
                 :achbotMessageHtml('wallet_promotion.topup_invoice_price',['amount'=>$invoiceAmount,'currency'=>strtoupper($attempt['quote_currency'])]);
             $details="\n\n".$quote."\n".$payable."\n\n".$safe($next);
         }
     }
+    $method=$attempt!==null && achbotCreditMethodDefinition((string)($attempt['provider']??''))!==null
+        ?achbotCreditMethodLabel($attempt['provider']):'';
+    $local='';
+    $deadline=in_array($state,['awaiting_payment','awaiting_receipt'],true) && achbotPayUxInvoiceOpen($attempt??[])
+        ?achbotPayUxDeadlineText($attempt,$local):'';
+    if (func_num_args()>2)
+        $rich=\AchBot\Presentation\Payment\status($pay,$title,$next,$subject,$method,$local,$hosted,$posted,$offer,$invoice);
     return "<b>".$safe($title)."</b>\n".achbotPayUxReference($pay)
         .achbotMessage('payment.payment_lifecycle.pay_ux_status_text.text.d251ffde03').$safe($subject).$details.
-        ($attempt!==null && achbotCreditMethodDefinition((string)($attempt['provider']??''))!==null
-            ?achbotMessage('payment.pre_payment.text.c8886e46d5').$safe(achbotCreditMethodLabel($attempt['provider'])):'').
-        (in_array($state,['awaiting_payment','awaiting_receipt'],true) && achbotPayUxInvoiceOpen($attempt??[]) ? achbotPayUxDeadlineText($attempt??[]) : '');
+        ($method!==''?achbotMessage('payment.pre_payment.text.c8886e46d5').$safe($method):'').$deadline;
 }
 
 /** Invoice deadline is an absolute time, never a new destination or quote. */
-function achbotPayUxDeadlineText(array $attempt): string {
+function achbotPayUxDeadlineText(array $attempt,?string &$local=null): string {
+    $local='';
     $deadline=achbotPayUxInvoiceDeadline($attempt);
     if ($deadline<=0) return '';
     $date=(new DateTimeImmutable('@'.$deadline))->setTimezone(new DateTimeZone('Asia/Tehran'));
-    return "\n<b>".achbotMessageHtml('payment.payment_lifecycle.invoice_deadline',['deadline'=>$date->format('Y-m-d H:i').' (IR)']).'</b>';
+    $local=$date->format('Y-m-d H:i');
+    return "\n<b>".achbotMessageHtml('payment.payment_lifecycle.invoice_deadline',['deadline'=>$local.' (IR)']).'</b>';
 }
 
 function achbotPayUxStatusKeyboard(string $hash,?array $pay=null,?array $attempt=null): string {

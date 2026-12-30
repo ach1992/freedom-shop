@@ -3,6 +3,8 @@ declare(strict_types=1);
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
 require_once __DIR__.'/../Telegram/Conversation.php';
 require_once __DIR__.'/GatewayClient.php';
+require_once __DIR__.'/../Presentation/Payment.php';
+use AchBot\Presentation\Commerce;
 
 /**
  * The payment message registry holds per-target projection state. Staff
@@ -35,7 +37,7 @@ function achbotPayUxRegister(mysqli $db,int $payId,int $actor,int $message,strin
 /** Called only for the exact journaled receipt acknowledgement in its
  * finish transaction. A verified callback may have registered the same
  * bot message before the Telegram send response arrived. */
-function achbotPayUxRecordReceiptAck(mysqli $db,int $payId,int $actor,int $message,array $packet): bool {
+function achbotPayUxRecordReceiptAck(mysqli $db,int $payId,int $actor,int $message,array $packet,?array $rich=null): bool {
     if (!achbotPayUxRegister($db,$payId,$actor,$message,'receipt_view')) {
         $ref=achbotPayUxRef($db,$payId,$actor,$message);
         if (!$ref || $ref['purpose']!=='receipt' || $ref['kind']!=='text') return false;
@@ -46,7 +48,7 @@ function achbotPayUxRecordReceiptAck(mysqli $db,int $payId,int $actor,int $messa
     if (!$ref) return false;
     // Do not resurrect a definite target loss if a callback raced the ACK.
     if ($ref['retired_reason']!==null) return true;
-    $digest=achbotPayUxProjectionDigest('text',(string)$packet['text'],(string)$packet['keys']);
+    $digest=achbotPayUxTextDigest((string)$packet['text'],(string)$packet['keys'],$rich);
     $s=achbotProviderStatement($db,'UPDATE payment_message_refs SET synced_digest=COALESCE(synced_digest,?),updated_at=updated_at
         WHERE id=? AND retired_reason IS NULL','si',[$digest,(int)$ref['id']]);$s->close();
     return true;
@@ -272,7 +274,7 @@ function achbotPayUxClearSelectorReplacement(mysqli $db,int $payId,int $actor): 
         'ii',[$payId,$actor]);$s->close();
 }
 
-function achbotPayUxSelectorDigest(string $body,string $keys,?array $rich): string {
+function achbotPayUxTextDigest(string $body,string $keys,?array $rich): string {
     // RichLabel serializes to its Unicode alternative. Retain the source
     // HTML as well so two explicit IDs with the same glyph stay distinct.
     return $rich===null?achbotPayUxProjectionDigest('text',$body,$keys):
@@ -283,7 +285,7 @@ function achbotPayUxSelectorDigest(string $body,string $keys,?array $rich): stri
 function achbotPayUxSelectorPublished(mysqli $db,int $payId,int $actor,int $message,string $body,string $keys,?array $rich=null): bool {
     $ref=achbotPayUxRef($db,$payId,$actor,$message);
     if (!$ref || !achbotPayUxSelectorPurpose($ref['purpose']) || $ref['retired_reason']!==null) return false;
-    $digest=achbotPayUxSelectorDigest($body,$keys,$rich);
+    $digest=achbotPayUxTextDigest($body,$keys,$rich);
     $s=achbotProviderStatement($db,"UPDATE payment_message_refs SET synced_digest=?,updated_at=NOW(6)
         WHERE id=? AND purpose IN ('selector','replace_wait') AND retired_reason IS NULL",'si',[$digest,(int)$ref['id']]);$s->close();
     $marker=achbotPayUxSelectorReplacement($db,$payId,$actor);
@@ -496,12 +498,16 @@ function achbotPayUxEditFailureCategory($reply): string {
  * A rate limit is honored; transport ambiguity never triggers a second call.
  * Markup fallback is only for a definite 400 content/shape rejection, not
  * missing/deleted/forbidden messages or a rate limit. */
-function achbotPayUxApplyProjection(mysqli $db,array $ref,string $body,string $keys,bool $markupOnly=false): string {
+function achbotPayUxApplyProjection(mysqli $db,array $ref,string $body,string $keys,bool $markupOnly=false,?array $rich=null): string {
     $id=(int)$ref['id'];$pay=(int)$ref['pay_row_id'];
     $chat=(int)$ref['chat_id'];$message=(int)$ref['message_id'];
     if ($ref['retired_reason']!==null) return 'retired';
     $digest=achbotPayUxProjectionDigest($markupOnly?'markup':$ref['kind'],$body,$keys);
+    // A previously acknowledged HTML fallback is already current. Never
+    // retry unsupported Rich content on every maintenance tick.
     if (($ref['synced_digest']??null)===$digest) return 'unchanged';
+    if ($markupOnly || $ref['kind']!=='text') $rich=null;
+    if ($rich!==null && ($ref['synced_digest']??null)===achbotPayUxTextDigest($body,$keys,$rich)) return 'unchanged';
     if (isset($ref['due']) && (int)$ref['due']!==1) return 'deferred';
     $method=$markupOnly?'editMessageReplyMarkup':($ref['kind']==='media'?'editMessageCaption':'editMessageText');
     $payload=['chat_id'=>$chat,'message_id'=>$message,'reply_markup'=>$keys];
@@ -510,8 +516,13 @@ function achbotPayUxApplyProjection(mysqli $db,array $ref,string $body,string $k
         $payload['parse_mode']='HTML';
         if ($ref['kind']!=='media') $payload['disable_web_page_preview']=true;
     }
-    try {$response=bot($method,$payload);} catch (Throwable $e) {$response=null;}
+    try {
+        $response=Commerce\transmit($rich,$body,static fn($content)=>is_array($content)
+            ?bot('editMessageText',['chat_id'=>$chat,'message_id'=>$message,'reply_markup'=>$keys,'rich_message'=>$content])
+            :bot($method,$payload));
+    } catch (Throwable $e) {$response=null;}
     if (achbotPayUxEditAccepted($response,$chat,$message)) {
+        if ($rich!==null) $digest=achbotPayUxTextDigest($body,$keys,$rich);
         $s=$db->prepare('UPDATE payment_message_refs SET synced_digest=?,updated_at=NOW(6) WHERE id=? AND pay_row_id=? AND retired_reason IS NULL');
         $s->bind_param('sii',$digest,$id,$pay);$s->execute();$s->close();
         return 'acknowledged';
@@ -607,33 +618,29 @@ function achbotPayUxProjectionSource(mysqli $db,int $payId): ?array {
 function achbotPayUxProjection(mysqli $db,array $pay,?array $attempt,string $purpose): ?array {
     $state=achbotPayUxState($pay,$attempt);
     $keys=achbotPayUxStatusKeyboard((string)$pay['hash_id'],$pay,$attempt);
-    $body=achbotPayUxStatusText($pay,$attempt);
     if ($purpose==='recovery') {
-        // The separately issued recovery entry is a payment-owned notice;
-        // leave it alone while original proof can still be supplied.
+        // Keep the original recovery notice while evidence is admissible.
         require_once __DIR__.'/ReceiptHelpers.php';
         if (!empty($pay['projection_unknown']) ||
             ($attempt && achbotManualReceiptEligible($pay,$attempt,(string)$attempt['provider']))) return null;
-        return [$body,$keys,false];
     }
     if ($purpose==='receipt') return ['', $keys, true];
-    if ($purpose==='receipt_view') return [$body,$keys,false];
+    $body=null;
     if ($purpose==='invoice') {
-        // If original evidence is unreadable, do not overwrite retained
-        // instructions with a fabricated invoice/status. Retry read later.
         if (!empty($pay['projection_unknown']) || !$attempt ||
             !achbotCurrentReceiptPin($attempt) ||
             !achbotPayUxManualProvider((string)$attempt['provider'])) return null;
         require_once __DIR__.'/ReceiptHelpers.php';
-        $open=$pay['state']==='pending' && !($pay['superseded']??false) &&
-            achbotPayUxInvoiceOpen($attempt) && $attempt['stage']==='pending';
-        if (!$open || !empty($pay['receipt_cancelled'])) return [$body,$keys,false];
-        $invoice=achbotManualInvoiceText($pay,$attempt);
-        if ($invoice==='') return null;
-        return [$invoice,achbotManualReceiptKeyboard($pay,$attempt),false];
+        if ($pay['state']==='pending' && empty($pay['superseded']) && empty($pay['receipt_cancelled']) &&
+            achbotPayUxInvoiceOpen($attempt) && $attempt['stage']==='pending') {
+            $body=achbotManualInvoiceText($pay,$attempt,$rich);
+            if ($body==='') return null;
+            $keys=achbotManualReceiptKeyboard($pay,$attempt);
+        }
     }
     if ($purpose==='selector' && $state==='awaiting_payment' && $attempt===null) return null;
-    return [$body,$keys,false];
+    $body??=achbotPayUxStatusText($pay,$attempt,$rich);
+    return $rich===null?[$body,$keys,false]:[$body,$keys,false,$rich];
 }
 
 /** Once the customer has an acknowledged receipt status, old bot-owned
@@ -746,8 +753,7 @@ function achbotPayUxSyncMessages(mysqli $db,int $payId): int {
                     $ref['purpose']=$purpose;$ref['synced_digest']=null;
                     if ($purpose==='invoice') $hasInvoice=true;
                 }
-                [$body,$keys,$markup]=$projection;
-                $result=achbotPayUxApplyProjection($db,$ref,$body,$keys,$markup);
+                $result=achbotPayUxApplyProjection($db,$ref,...$projection);
                 if ($result==='acknowledged') ++$changed;
                 if ((int)$ref['id']===$receiptId && $result==='retired') $receiptView=null;
                 if (!in_array($result,['unchanged'],true)) --$budget;

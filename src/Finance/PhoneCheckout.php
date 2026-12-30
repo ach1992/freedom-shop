@@ -58,8 +58,8 @@ function achbotPhoneRefreshSelector(mysqli $db,int $actor,int $id,?int $preferre
         if (!$pay) return false;
         $botUrl=(string)($GLOBALS['botUrl']??'');
         if ($pay['type']==='INCREASE_WALLET') {
-            [$body,$keys]=achbotWalletTopupSelectorProjection($db,$pay,$botUrl,$selected);
-            return achbotCheckoutPublishSelector($db,$pay,$body,json_encode(['inline_keyboard'=>$keys],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),$preferred,$afterInput);
+            [$body,$keys]=achbotWalletTopupSelectorProjection($db,$pay,$botUrl,$selected,$rich);
+            return achbotCheckoutPublishSelector($db,$pay,$body,json_encode(['inline_keyboard'=>$keys],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),$preferred,$afterInput,$rich);
         }
         $view=achbotCheckoutDraftView($db,$id,$actor,(array)($GLOBALS['botState']??[]));
         if ($view===null) {achbotPayUxSyncMessages($db,$id);return false;}

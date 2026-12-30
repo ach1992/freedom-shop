@@ -25,6 +25,7 @@ $_SERVER['SCRIPT_FILENAME']='owned-payment-ux.php';
 error_reporting(E_ALL & ~E_DEPRECATED);
 $spec=json_decode($argv[4],true,512,JSON_THROW_ON_ERROR);
 $botState=$spec['states']??[];
+$GLOBALS['achbotTelegramPresentation']=['rich_customer_enabled'=>!empty($spec['rich'])];
 $telegramWebhookSecret='owned_receipt_projection_secret_2026';
 $botUrl='https://bot.fixture.invalid/';
 $connection=new mysqli('localhost','root','',$argv[3],0,$argv[2]);
@@ -34,6 +35,13 @@ function bot($method,$data=[]) {
     $GLOBALS['events'][]=['method'=>$method,'chat_id'=>$data['chat_id']??0,
         'message_id'=>$data['message_id']??0,'keyboard'=>$data['reply_markup']??'',
         'text'=>$data['text']??''];
+    if (isset($data['rich_message'])) {
+        if (isset($data['text']) || isset($data['parse_mode']) || isset($data['disable_web_page_preview']))
+            throw new RuntimeException('mixed_rich_payload');
+        $GLOBALS['events'][array_key_last($GLOBALS['events'])]['rich']=$data['rich_message'];
+        if (!empty($GLOBALS['spec']['reject_rich'])) return (object)['ok'=>false,'error_code'=>400,
+            'description'=>'Bad Request: invalid rich content'];
+    }
     $fail=$GLOBALS['spec']['fail_edit']??false;
     if (($GLOBALS['spec']['telegram_message_missing']??false) &&
         in_array($method,['editMessageText','editMessageCaption','editMessageReplyMarkup'],true))
@@ -136,6 +144,7 @@ if ($action==='expire') {
     $photo=(object)['message'=>(object)['photo'=>[(object)['file_id'=>'owned-original-photo']]]];
     $text=(object)['message'=>(object)['text'=>$code]];
     $before=[
+        'view'=>!empty($spec['rich'])?achbotPayUxProjection($connection,$pay,$attempt,'invoice'):null,
         'initial'=>json_decode(achbotManualReceiptKeyboard($pay,$attempt),true),
         'status'=>json_decode(achbotPayUxStatusKeyboard($hash,$pay,$attempt),true),
         'cancel'=>json_decode(kbOnlyCancel("0123456789abcdef"),true),
@@ -177,7 +186,7 @@ def sql(w,e,q):
 def cmd(w,e,root,s,database=DB):
     src=w/'owned-payment-ux.php'
     if not src.exists():src.write_text(DRIVER)
-    return ['php','-n','-d','extension=mysqlnd','-d','extension=mysqli','-d','extension=mbstring',
+    return ['php','-n','-d','extension=mysqlnd','-d','extension=mysqli','-d','extension=mbstring','-d','extension=dom',
             '-d','allow_url_fopen=0',
             '-d','disable_functions=exec,shell_exec,system,passthru,popen,proc_open,mail',
             str(src),str(root),str(w/'mysql.sock'),database,json.dumps(s,ensure_ascii=False)]
@@ -457,6 +466,26 @@ def main():
         not_retried=run(w,e,dict(action='sync',id=missing_msg))
         assert not_retried['result']==0 and not not_retried['events']
         cases.append('missing_telegram_message_retired_without_false_ack_or_retry')
+        for case,flags,calls in [
+                ('accept',{},1),('fallback',dict(reject_rich=True),2),
+                ('noop',dict(telegram_noop=True),1),('missing',dict(telegram_message_missing=True),1),
+                ('unknown',dict(transport_failure=True),1)]:
+            key='rich-'+case
+            target=add(w,e,key,who=9151,kind='INCREASE_WALLET')
+            assert run(w,e,dict(action='track',id=target,chat_id=9151,message_id=3000+target))['result']
+            sql(w,e,f"UPDATE pays SET state='paid' WHERE id={target}")
+            sync=dict(action='sync',id=target,rich=True)
+            got=run(w,e,{**sync,**flags})
+            events=got['events']
+            assert [x['method'] for x in events]==['editMessageText']*calls,got
+            assert events[0]['rich']['is_rtl'] is False and not events[0]['text']
+            assert 'ps_'+key in events[0]['keyboard'] and key in json.dumps(events[0]['rich'])
+            if case=='fallback':
+                assert key in events[1]['text'] and 'rich' not in events[1]
+                assert events[1]['keyboard']==events[0]['keyboard']
+            assert got['result']==int(case not in ('missing','unknown'))
+            assert not run(w,e,sync)['events']
+            cases.append('rich_status_'+case)
         for mid in (90,91):
             run(w,e,dict(action='track',id=uncertain,message_id=mid))
         protected=run(w,e,dict(action='sync',id=uncertain))
@@ -467,7 +496,8 @@ def main():
         media=add(w,e,'media-payment-msg',kind='INCREASE_WALLET')
         assert run(w,e,dict(action='track',id=media,message_id=94,kind='media'))['result'] is True
         sql(w,e,f"UPDATE pays SET state='have_sent' WHERE id={media}")
-        caption=run(w,e,dict(action='sync',id=media))
+        caption=run(w,e,dict(action='sync',id=media,rich=True))
+        assert all('rich' not in event for event in caption['events'])
         assert caption['result']==1 and any(x['method']=='editMessageCaption'
                   for x in caption['events']),caption
         assert count(w,e,'payment_message_refs',
@@ -543,13 +573,20 @@ def main():
             for method,api,label in methods:
                 h=f'ui-{mode}-{method}-{int(api)}'
                 pid=quote(h,method,9431,age=21300,kind=kind,custom=custom,api=api)
-                spec=dict(action='manual_projection',id=pid,mode=mode,
+                spec=dict(action='manual_projection',id=pid,mode=mode,rich=method in ('bank_transfer','gift_card'),
                           states=dict(giftApiVerifyState='off' if api else 'on',
                                       smsApiVerifyState='off' if api else 'on'))
                 result=run(w,e,spec)['result']
                 callback='rs_'+h
                 cancel='ph_'+h
                 expected=dict(text=label,callback_data=callback)
+                if spec['rich']:
+                    body,keys,markup,rich=result['view']
+                    assert body and not markup and rich['blocks'] and json.loads(keys)==result['initial']
+                    if method=='bank_transfer':
+                        assert '6037999999999999' in json.dumps(rich)
+                    else:
+                        assert ('کد گیفت کارت' in json.dumps(rich,ensure_ascii=False))==api
                 initial=result['initial']['inline_keyboard']
                 status=result['status']['inline_keyboard']
                 assert initial[0][0]==status[0][0]==expected,result
@@ -576,6 +613,9 @@ def main():
                 assert run(w,e,dict(action='invoice_expire',id=pid,clock=started+900))['result'] is True
                 late=run(w,e,spec)['result']
                 assert late['initial']==late['status']
+                if spec['rich']:
+                    assert '6037999999999999' not in json.dumps(late['view'])
+                    assert h in json.dumps(late['view'][3]) and json.loads(late['view'][1])==late['status']
                 assert late['status']['inline_keyboard'][0][0]==dict(text=catalog_message('payment.payment_lifecycle.previous_payment_review'),callback_data=callback),late
                 assert late['photo']==result['photo'] and late['code']==result['code'] and late['owner'] is True
                 assert not any('url' in b for row in late['status']['inline_keyboard'] for b in row)

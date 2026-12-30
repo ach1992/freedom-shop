@@ -139,6 +139,11 @@ function sendMessage($text,$keys=null,$mode=null,$uid=null) {
         if ($a['wire_action']!==$wireAction || $a['wire_recipient']!==(string)$uid ||
             ($a['wire_message_id']===null?null:(int)$a['wire_message_id'])!==$wireMessage)
             throw new RuntimeException('fixture_followup_wire_not_committed');
+        if (is_array($text)) {
+            if (empty($x['rich_receipt']) || $d['stage']!=='receipt_admitted' || (int)$uid!==1001)
+                throw new RuntimeException('fixture_unexpected_rich_delivery');
+            $text=json_encode($text,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+        }
         $s=achbotProviderStatement($db,'INSERT INTO fixture_followup(intent_id,recipient,text,mode,keys_json) VALUES (?,?,?,?,?)',
             'issss',[$d['id'],(string)$uid,$text,$mode,$keys]);$mid=(int)$s->insert_id;$s->close();
         if (isset($x['response'])) return json_decode(json_encode($x['response'],JSON_THROW_ON_ERROR),false,64,JSON_THROW_ON_ERROR);
@@ -661,6 +666,7 @@ try {
         if ($r && ($x['submit']??false)) {
             require_once $argv[1].'/src/Finance/ReceiptNotices.php';
             $pay=achbotProviderRow($db,'SELECT * FROM pays WHERE id=?','i',[(int)$pay['id']]);
+            if (!empty($x['rich_receipt'])) $GLOBALS['achbotTelegramPresentation']=['rich_customer_enabled'=>true];
             $caption='fixture receipt';
             if ($x['original_caption']??false) {
                 require_once $argv[1].'/src/Finance/ManualCheckoutPresentation.php';
@@ -673,6 +679,11 @@ try {
             $notice=achbotProviderRow($db,"SELECT id FROM payment_followup_intents WHERE pay_row_id=? AND stage='receipt_admitted' AND recipient='9001'",'i',[(int)$pay['id']]);
             if (achbotFollowupDispatchOne($db,(int)$notice['id'])!=='acknowledged')
                 throw new RuntimeException('fixture_manual_receipt');
+            if (!empty($x['rich_receipt'])) {
+                $customer=achbotProviderRow($db,"SELECT id FROM payment_followup_intents WHERE pay_row_id=? AND stage='receipt_admitted' AND role='customer'",'i',[(int)$pay['id']]);
+                if (achbotFollowupDispatchOne($db,(int)$customer['id'])!=='acknowledged')
+                    throw new RuntimeException('fixture_customer_receipt');
+            }
         }
     }
     elseif ($x['op']==='checkout_manual_start') {
@@ -2404,7 +2415,10 @@ def main():
                     if price is None:
                         assert quote['conditional_price_toman']==100 and quote['campaign'] is None,quote
                     assert len(requests)==calls and finance()==money
-                assert php(mode,'checkout_manual',pay=topup,submit=True)
+                assert php(mode,'checkout_manual',pay=topup,submit=True,rich_receipt=True)
+                received=sql(f"SELECT text FROM fixture_followup WHERE intent_id IN (SELECT id FROM payment_followup_intents WHERE pay_row_id={topup} AND stage='receipt_admitted' AND role='customer')")
+                assert json.loads(received)['blocks'] and topup_hash in received and 'fixture-photo' not in received
+                assert sql(f"SELECT COUNT(*) FROM payment_message_refs WHERE pay_row_id={topup} AND purpose='receipt_view' AND synced_digest IS NOT NULL")=='1'
                 # The seeded legacy paid-looking invoice is unproven;
                 # the submitted receipt cannot establish a positive offer.
                 anchor_price(order,None)

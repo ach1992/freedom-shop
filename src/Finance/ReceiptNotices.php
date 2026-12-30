@@ -163,7 +163,8 @@ function achbotReceiptTargetAllowed(mysqli $db,array $pay,array $r): bool {
 
 /** Receipt content is sealed and bound to the actual admitted source.
  * A current staff permission denial never authorizes delivery. */
-function achbotReceiptNoticeValidateLocked(mysqli $db,array $pay,array $r): ?array {
+function achbotReceiptNoticeValidateLocked(mysqli $db,array $pay,array $r,?array &$rich=null): ?array {
+    $rich=null;
     if ($r['service_operation_id']!==null || $r['kind']!=='send' || $r['message_id']!==null)
         return null;
     $a=achbotProviderRow($db,'SELECT * FROM payment_attempts WHERE pay_row_id=? FOR UPDATE','i',[(int)$pay['id']]);
@@ -179,7 +180,7 @@ function achbotReceiptNoticeValidateLocked(mysqli $db,array $pay,array $r): ?arr
             require_once __DIR__.'/CheckoutRoutes.php';
             $pay['projection_outcome']=achbotCheckoutReceiptOutcomeLocked($db,(int)$pay['id'],(int)$pay['user_id'],$pay['projection_wallet_promotion']);
         }
-        $packet['text']=achbotPayUxStatusText($pay,$a);
+        $packet['text']=achbotPayUxStatusText($pay,$a,$rich);
         $packet['keys']=achbotPayUxStatusKeyboard((string)$pay['hash_id'],$pay,$a);
         return $packet;
     }
@@ -207,12 +208,12 @@ function achbotReceiptNoticeValidateLocked(mysqli $db,array $pay,array $r): ?arr
 
 /** Register the exact customer ACK and converge any late staff ACK with the
  * same finality projector as an ordinary approval/rejection. */
-function achbotReceiptNoticeFinishLocked(mysqli $db,array $pay,array $r,array $outcome,array $wirePacket): void {
+function achbotReceiptNoticeFinishLocked(mysqli $db,array $pay,array $r,array $outcome,array $wirePacket,?array $rich=null): void {
     if ($outcome['result']!=='acknowledged') return;
     $ack=$outcome['ack'];$id=(int)$pay['id'];
     if ($r['role']==='customer') {
         require_once __DIR__.'/PaymentMessages.php';
-        if (!achbotPayUxRecordReceiptAck($db,$id,(int)$pay['user_id'],$ack['message_id'],$wirePacket))
+        if (!achbotPayUxRecordReceiptAck($db,$id,(int)$pay['user_id'],$ack['message_id'],$wirePacket,$rich))
             throw new RuntimeException('receipt_customer_ack_registration_failed');
         return;
     }

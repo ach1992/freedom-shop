@@ -216,14 +216,14 @@ function achbotManualPresentInvoice(mysqli $db,array $pay,int $actor,string $met
         $projection=achbotPayUxProjection($db,$current,$attempt,$purpose);
         if ($projection===null || !achbotPayUxChangePurpose($db,$ref,$purpose)) return false;
         $ref['purpose']=$purpose;$ref['synced_digest']=null;
-        [$body,$keys,$markup]=$projection;
-        $result=achbotPayUxApplyProjection($db,$ref,$body,$keys,$markup);
+        $result=achbotPayUxApplyProjection($db,$ref,...$projection);
         $shown=in_array($result,['acknowledged','unchanged'],true);
         if ($result==='retired' && $purpose==='invoice') {
             // An explicit click may replace a definitely unavailable target
             // once. The old identity was retired before the send, so a lost
             // send ACK or concurrent replay cannot issue another replacement.
-            $sent=sendMessage($body,$keys,'HTML',$actor);
+            $rich=$projection[3]??null;
+            $sent=\AchBot\Presentation\Payment\send($projection[0],$projection[1],$actor,$rich);
             if (achbotPayUxTrackMessage($db,$id,$actor,$sent,'invoice')) {
                 $shown=true;delMessage($source,$actor);
             }
