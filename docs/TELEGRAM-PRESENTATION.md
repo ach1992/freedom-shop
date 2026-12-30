@@ -121,6 +121,7 @@ message stays intact. Native forwards and copies retain Telegram semantics.
   name selections separately from their terms. Save them with the offer
   and resolve them for display only, outside the quote and its callback.
   When a trial name starts with 🎁, omit only the redundant template gift.
+  Show claim deadlines in Tehran local time without a timezone suffix.
   Ticket history keeps the chosen category and staff reply icons bound to
   their original records.
   Reports, URL destinations, provider identifiers and financial matching

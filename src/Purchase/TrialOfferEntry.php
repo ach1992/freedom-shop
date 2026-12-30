@@ -163,7 +163,7 @@ function achbotTrialOfferEntryClaim(mysqli $db,int $userId,int $offerId,int $bro
 
 function achbotTrialOfferEntryView(array $quote,int $userId,int $broadcastId=0,int $messageId=0,int $campaignId=0): array {
     $deadline=$quote['ends_at']===null?achbotMessage('trial_offer.no_deadline'):
-        (new DateTimeImmutable('@'.$quote['ends_at']))->setTimezone(new DateTimeZone('Asia/Tehran'))->format('Y-m-d H:i:s').' (Asia/Tehran)';
+        (new DateTimeImmutable('@'.$quote['ends_at']))->setTimezone(new DateTimeZone('Asia/Tehran'))->format('Y-m-d H:i:s');
     $name=Authored::html($quote['name'],Authored::get('trial',(int)$quote['offer_id'],'name'));
     // Drop only the template gift. An operator's own alternative and ID stay paired.
     $title=str_starts_with(ltrim($quote['name']),'🎁')?CatalogOffsets::literal('<b>'.$name.'</b>'):

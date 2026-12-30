@@ -195,6 +195,8 @@ def check():
                 assert len(keyboard['inline_keyboard'][0][0]['callback_data'].encode()) <= 64
                 body_a, keyboard_a = call('view', user=9002)
                 assert '500' in body_a and '12 ساعت' in body_a and '&lt;offer&gt;' in body_a
+                assert '2033-05-18 07:03:20' in body_a and 'Asia/Tehran' not in body_a
+                assert 'بدون مهلت مشخص' in body and 'Asia/Tehran' not in body
                 def callbacks(menu):
                     return [b['callback_data'] for row in menu['inline_keyboard'] for b in row if 'callback_data' in b]
                 assert 'trialOffer' in callbacks(call('menu', user=9002, trial='used', public='off'))
