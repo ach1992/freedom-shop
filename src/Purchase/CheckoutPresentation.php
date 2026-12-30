@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
+use AchBot\Presentation\Commerce;
 use AchBot\Telegram\Presentation\Authored;
 use AchBot\Telegram\Presentation\CatalogOffsets;
 
@@ -89,10 +90,10 @@ function achbotCheckoutPaymentKeyboard(string $mode,string $hash,int $amount,arr
 
 /** Publish a typed coupon replacement only after preserving its current
  * projection owner. Normal navigation still prefers an exact target edit. */
-function achbotCheckoutPublishSelector(mysqli $db,array $pay,string $body,string $keys,?int $preferred,bool $appendAfterInput=false): bool {
+function achbotCheckoutPublishSelector(mysqli $db,array $pay,string $body,string $keys,?int $preferred,bool $appendAfterInput=false,?array $rich=null): bool {
     $id=(int)$pay['id'];$actor=(int)$pay['user_id'];$hash=(string)$pay['hash_id'];
     try {
-        return achbotPayUxWithLease($db,$id,static function() use ($db,$id,$actor,$hash,$body,$keys,$preferred,$appendAfterInput): bool {
+        return achbotPayUxWithLease($db,$id,static function() use ($db,$id,$actor,$hash,$body,$keys,$preferred,$appendAfterInput,$rich): bool {
             $current=achbotProviderRow($db,'SELECT * FROM pays WHERE id=? AND user_id=?','ii',[$id,$actor]);
             if (!$current || !hash_equals((string)$current['hash_id'],$hash) ||
                 !achbotPayUxCurrentDraft($current) || !achbotPayUxUnclaimedDraftUsable($db,$current) ||
@@ -101,7 +102,11 @@ function achbotCheckoutPublishSelector(mysqli $db,array $pay,string $body,string
                 return false;
             }
             $pending=achbotPayUxSelectorReplacementPending($db,$id,$actor);
-            $digest=achbotPayUxProjectionDigest('text',$body,$keys);
+            $digest=achbotPayUxSelectorDigest($body,$keys,$rich);
+            $publish=static function(?int $mid=null) use(&$rich,$body,$keys,$actor) {
+                return Commerce\transmit($rich,$body,static fn($text)=>$mid===null?
+                    sendMessage($text,$keys,'HTML',$actor):editText($mid,$text,$keys,'HTML',$actor));
+            };
             $q=achbotProviderStatement($db,"SELECT * FROM payment_message_refs
                 WHERE pay_row_id=? AND chat_id=? AND purpose IN ('selector','replace_wait') AND retired_reason IS NULL
                 ORDER BY (message_id=?) DESC,(synced_digest<=>?) DESC,updated_at DESC,id DESC",
@@ -115,14 +120,14 @@ function achbotCheckoutPublishSelector(mysqli $db,array $pay,string $body,string
             $editOnly=$pending;
             if ($appendAfterInput && !$pending) {
                 if (!$refs || !achbotPayUxClaimSelectorReplacement($db,$id,$actor)) return false;
-                try {$sent=sendMessage($body,$keys,'HTML',$actor);} catch (Throwable $ignored) {$sent=null;}
+                try {$sent=$publish();} catch (Throwable $ignored) {$sent=null;}
                 $outcome=\AchBot\Telegram\Response\messageDeliveryOutcome($sent,(string)$actor);
                 $message=$outcome['ack']['message_id']??null;
                 if ($message!==null) {
                     // A non-idempotent send must produce a distinct new ID.
                     foreach ($refs as $ref) if ((int)$ref['message_id']===$message) return false;
                     if (!achbotPayUxRegister($db,$id,$actor,$message,'selector') ||
-                        !achbotPayUxSelectorPublished($db,$id,$actor,$message,$body,$keys)) return false;
+                        !achbotPayUxSelectorPublished($db,$id,$actor,$message,$body,$keys,$rich)) return false;
                     achbotPayUxCleanupSelectors($db,$id,$actor,$message);
                     return true;
                 }
@@ -140,7 +145,7 @@ function achbotCheckoutPublishSelector(mysqli $db,array $pay,string $body,string
                 $touch=achbotProviderStatement($db,"UPDATE payment_message_refs
                     SET updated_at=NOW(6) WHERE id=? AND purpose IN ('selector','replace_wait') AND retired_reason IS NULL",
                     'i',[(int)$target['id']]);$touch->close();
-                try {$response=editText($mid,$body,$keys,'HTML',$actor);} catch (Throwable $ignored) {$response=null;}
+                try {$response=$publish($mid);} catch (Throwable $ignored) {$response=null;}
                 if (achbotPayUxEditAccepted($response,$actor,$mid)) {$message=$mid;break;}
                 $failure=\AchBot\Telegram\Response\editTargetFailure($response);
                 if ($failure==='followup_edit_target_missing') {
@@ -153,7 +158,7 @@ function achbotCheckoutPublishSelector(mysqli $db,array $pay,string $body,string
                 if ($editOnly) return false;
                 if (!achbotPayUxDraftWithoutEvidence($db,$id,$actor)) {achbotPayUxSyncMessages($db,$id);return false;}
                 if (!achbotPayUxClaimSelectorReplacement($db,$id,$actor)) return false;
-                try {$sent=sendMessage($body,$keys,'HTML',$actor);} catch (Throwable $ignored) {$sent=null;}
+                try {$sent=$publish();} catch (Throwable $ignored) {$sent=null;}
                 $outcome=\AchBot\Telegram\Response\messageDeliveryOutcome($sent,(string)$actor);
                 $message=$outcome['ack']['message_id']??null;
                 if ($message===null) {
@@ -162,7 +167,7 @@ function achbotCheckoutPublishSelector(mysqli $db,array $pay,string $body,string
                 }
                 if (!achbotPayUxRegister($db,$id,$actor,$message,'selector')) return false;
             }
-            if (!achbotPayUxSelectorPublished($db,$id,$actor,$message,$body,$keys)) return false;
+            if (!achbotPayUxSelectorPublished($db,$id,$actor,$message,$body,$keys,$rich)) return false;
             achbotPayUxCleanupSelectors($db,$id,$actor,$message);
             return true;
         },false);
@@ -216,7 +221,7 @@ function achbotRewardDescription(array $reward,string $separator,string $fallbac
     ]);
 }
 function achbotServicePaymentOffersText(array $pay,array $available,?string $selected=null,?array $onlyTags=null,
-    ?array &$rewardDescriptions=null,?array &$rewardIcons=null): string {
+    ?array &$rewardDescriptions=null,?array &$rewardIcons=null,?array &$methodRows=null): string {
     $offers=achbotServicePaymentDraftOffers($pay);
     if ($offers===null) return '';
     $context=json_decode((string)$pay['checkout_draft_context'],true,32,JSON_THROW_ON_ERROR);
@@ -233,21 +238,24 @@ function achbotServicePaymentOffersText(array $pay,array $available,?string $sel
             $units=achbotPromotionComposeUnits(array_values(array_filter([$offer['campaign'],$offer['coupon']])),$base);
             $label=($meta['label'])();
             if ($method==='wallet'&&$price===0) $label=achbotMessage('payment.discounts.confirm_free_method');
-            $line=achbotMessageHtml('payment.discounts.method_offer_line',['method'=>$label,'amount'=>achbotPurchaseCardMoney($price)]);
+            $amount=achbotPurchaseCardMoney($price);
+            $line=achbotMessageHtml('payment.discounts.method_offer_line',['method'=>$label,'amount'=>$amount]);
+            $tail='';
             foreach (['days','volume'] as $field) if ($units[$field]!==$base[$field])
-                $line.=achbotMessageHtml($field==='days'?'payment.discounts.method_offer_days':'payment.discounts.method_offer_volume',
+                $tail.=achbotMessageHtml($field==='days'?'payment.discounts.method_offer_days':'payment.discounts.method_offer_volume',
                     ['total'=>achbotUnitLabel($units[$field],$field)]);
-            if ($offer['coupon']!==null) $line.=achbotMessage('payment.discounts.method_offer_coupon');
+            if ($offer['coupon']!==null) $tail.=achbotMessage('payment.discounts.method_offer_coupon');
             if (isset($offer['reward'])) {
                 $c=$offer['reward']['terms']['config'];$name=achbotCheckoutRewardTitle($c['public_title']??null);
-                $line.=achbotMessageHtml(($c['reward_delivery']??null)==='per_item'?
+                $tail.=achbotMessageHtml(($c['reward_delivery']??null)==='per_item'?
                     'wallet_promotion.service_reward_item_method':'payment.discounts.method_offer_reward',['bonus'=>number_format($offer['reward']['reward'])]);
-                if ($name!=='') $line.=' ('.Authored::html($c['public_title'],
+                if ($name!=='') $tail.=' ('.Authored::html($c['public_title'],
                     Authored::get('promotion',(int)($offer['reward']['id']??0),'public_title'),$name).')';
                 if ($rewardDescriptions!==null&&(!empty($c['public_description'])||($c['public_title']??'')!==$name))
                     [$rewardDescriptions[],$rewardIcons[]]=achbotRewardDescription($offer['reward'],': ',$label);
             }
-            $lines[]=$line;
+            if ($methodRows!==null) $methodRows[]=[$label,$amount,$tail];
+            $lines[]=$line.$tail;
         }
     }
     return $lines?achbotMessage('payment.discounts.method_offer_heading')."\n".implode("\n",$lines):'';
@@ -256,7 +264,7 @@ function achbotServicePaymentOffersText(array $pay,array $available,?string $sel
 /** Render one commercial summary from the already checked original quote.
  * Price and final units have one authoritative display; per-source savings
  * are informational and never a second calculator or eligibility rule. */
-function achbotCheckoutBenefitCard(array $view,bool $noMethod,bool $rejectionShown,?string $selected=null): string {
+function achbotCheckoutBenefitCard(array $view,bool $noMethod,bool $rejectionShown,?string $selected=null,?array &$rich=null): string {
     $q=$view['quote'];$pay=$view['pay'];$ctx=$view['context'];$mode=$view['mode'];
     $campaign=$ctx['campaign']??null;$coupon=$ctx['discounts'][0]??null;
     $methodOffers=achbotServicePaymentDraftOffers($pay)!==null;
@@ -267,14 +275,15 @@ function achbotCheckoutBenefitCard(array $view,bool $noMethod,bool $rejectionSho
         'volume'=>achbotMessage('payment.discounts.card_volume'),
         'day'=>achbotMessage('payment.discounts.card_day')
     };
-    $title='<b>'.htmlspecialchars($title,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</b>';
+    $heading=htmlspecialchars($title,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
+    $title='<b>'.$heading.'</b>';
     $plan=$view['plan'];$amount=(int)$pay['price'];
-    $spec=[];
-    if ($buy) $spec[]=achbotCatalogueContextHtml($view['server_title']??null,$view['category']['title']??null,$plan);
+    $context=$buy?achbotCatalogueContextLines($view['server_title']??null,$view['category']['title']??null,$plan):[];
     $planId=(int)($plan['id']??$pay['plan_id']??0);
-    $spec[]=achbotMessage('payment.discounts.card_plan',['plan'=>Authored::html($plan['title'],Authored::get('plan',$planId))]);
-    if ($q['quantity']>1)
-        $spec[]=achbotMessageHtml('payment.discounts.card_quantity',['count'=>$q['quantity']]);
+    $planLine=achbotMessage('payment.discounts.card_plan',['plan'=>Authored::html($plan['title'],Authored::get('plan',$planId))]);
+    $quantity=$q['quantity']>1?achbotMessageHtml('payment.discounts.card_quantity',['count'=>$q['quantity']]):'';
+    $spec=[...$context,$planLine];
+    if ($quantity!=='') $spec[]=$quantity;
     [$units,$gifts]=achbotPurchaseCardUnits(achbotPromotionOriginalQuoteUnits($q),$q,true);
     if ($units!=='') $spec[]=$units;
     $prices=[];$offers=[];$rewardDescriptions=[];$rewardIcons=[];
@@ -305,7 +314,8 @@ function achbotCheckoutBenefitCard(array $view,bool $noMethod,bool $rejectionSho
             number_format($amount/$qty,2).achbotMessage('labels.currency_toman_suffix');
         $prices[]=achbotMessageHtml($exact?'payment.discounts.card_unit_price':'payment.discounts.card_average_price',['amount'=>$unit]);
     }
-    if ($methodOffers) $prices[]=achbotServicePaymentOffersText($pay,$view['payment_networks'],$selected,null,$rewardDescriptions,$rewardIcons);
+    $methodRows=$methodOffers && Commerce\enabled()?[]:null;
+    if ($methodOffers) $prices[]=achbotServicePaymentOffersText($pay,$view['payment_networks'],$selected,null,$rewardDescriptions,$rewardIcons,$methodRows);
     else $prices[]=achbotMessageHtml('payment.discounts.card_payable',['amount'=>achbotPurchaseCardMoney($amount)]);
     if ($gifts!=='') $offers[]=$gifts;
     if (isset($ctx['service_reward'])) {
@@ -335,6 +345,7 @@ function achbotCheckoutBenefitCard(array $view,bool $noMethod,bool $rejectionSho
         Authored::get('promotion',(int)($campaign['id']??0),'public_description'),
         Authored::get('promotion',(int)($coupon['id']??0),'public_description')
     ]);
+    $rich=Commerce\order($heading,$q,$context,$planLine,$quantity,$units,$offers,$prices,$methodRows,$description,$prompt);
     return achbotPurchaseCardSections([$msg,$description,$prompt]);
 }
 
@@ -375,20 +386,24 @@ function achbotRenderCheckoutDraft(mysqli $db,array $view,string $botUrl,bool $o
     catch (Throwable $e) {
         achbotDiagnosticEvent('achbot.finance.reward_progress_deferred',['pay_id'=>(int)$pay['id'],'actor_id'=>$actor]+achbotDiagnosticLocalFailure($e),'warning');
     }
+    $rich=null;
     if (!$renew && !$addon || $campaign!==null || $discount!==null || isset($view['context']['service_reward']) ||
         isset($view['reward_progress']) || achbotServicePaymentDraftOffers($pay)!==null) {
         if (!$renew && !$addon) {
             $service=achbotProviderRow($db,'SELECT title FROM server_info WHERE id=?','i',[(int)$q['server_id']]);
             $view['server_title']=$service['title']??null;
         }
-        $msg=achbotCheckoutBenefitCard($view,$noMethod,$discountRejectionAlreadyShown,$selected);
+        $msg=achbotCheckoutBenefitCard($view,$noMethod,$discountRejectionAlreadyShown,$selected,$rich);
     }
-    elseif ($renew) $msg=$amount===0?achbotMessage('renewal.free_confirmation.prompt'):
-        (achbotMessageHtml('renewal.renewal_checkout.message.24ae8c4399',['amount'=>number_format($amount)]) . ($noMethod && !$discountRejectionAlreadyShown?"\n\n".$notice:''));
-    else $msg=$amount===0?achbotMessage('renewal.free_confirmation.prompt'):
-        achbotMessageHtml('renewal.extensions.amount',['amount'=>number_format($amount)])."\n\n".
-        achbotMessage($noMethod?'payment.no_available_method':'payment.select_method');
-    return achbotCheckoutPublishSelector($db,$pay,$msg,json_encode(['inline_keyboard'=>$keyboard]),$preferredSelector,$appendAfterInput);
+    else {
+        if ($amount===0) $msg=achbotMessage('renewal.free_confirmation.prompt');
+        elseif ($renew) $msg=achbotMessageHtml('renewal.renewal_checkout.message.24ae8c4399',['amount'=>number_format($amount)]).
+            ($noMethod && !$discountRejectionAlreadyShown?"\n\n".$notice:'');
+        else $msg=achbotMessageHtml('renewal.extensions.amount',['amount'=>number_format($amount)])."\n\n".
+            achbotMessage($noMethod?'payment.no_available_method':'payment.select_method');
+        $rich=Commerce\simple($view,$msg);
+    }
+    return achbotCheckoutPublishSelector($db,$pay,$msg,json_encode(['inline_keyboard'=>$keyboard]),$preferredSelector,$appendAfterInput,$rich);
 }
 
 function achbotRenderNewCheckoutDraft(mysqli $db,int $id,int $actor,array $states,string $botUrl): bool {

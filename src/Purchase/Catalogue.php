@@ -99,7 +99,8 @@ if (preg_match('/\AcatalogueDetail([1-9][0-9]*)_([1-9][0-9]*)_(none|one|much)_(s
     if (!\AchBot\Telegram\Conversation\verifiedCallback($update,$actor,(int)$message_id)) return;
     $facts=achbotCatalogueDetailFacts($connection,$userInfo,$botState,$actor,(int)$admin,$pid,$cid,$mode,$variant,time());
     if (!$facts) {alert(achbotMessage('purchase.catalogue.alert.67fda139df'),true);return;}
-    [$body,$keys]=achbotCatalogueDetailProjection($facts,$mode,$variant,(int)$detail[5]);
+    [$body,$keys,$rich]=achbotCatalogueDetailProjection($facts,$mode,$variant,(int)$detail[5]);
+    if ($rich!==null && \AchBot\Presentation\Customer\deliver([$rich['blocks'],$keys,'skip_entity_detection'=>true],$actor,(int)$message_id,true)!==null) return;
     \AchBot\Telegram\Conversation\replaceTransient($actor,(int)$message_id,$body,$keys);
     return;
 }

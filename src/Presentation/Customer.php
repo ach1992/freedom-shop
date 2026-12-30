@@ -16,6 +16,10 @@ require_once __DIR__.'/../Telegram/Conversation.php';
 function facts(array $pairs): array {
     $rows=[];
     foreach ($pairs as [$label,$value]) $rows[]=[R\customerCell($value),R\customerCell(new RichLabel($label))];
+    return factTable($rows);
+}
+
+function factTable(array $rows): array {
     return ['type'=>'table','cells'=>$rows,'is_compact'=>false,'is_bordered'=>true];
 }
 
@@ -129,6 +133,7 @@ function deliver(?array $view,int $actor,?int $target,bool $owned=false): ?bool 
     [$blocks,$keys]=$view;
     if (!R\fits(...R\cost($blocks))) return null;
     $doc=['blocks'=>$blocks,'is_rtl'=>false];
+    if (!empty($view['skip_entity_detection'])) $doc['skip_entity_detection']=true;
     try {
         if ($owned && $target!==null) {
             $report=Conversation\replaceTransientResult($actor,$target,$doc,$keys);

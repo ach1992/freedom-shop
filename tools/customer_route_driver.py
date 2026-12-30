@@ -24,6 +24,7 @@ eval(achbotExtractFunction($root.'/bot.php','achbotWebhookIngressAuthenticated')
 $telegramWebhookSecret='Synthetic_Current_Routes_2026';
 $_SERVER['REQUEST_METHOD']='POST';$_SERVER['HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN']=$telegramWebhookSecret;
 $spec=json_decode($argv[4],true,512,JSON_THROW_ON_ERROR);
+if (!empty($spec['rich_customer'])) $GLOBALS['achbotTelegramPresentation']=['rich_customer_enabled'=>true];
 if (isset($spec['fixture_native_loopback'])) {
     // Comparative route fixture can use the existing owned PasarGuard HTTP
     // peer only. It never loads any real configuration or credentials.

@@ -824,6 +824,13 @@ def main():
             # join gate and current catalogue checks remain effective.
             protected=['pays','service_operations','wallet_entries','service_effects','discount_redemptions']
             before=tuple(sql('SELECT COUNT(*) FROM '+table) for table in protected)
+            for op,route_args in [('catalogue',dict(callback='catalogueDetail7_1_none_standard_0')),
+                            ('shortcut',dict(text='/start buy_plan_7_1'))]:
+                plain=run(op,**route_args)
+                enhanced=run(op,rich_customer=True,**route_args)
+                assert callbacks(plain)==callbacks(enhanced)==['selectPlan7_1_none','selectCategory1_2_none'],enhanced
+                card=next(e[1] for e in enhanced['events'] if e[0] in ('edit','send') and isinstance(e[1],dict))
+                assert [b['type'] for b in card['blocks']]==['heading','table','details'] and not card['is_rtl'],card
             for link in ('buy_plan_7_1','buy_ad_'+'a'*32+'_7_1'):
                 r=run('shortcut',text='/start '+link)
                 assert 'selectPlan7_1_none' in callbacks(r) and 'selectServer2_none' not in callbacks(r),r
@@ -1082,6 +1089,16 @@ def main():
         sql("INSERT INTO discounts(rule_config,hash_id,type,amount,expire_date,expire_count,can_use) VALUES ('{\"routes\":[\"standard\",\"custom\",\"renew\"],\"stack\":false}','selector-fixture','percent',20,0,-1,-1)")
         pid,_,h=applied(2001,'selector-fixture')
         mid=selector(2001,pid)
+        digest_query=f"SELECT synced_digest FROM payment_message_refs WHERE message_id={mid} AND pay_row_id={pid}"
+        plain_digest=sql(digest_query)
+        enhanced=run('selector_recover',pay=int(pid),rich_customer=True)
+        assert enhanced['events'][-1]==['recover',True] and enhanced['events'][0][1]['blocks'],enhanced
+        assert sql(digest_query)!=plain_digest and 'dsr_'+h in callbacks(enhanced)
+        fallback=run('selector_recover',pay=int(pid),rich_customer=True,
+                     edit_results=[dict(ok=False,error_code=400,description='Bad Request: invalid rich content')])
+        assert [e[0] for e in fallback['events']]==['edit','edit','recover'],fallback
+        assert fallback['events'][0][1]==enhanced['events'][0][1] and isinstance(fallback['events'][1][1],str)
+        assert fallback['events'][0][2]==fallback['events'][1][2] and sql(digest_query)==plain_digest
         # A different actor or an unregistered, unproven callback is inert.
         for spec in ({'actor':2002,'message_id':mid},{'actor':2001,'message_id':99999,'unproven_button':True}):
             r=run('discount',callback='dsr_'+h,**spec)
@@ -1113,7 +1130,7 @@ def main():
         ]:
             pid,_,h=applied(2001,'selector-fixture')
             mid=selector(2001,pid)
-            opts={'edit_result':outcome,'record_delete':True}
+            opts={'edit_result':outcome,'record_delete':True,'rich_customer':True}
             if delete is not None:opts['delete_result']=delete
             r=run('discount',callback='dsr_'+h,message_id=mid,**opts)
             assert [e[0] for e in r['events']]==expect,(label,r)
@@ -1186,7 +1203,7 @@ def main():
         pid,_,h=applied(2001,'selector-fixture')
         mid=selector(2001,pid);other=duplicate_selector(pid,mid)
         missing=rejected('Bad Request: message to edit not found')
-        r=run('discount',callback='dsr_'+h,message_id=mid,edit_results=[missing,missing],send_result={'ok':True})
+        r=run('discount',callback='dsr_'+h,message_id=mid,edit_results=[missing,missing],send_result={'ok':True},rich_customer=True)
         current=latest(2001)[1]
         assert [e[0] for e in r['events']]==['edit','edit','send','alert'],r
         assert sql(f"SELECT COUNT(*) FROM payment_message_refs WHERE pay_row_id={pid} AND purpose='replace_wait' AND retired_reason='message_missing'")=='1'

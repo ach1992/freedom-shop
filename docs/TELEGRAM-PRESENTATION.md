@@ -319,6 +319,23 @@ the surrounding text or Reply keyboards. URL titles and unknown dynamic captions
 use `home_icons`. Verify owner eligibility and returned button icons and
 test Unicode fallback before customer activation.
 
+### Customer checkout, plan details and trial terms
+
+The same opt-in customer policy applies to existing single-page plan
+details, checkout selectors and trial terms. Preserve titleless views,
+visible conditions, original wording and Inline rows. Keep navigation,
+multi-page descriptions and direct activation paths intact. Put optional
+descriptions in a closed disclosure. Show the claim deadline separately
+from service duration, using Tehran time without a timezone suffix.
+
+Project the existing quote and method offers only. Distinguish initial
+price, campaign and code savings, quantities, included gifts, future
+rewards and each available method's own payable amount. A selector keeps
+its existing owner, lease, replacement and acknowledgement rules. Record
+the digest of the accepted presentation. Keep HTML available for unsupported
+content, budget overflow or definite content rejection. Missing targets
+stay with the route owner. Never repeat an ambiguous send.
+
 ### Optional structured labels and navigation rows
 
 Use the existing private per-bot policy. In a PHP structured document,

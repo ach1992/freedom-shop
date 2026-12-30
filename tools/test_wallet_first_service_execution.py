@@ -607,8 +607,10 @@ try {
         require_once $argv[1].'/src/Purchase/CheckoutPresentation.php';
         $view=achbotCheckoutDraftView($db,(int)$x['pay'],(int)($x['actor']??1001),[]);
         if (!$view) throw new RuntimeException('fixture_method_view_unavailable');
+        $GLOBALS['achbotTelegramPresentation']=['rich_customer_enabled'=>true];
+        $body=achbotCheckoutBenefitCard($view,false,false,null,$rich);
         $r=['choices'=>$view['service_payment_choices']??null,'networks'=>$view['payment_networks'],
-            'context'=>$view['context'],'body'=>achbotCheckoutBenefitCard($view,false,false),
+            'context'=>$view['context'],'body'=>$body,'rich'=>$rich,
             'historical'=>achbotCheckoutHistoricalContext($view['pay'])];
     }
     elseif ($x['op']==='checkout_discount') {
@@ -1665,6 +1667,13 @@ def main():
                     before=finance();r=php(mode,'checkout_method_view',pay=pid)
                     assert r['historical'] and finance()==before,r
                     assert {k:v['price'] for k,v in r['choices'].items()}==expected,r
+                    amounts=r['rich']['blocks'][-2]['cells']
+                    def due(row):
+                        value=row[0]['text'][1]
+                        if isinstance(value,list): value=value[0]
+                        assert value['type']=='bold',value
+                        return int(value['text'].split('\u2069')[0].strip('\u2066').replace(',',''))
+                    assert sorted(map(due,amounts))==sorted(expected.values()),amounts
                     assert sql(f"SELECT COUNT(*) FROM discount_redemptions d JOIN service_operations o ON o.id=d.service_operation_id WHERE o.command_kind='checkout' AND o.command_ref='{pid}'")=='0'
                     return r
                 def original(pid,method,network,price,expected):
