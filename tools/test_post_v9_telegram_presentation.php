@@ -772,6 +772,9 @@ requireSame(["\u{200E}\u{2067}\u{200F}",['type'=>'bold','text'=>'نام USDT'],"
     "\n","\u{200E}\u{2067}\u{200F}",'',"\u{200F}\u{2069}","\n","\u{200E}\u{2067}\u{200F}",
     ['type'=>'bold','text'=>'2026 تومان'],"\u{200F}\u{2069}"],$runs,'independent styled lines and literal numbers');
 requireSame("-1,000.50\u{00A0}تومان (2026 تومان)",Layout\quantity('-1,000.50 تومان (2026 تومان)'),'only generated leading quantity');
+$linkLabel=new RichLabel('https://t.me/example');
+$linkCell=Layout\line($linkLabel)['cells'][0][0];
+requireSame(['left',["\u{200E}",$linkLabel]],[$linkCell['align'],$linkCell['text']],'deferred standalone URL');
 $latin=['type'=>'bold','text'=>"1\u{00A0}GB"];
 requireSame(["\u{200E}",$latin],Layout\cell($latin,true)['text'],'bold Latin quantity stays LTR');
 requireSame([32768,2],AdminRich\cost([Layout\line(str_repeat('a',32763))]),'include marks and row cost');

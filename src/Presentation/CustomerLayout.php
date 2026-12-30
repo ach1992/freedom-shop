@@ -100,6 +100,6 @@ function title(string|array|RichLabel $value): array {
 }
 
 /** One full-width target. Never add direction marks inside code or copy_text. */
-function literalCell(string|array $literal): array {
+function literalCell(string|array|RichLabel $literal): array {
     return R\cell(["\u{200E}",$literal],false,'left');
 }
