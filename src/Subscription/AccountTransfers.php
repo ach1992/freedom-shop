@@ -46,7 +46,7 @@ if (preg_match('/^switchLocation([0-9]+)_([0-9]+)_[^_]{1,40}_[^_]{1,40}$/D', (st
     }
     $buttons = [];
     foreach ($targets as $server) {
-        $buttons[] = ['text'=>$server['title'],
+        $buttons[] = \AchBot\Telegram\Presentation\Authored::label('server',(int)$server['id'],$server['title'])+[
                       'callback_data'=>'switchServer' . (int)$server['id'] . '_' . $orderId];
     }
     $keyboard = array_chunk($buttons, 2);
@@ -71,7 +71,7 @@ if (preg_match('/^switchServer([0-9]+)_([0-9]+)$/D', (string)($data ?? ''), $mat
 
     require_once __DIR__.'/PhysicalService.php';
     achbotOperationalReportDispatch($connection,$result['report_ref']);
-    $title = htmlspecialchars((string)$result['title'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    $title = \AchBot\Telegram\Presentation\Authored::html((string)$result['title'],\AchBot\Telegram\Presentation\Authored::get('server',$targetId));
     $remark = htmlspecialchars((string)$result['remark'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     editText($message_id, \achbotMessage('subscription.account_transfers.message.9d93daa0a7', ['remark' => $remark, 'title' => $title]),
         json_encode(['inline_keyboard'=>[

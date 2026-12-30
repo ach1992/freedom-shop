@@ -607,8 +607,9 @@ function achbotPromoGuideCommercialFieldAction(array $d,string $field): string {
         'days'=>achbotMessage('payment.coupons.days')
     };
 }
-function achbotPromoGuideCommercialCopyValue(array $d,string $field): string {
-    return $d['config'][$field==='publictitle'?'public_title':'public_description']??achbotMessage('payment.campaigns.copy_unset');
+function achbotPromoGuideCommercialCopyValue(array $d,string $field): string|array {
+    $value=$d['config'][$field==='publictitle'?'public_title':'public_description']??achbotMessage('payment.campaigns.copy_unset');
+    return achbotPromotionDisplayField($d,$field,$value);
 }
 function achbotPromoGuideCommercialAllLabel(string $field): string {
     return match($field) {
@@ -734,7 +735,8 @@ function achbotPromoGuideView(mysqli $db,array $e): array {
         $heading=match($d['mode']){'segment'=>achbotMessage('payment.promotions.groups'),'coupon'=>achbotMessage('payment.promotions.coupons'),'gift'=>achbotMessage('payment.promotions.wallet_gifts'),'topup'=>achbotMessage('payment.promotions.wallet_topups'),'reward'=>achbotMessage('payment.promotions.service_rewards'),default=>achbotMessage('payment.promotions.campaigns')};
         if ($campaign) $heading=achbotMessage($d['id']===null?'payment.campaigns.new_title':'payment.campaigns.edit_title');
         if ($coupon) $heading=achbotMessage($d['id']===null?'payment.coupons.new_title':'payment.coupons.edit_title');
-        $rich=[\AchBot\Presentation\AdminRich\heading($heading.' — '.($d['title']?:achbotMessage('payment.promotions.draft_untitled')),1),
+        $name=$d['title']?:achbotMessage('payment.promotions.draft_untitled');
+        $rich=[\AchBot\Presentation\AdminRich\heading($commercial?achbotPromotionDisplayField($d,'title',$name,\achbotCompose($heading,' — ')):\achbotCompose($heading,' — ').$name,1),
             \AchBot\Presentation\AdminRich\catalogParagraph(achbotMessage(($coupon||$campaign)&&$d['id']===null?($coupon?'payment.coupons.creation_status':'payment.campaigns.activation_status'):'payment.promotions.guide_draft_status')),
             \AchBot\Presentation\AdminRich\paragraph($title)];
         if (!empty($d['stage_only'])) $rich[]=\AchBot\Presentation\AdminRich\catalogParagraph(achbotMessage('payment.campaigns.stage_only_note'));

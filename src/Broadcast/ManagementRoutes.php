@@ -66,7 +66,7 @@ function achbotBroadcastDispatchContentBlocks(array $job): array {
 function achbotBroadcastDispatchDetail(mysqli $db,int $actor,?int $message,int $id,string $back): void {
     $job=achbotBroadcastDispatchRead($db,$id);
     if (!$job) throw new DomainException('broadcast_report_missing');
-    $blocks=[Rich\heading('#'.$id.' — '.($job['title']?:achbotMessage('payment.promotions.draft_untitled')),1),
+    $blocks=[Rich\heading(\AchBot\Telegram\Presentation\Authored::rich('#'.$id.' — '.($job['title']?:achbotMessage('payment.promotions.draft_untitled')),[]),1),
         Rich\facts([[Rich\label('status'),stateFa((int)$job['state'])],
             [Rich\label('type'),achbotBroadcastDispatchPurpose($job)],
             [Rich\label('mode'),achbotBroadcastDispatchMode($job)],

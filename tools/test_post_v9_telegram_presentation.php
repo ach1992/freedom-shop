@@ -1085,6 +1085,8 @@ use \AchBot\Telegram\Presentation\Authored;
 use \AchBot\Telegram\Presentation\CatalogOffsets;
 $achbotTelegramPresentation=presentationPolicy()+['catalog_emoji_enabled'=>true,'premium_emoji_owner_id'=>9001,
     'rich_home_enabled'=>false,'rich_customer_enabled'=>true];
+// Exercise a missing automatic equivalent between two explicit choices.
+unset($achbotTelegramPresentation['premium_emoji_ids']['🧑‍💻']);
 $literal='✅ 🧑‍💻 ✅ <&>';
 $entities=[
     ['type'=>'custom_emoji','offset'=>1,'length'=>1,'custom_emoji_id'=>'11'],
@@ -1590,6 +1592,96 @@ requireSame(2,substr_count(json_encode($view),'"custom_emoji_id"'),'no decoratio
 $escape=CatalogOffsets::escape(achbotCompose('&amp; ',$display,' &amp;'));
 requireSame(2,substr_count(prepare('sendMessage',['text'=>$escape,'parse_mode'=>'HTML'])['text'],'<tg-emoji'),'escaped boundaries do not hide labels');
 
+// Managed fields retain exact alternatives, even when operators select
+// a different document for only one occurrence of a repeated glyph.
+$achbotTelegramPresentation=['catalog_emoji_enabled'=>true,'premium_emoji_enabled'=>true,
+    'premium_emoji_owner_id'=>9001,'premium_emoji_ids'=>['✅'=>'701','🎁'=>'702'],
+    'inline_emoji_ids'=>['✅'=>'801','🎁'=>'802']];
+$mixed='✅ ✅ ? 🧑‍💻 & https://example.org/✅';
+$selected=Authored::capture((object)['text'=>$mixed,'entities'=>[
+    ['type'=>'custom_emoji','offset'=>2,'length'=>1,'custom_emoji_id'=>'901']
+]],$mixed);
+$managedHtml='<tg-emoji emoji-id="701">✅</tg-emoji> <tg-emoji emoji-id="901">✅</tg-emoji> ? 🧑‍💻 &amp; https://example.org/✅';
+requireSame($managedHtml,Authored::html($mixed,$selected),'automatic plus explicit per occurrence');
+$body=Authored::rich($mixed,$selected);
+$projection=prepare('sendRichMessage',['rich_message'=>['blocks'=>[['type'=>'paragraph','text'=>$body]]]]);
+requireSame(['701','901'],array_column($projection['rich_message']['blocks'][0]['text'],'custom_emoji_id'),'Rich managed alternatives');
+requireSame(['text'=>'plain'],Authored::button('plain',[]),'do not invent icon');
+requireSame(['text'=>'✅'],Authored::button('✅',[]),'never empty a button');
+requireSame(['text'=>$mixed,'_ach_icon'=>['✅','801']],Authored::button($mixed,$selected),'automatic leading icon only');
+requireSame(['text'=>'service / ✅ group'],Authored::button('service / ✅ group',[],'service'),'category never owns service row');
+requireSame('802',Authored::label('plan',0,'✅ example','🎁 ')['_ach_icon'][1],'one leading generated prefix');
+requireSame(['text'=>'✅ example'],Authored::project(['reply_markup'=>['inline_keyboard'=>[[Authored::button('✅ example',[])]]]],false,true)['reply_markup']['inline_keyboard'][0][0],'Unicode button fallback');
+requireSame(['name'=>'✅ name','reply'=>'✅ hello'],Authored::fields(['name'=>'✅ name','reply'=>'✅ hello'],[]),'ticket data unchanged');
+require_once __DIR__.'/../src/Admin/InstanceContent.php';
+$instance=['instanceMessages'=>['purchase_note'=>['format'=>'html','text'=>'✅ <code>✅</code> SUPPORTID <tg-emoji emoji-id="53">✅</tg-emoji>']],'supportID'=>'✅ profile'];
+requireSame('<tg-emoji emoji-id="701">✅</tg-emoji> <code>✅</code> ✅ profile <tg-emoji emoji-id="53">✅</tg-emoji>',
+    achbotInstanceMessage($instance,'purchase_note'),'template before substitutions');
+require_once __DIR__.'/../src/Broadcast/WorkingDraft.php';
+$draft=achbotBroadcastWorkingDraft();
+$draft['content']=achbotBroadcastContentFields(['type'=>'photo','file'=>'inert','text'=>$mixed,'html'=>Authored::html($mixed,$selected,automatic:false)]);
+$buttonText='✅ Wallet';
+$buttonMeta=Authored::capture((object)['text'=>$buttonText,'entities'=>[
+    ['type'=>'custom_emoji','offset'=>0,'length'=>1,'custom_emoji_id'=>'11']]],$buttonText);
+$draft['buttons']=[[['kind'=>'url','text'=>'✅ link','url'=>'https://example.org'],['kind'=>'wallet','text'=>$buttonText,'emoji'=>$buttonMeta]]];
+$achbotTelegramPresentation['inline_emoji_ids']['🛍']='805';
+$inherited=array_replace($draft,['buttons'=>null]);
+$defaultJob=achbotBroadcastWorkingJob(achbotBroadcastPreviewCopy($inherited));
+requireSame(achbotMessage('broadcast.cta.count_default'),achbotBroadcastButtonSummary($defaultJob),'pinned default stays inherited');
+requireSame('805',achbotBroadcastButtonRows($defaultJob)[0][0]['emoji']['icons'][0],'default CTA pinned');
+$prior=achbotBroadcastWorkingJob($draft);
+$frozen=achbotBroadcastPreviewCopy($draft);
+$job=achbotBroadcastWorkingJob($frozen);
+requireSame($managedHtml,$job['text_html'],'preview pins caption');
+requireSame($mixed,$job['text'],'raw content unchanged');
+$achbotTelegramPresentation['premium_emoji_ids']['✅']='102';
+$achbotTelegramPresentation['inline_emoji_ids']['✅']='103';
+$projectKeys=static function(array $job): array {
+    $payload=['reply_markup'=>achbotBroadcastButtonMarkup($job,'inert')];
+    return json_decode(Authored::project($payload,true,true)['reply_markup'],true)['inline_keyboard'][0];
+};
+requireSame(['801','11'],array_column($projectKeys($job),'icon_custom_emoji_id'),'frozen automatic and explicit');
+requireSame(['11'],array_column($projectKeys($prior),'icon_custom_emoji_id'),'old job unchanged');
+requireSame('https://example.org',$projectKeys($job)[0]['url'],'campaign URL unchanged');
+requireSame($job,achbotBroadcastWorkingJob($frozen),'frozen packet never re-resolves');
+$stage=['message'=>$draft,'key'=>'fixture'];
+$session=['draft'=>['mode'=>'campaign','stages'=>[$stage,array_replace($stage,['key'=>'new'])]]];
+$sourceSession=$session;
+achbotBroadcastPreviewResolve($session,['fixture'=>['stage'=>$stage]]);
+requireSame($stage,$session['draft']['stages'][0],'untouched or terminal stage');
+requireSame(['103','11'],array_column($projectKeys(achbotBroadcastWorkingJob($session['draft']['stages'][1]['message'])),'icon_custom_emoji_id'),'new stage frozen');
+achbotBroadcastPreviewRestore($session);
+requireSame($sourceSession,$session,'Back restores exact sources');
+$session=['draft'=>$draft];
+achbotBroadcastPreviewResolve($session);
+$achbotTelegramPresentation['premium_emoji_ids']['✅']='104';
+achbotBroadcastPreviewResolve($session);
+requireSame(str_replace('"701"','"104"',$managedHtml),$session['draft']['content']['text_html'],'preview refresh uses current map');
+achbotBroadcastPreviewRestore($session);
+requireSame(['draft'=>$draft],$session,'plain campaign Back restores buttons and HTML');
+require_once __DIR__.'/../src/Finance/PromotionEditor.php';
+$copy=achbotPromotionDisplayField(['emoji'=>['public_description'=>$selected]],'publicdescription',$mixed,'example: ');
+$pages=achbotPromotionRichPreviewPages([['heading'=>'sample','lines'=>['line',$copy]]]);
+$wireCopy=prepare('sendRichMessage',['rich_message'=>['blocks'=>$pages[0]]]);
+requireSame(['104','901'],array_column($wireCopy['rich_message']['blocks'][2]['text'],'custom_emoji_id'),'public copy keeps per-occurrence provenance');
+requireSame('✅ id',achbotPromotionDisplayField(['code'=>'✅ id'],'title','✅ id'),'code unchanged');
+$achbotTelegramPresentation['rich_home_enabled']=true;
+$achbotTelegramPresentation['home_icons']=['🎁'=>['id'=>'88','emoji'=>'🎁']];
+require_once __DIR__.'/../src/Presentation/Home.php';
+$homeDoc=\AchBot\Presentation\Home\document('🎁 ✅ <code>✅</code>',json_encode(['inline_keyboard'=>[[['text'=>'✅ option','callback_data'=>'showMainButtonAns3']]]]),111);
+$wireHome=prepare('sendRichMessage',['rich_message'=>$homeDoc]);
+requireSame(2,substr_count(json_encode($wireHome),'"custom_emoji_id":"104"'),'Home custom label and managed intro');
+requireSame(1,substr_count(json_encode($wireHome),'"custom_emoji_id":"88"'),'Home palette wins');
+
+foreach (['forwardall','copy'] as $native) {
+    $copy=$draft;
+    if ($native==='copy') $copy['content']['copy_origin']='{"mode":"copy"}';
+    else $copy['content']['type']='forwardall';
+    requireSame($copy,achbotBroadcastPreviewCopy($copy),'native '.$native.' unchanged');
+}
+$achbotTelegramPresentation['premium_emoji_enabled']=false;
+requireSame($draft,achbotBroadcastPreviewCopy($draft),'disabled preview unchanged');
+requireSame('✅ plan',Authored::html('✅ plan',[]),'disabled managed fallback');
 echo json_encode(['status'=>'PASS','cases'=>$cases,'pass'=>true,
     'scope'=>'isolated-presentation-no-network','default_unchanged'=>true],
     JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),"\n";

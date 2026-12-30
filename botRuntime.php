@@ -751,7 +751,7 @@ if($data=="inviteFriends" || $data==="inviteFriendsEvidence"){
             // The configured banner owns the complete shareable message.
             // Both amounts come from the same policies used by actual awards.
             $template=$inviteText['type']==='text'?$inviteText['text']:$inviteText['caption'];
-            $txt=strtr($template,[
+            $txt=strtr(\AchBot\Telegram\Presentation\Authored::template($template),[
                 'LINK'=>$link,
                 '{INVITE_REWARD}'=>number_format($inviteReward),
                 '{INVITE_AMOUNT}'=>number_format(achbotPurchaseReferralPolicyAmount($connection))
@@ -948,7 +948,9 @@ if($data=="availableServers2" && ($botState['individualExistence']??'off')==='on
             $label=static fn($text)=>['text'=>$text,'callback_data'=>'wizwizch'];
             $keys[]=array_map($label,$headers);
             foreach ($plans as $plan)
-                $keys[]=[$label($plan['capacity'].$unit),$label($plan['title']),$label($plan['server_title'])];
+                $keys[]=[$label($plan['capacity'].$unit),
+                    \AchBot\Telegram\Presentation\Authored::label('plan',(int)$plan['id'],$plan['title'])+['callback_data'=>'wizwizch'],
+                    \AchBot\Telegram\Presentation\Authored::label('server',(int)$plan['server_id'],$plan['server_title'])+['callback_data'=>'wizwizch']];
         }
         $keys[]=$back;
         return editText($message_id,$body,json_encode(['inline_keyboard'=>$keys]));
@@ -1033,12 +1035,8 @@ if (preg_match('/\AshowMainButtonAns([1-9][0-9]*)\z/D', $data, $match)) {
     }
     $decoded = str_replace(["<br />", "<br/>", "<br>"], "\n", $decoded);
 
-    $decoded=\AchBot\Telegram\Presentation\CatalogOffsets::literal($decoded);
-    $res = editText($message_id, $decoded, $keys, 'HTML');
-    if (!$res || (isset($res->ok) && !$res->ok)) {
-        delMessage();
-        sendMessage($decoded, $keys, 'HTML');
-    }
+    $decoded=\AchBot\Telegram\Presentation\CatalogOffsets::literal(\AchBot\Telegram\Presentation\Authored::template($decoded));
+    \AchBot\Telegram\Conversation\replaceTransient((int)$from_id,(int)$message_id,$decoded,$keys);
 }
 
 require __DIR__ . '/src/Agent/Rejected.php';
@@ -1070,7 +1068,7 @@ if($data=="giftVolumeAndDay" && ($from_id == $admin || $userInfo['isAdmin'] == t
     while($cat = $respd->fetch_assoc()){
         $sid = $cat['id'];
         $name = $cat['title'];
-        $keyboard[] = ['text' => "$name", 'callback_data' => "giftToServer{$sid}"];
+        $keyboard[] = \AchBot\Telegram\Presentation\Authored::label('server',(int)$sid,$name)+['callback_data' => "giftToServer{$sid}"];
     }
     $keyboard = array_chunk($keyboard,2);
     $keyboard[] = [['text' => \achbotMessage('legacy_buttons.back_button'), 'callback_data' => "managePanel"]];
@@ -1537,7 +1535,7 @@ if($data == 'reciveApplications') {
     while($file =  $respd->fetch_assoc()){
         $link = $file['link'];
         $title = $file['title'];
-        $keyboard[] = ['text' => "$title", 'url' => $link];
+        $keyboard[] = \AchBot\Telegram\Presentation\Authored::button($title,[])+['url' => $link];
     }
     $helpChannelUrl=\AchBot\Presentation\Text\configuredDestination($botState,'helpChannel');
     if ($helpChannelUrl!=='') $keyboard[]=['text'=>achbotMessage('instance_content.help_button'),'url'=>$helpChannelUrl];

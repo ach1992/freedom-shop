@@ -332,7 +332,7 @@ function achbotServerDisplayShow(mysqli $db,int $serverId,string $prefix=''): vo
         $body=\achbotMessage('subscription.server_display_settings.server_display_show.body.e2f9302913');
         $keys=achbotServerDisplayKeys($serverId);
     }
-    sendMessage(\achbotCompose($prefix, \achbotMessage('admin_settings.management.display_context',['title'=>htmlspecialchars((string)$server['title'],ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8')]), $body),$keys,'HTML');
+    sendMessage(\achbotCompose($prefix, \achbotMessage('admin_settings.management.display_context',['title'=>\AchBot\Telegram\Presentation\Authored::html((string)$server['title'],\AchBot\Telegram\Presentation\Authored::get('server',$serverId))]), $body),$keys,'HTML');
 }
 function achbotServerDisplayPrompt(string $field): string {
     if (in_array($field,['dconfigs','vconfigs'],true)) {

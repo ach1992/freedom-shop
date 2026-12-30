@@ -83,7 +83,11 @@ function achbotTicketHistory(mysqli $db,int $actor,int $id,bool $staff): void {
         $content=achbotTicketContent($row);
         $text=$content['photo']===null?$content['text']:\achbotCompose(achbotMessage('support.queue_and_history.all_tickets.text.61cf036058'), $row['id']);
         $meta=$content['photo']===null?Authored::get('chat'.$id,(int)$row['id'],'reply'):[];
-        $body.='<i>['.achbotTicketAuthor($row['msg_type'])."]</i>\n".Authored::html($text,$meta)."\n\n";
+        $header=\achbotCompose($body,'<i>[',achbotTicketAuthor($row['msg_type']),"]</i>\n");
+        $literal=Authored::html($text,$meta,automatic:false);
+        $body=$content['photo']===null
+            ?\AchBot\Telegram\Presentation\CatalogOffsets::appendLiteral($header,$literal."\n\n")
+            :\achbotCompose($header,$literal,"\n\n");
     }
     achbotTicketSendPackets($actor,achbotTicketPackets($body,null));
 }
@@ -97,6 +101,6 @@ function achbotTicketAttachment(mysqli $db,int $actor,int $id): void {
         // A historical photo may have an empty caption.
         if ($content['text']==='') sendPhoto($content['photo'],'',null,'HTML',$actor);
         else achbotTicketSendPackets($actor,achbotTicketPackets(Authored::html($content['text'],
-            Authored::get('chat'.$row['chat_id'],$id,'reply')),null,$content['photo']));
+            Authored::get('chat'.$row['chat_id'],$id,'reply'),automatic:false),null,$content['photo']));
     }
 }

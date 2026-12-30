@@ -7,6 +7,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
 use AchBot\Telegram\Presentation\Authored;
 
 require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
+require_once __DIR__.'/../Telegram/Presentation.php';
 
 require_once __DIR__.'/../Admin/Access.php';
 require_once __DIR__.'/../Admin/IntentSafety.php';
@@ -25,7 +26,7 @@ if($data == 'backplan' and achbotAdminCanFor($connection,(int)$from_id,(int)$adm
     while($cat = $res->fetch_assoc()){
         $id = $cat['id'];
         $title = $cat['title'];
-        $keyboard[] = ['text' => "$title", 'callback_data' => "plansList$id"];
+        $keyboard[] = Authored::label('server',(int)$id,$title)+['callback_data' => "plansList$id"];
     }
     $keyboard = array_chunk($keyboard,2);
     $keyboard[] = [['text'=>\achbotMessage('plans.administration.backplan.button.9708693ebe'),'callback_data'=>"wizwizch"]];

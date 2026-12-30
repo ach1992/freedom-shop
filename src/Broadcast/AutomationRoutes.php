@@ -35,7 +35,7 @@ function achbotAutomationStatusLabel(string $s): string {
 function achbotAutomationSummaryBlocks(array $job,array $c,array $snapshot,?int $count=null,bool $includeTracking=true): array {
     $group=achbotBroadcastAudienceLabel($snapshot);
     $facts=[
-        [Rich\label('title'),$job['title'],'right'],[Rich\label('audience'),$group,'right'],
+        [Rich\label('title'),\AchBot\Telegram\Presentation\Authored::rich((string)$job['title'],[]),'right'],[Rich\label('audience'),$group,'right'],
         [Rich\label('type'),achbotMessage($job['delivery_purpose']==='marketing'?'broadcast.auto.purpose_marketing_label':'broadcast.auto.purpose_service_label')],
         [achbotMessage('admin_rich.broadcast_mode'),achbotAutomationModeLabel($c)],
         [achbotMessage('admin_rich.broadcast_start'),Rich\dateTime(achbotAutomationDate($c['start_at']))]

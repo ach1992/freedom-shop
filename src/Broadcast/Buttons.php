@@ -85,9 +85,11 @@ function achbotBroadcastButtonRows(array $job): array {
 }
 /** Describe the actual recipient keyboard, including inherited and empty modes. */
 function achbotBroadcastButtonSummary(array $job): string {
-    $count=array_sum(array_map('count',achbotBroadcastButtonRows($job)));
+    $rows=achbotBroadcastButtonRows($job);
+    $count=array_sum(array_map('count',$rows));
     if ($count===0) return achbotMessage('broadcast.cta.none');
-    if (($job['button_definition']??null)===null) return achbotMessage('broadcast.cta.count_default');
+    if (($job['button_definition']??null)===null || ($count===1 && ($rows[0][0]['inherited']??false)))
+        return achbotMessage('broadcast.cta.count_default');
     return achbotMessage('broadcast.cta.count_custom',['count'=>number_format($count)]);
 }
 function achbotBroadcastHasPurchaseButton(array $job): bool {
@@ -104,7 +106,7 @@ function achbotBroadcastButtonMarkup(array $job,string $username,?string $token=
     foreach (achbotBroadcastButtonRows($job) as $row) {
         $buttons=[];
         foreach ($row as $b) {
-            $buttons[]=\AchBot\Telegram\Presentation\Authored::button($b['text'],$b['emoji']??[])+match($b['kind']) {
+            $buttons[]=\AchBot\Telegram\Presentation\Authored::button($b['text'],$b['emoji']??[],automatic:false)+match($b['kind']) {
                 'buy'=>['url'=>$base.($token===null?'buy':'buy_ad_'.$token)],
                 'plan'=>['url'=>$base.achbotPlanDestinationPayload($b['plan'],$b['category'],$token)],
                 'subs'=>['url'=>$base.'mysubs'],

@@ -9,8 +9,8 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     exit;
 }
 use AchBot\Telegram\Presentation\CatalogOffsets;
-require_once __DIR__.'/../Telegram/Presentation.php';
 require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
+require_once __DIR__.'/../Telegram/Presentation.php';
 
 require_once __DIR__.'/State.php';
 if (!achbotAdminRequestAllowed(is_string($data??null)?$data:null,is_string($text??null)?$text:null,(string)($userInfo['step']??''))) {achbotAdminDeny();return;}
@@ -101,7 +101,7 @@ if((preg_match('/^addDiscount(Server|Plan)Agent(\d+)/',$data,$match) ||
                 $catInfo = $stmt->get_result()->fetch_assoc();
                 $stmt->close();
 
-                $keys[] = [['text'=>$row['title'] . " " . $catInfo['title'],'callback_data'=>"editAgentDiscountPlan" . $agentId . "_" . $row['id']]];
+                $keys[] = [\AchBot\Telegram\Presentation\Authored::label('plan',(int)$row['id'],$row['title'],'',' '.$catInfo['title'])+['callback_data'=>"editAgentDiscountPlan" . $agentId . "_" . $row['id']]];
             }
 
             $navigation = [];
@@ -124,7 +124,7 @@ if((preg_match('/^addDiscount(Server|Plan)Agent(\d+)/',$data,$match) ||
         if($list->num_rows > 0){
             $keys = array();
             while($row = $list->fetch_assoc()){
-                $keys[] = [['text'=>$row['title'],'callback_data'=>"editAgentDiscountServer" . $agentId . "_" . $row['id']]];
+                $keys[] = [\AchBot\Telegram\Presentation\Authored::label('server',(int)$row['id'],$row['title'])+['callback_data'=>"editAgentDiscountServer" . $agentId . "_" . $row['id']]];
             }
 
             $keys[] = [['text' => \achbotMessage('legacy_buttons.back_button'), 'callback_data' => "agentPercentDetails" . $agentId]];

@@ -49,8 +49,8 @@ function achbotPlanWizardView(mysqli $db,array $d): array {
         if (!$keys) return [achbotManagementText('no_categories'),[]];
     } elseif ($stage==='server') {
         foreach (achbotManagementRows($db,"SELECT i.id,i.title,c.type FROM server_info i JOIN server_config c ON c.id=i.id WHERE i.active=1 AND c.type IN (".achbotProviderSqlTypes().") ORDER BY i.id") as $row)
-            $keys[]=[['text'=>achbotManagementText('server_choice',['title'=>$row['title'],'provider'=>achbotManagementText($row['type'])]),
-                'callback_data'=>achbotManagementButton($d,'server',(string)$row['id'])]];
+            $keys[]=[Authored::button(achbotManagementText('server_choice',['title'=>$row['title'],'provider'=>achbotManagementText($row['type'])]),
+                Authored::get('server',(int)$row['id']),$row['title'])+['callback_data'=>achbotManagementButton($d,'server',(string)$row['id'])]];
         if (!$keys) return [achbotManagementText('no_servers'),[]];
     } elseif ($stage==='targets') {
         $keys=achbotManagementChoices($d,$v['targets']??[]);

@@ -264,8 +264,8 @@ function showOrderManagementPanel($order, $msgId = null,string $notice=''){
     $msg = \achbotMessage('subscription.order_management.show_order_management_panel.msg.4292e04017', ['order_userid' => $order['userid'], 'order_remark' => $escape($order['remark'])]);
     $msg=\achbotCompose($msg, \achbotMessage('admin_settings.management.order_context',[
         'order_id'=>(string)$orderId,
-        'server'=>$escape($context['server_title']??$order['server_id']),
-        'plan'=>$escape($context['plan_title']??$order['fileid']),
+        'server'=>\AchBot\Telegram\Presentation\Authored::html((string)($context['server_title']??$order['server_id']),\AchBot\Telegram\Presentation\Authored::get('server',(int)$order['server_id'])),
+        'plan'=>\AchBot\Telegram\Presentation\Authored::html((string)($context['plan_title']??$order['fileid']),\AchBot\Telegram\Presentation\Authored::get('plan',(int)$order['fileid'])),
         'recorded_expiry'=>\AchBot\Presentation\Text\serviceExpiryLabel(
             $order['expire_date'],static fn(int $timestamp)=>jdate('Y-m-d H:i',$timestamp,'','Asia/Tehran','en'),
             \achbotMessage('subscription.account_deletion.no_dont_delete.text.5e6ee5eaa1'),
@@ -465,7 +465,7 @@ if (preg_match('/^changeServerId_(\d+)$/D', (string)($data ?? ''), $match)) {
     }
     $keyboard = [];
     foreach ($targets as $server) {
-        $keyboard[] = [['text'=>$server['title'],
+        $keyboard[] = [\AchBot\Telegram\Presentation\Authored::label('server',(int)$server['id'],$server['title'])+[
             'callback_data'=>'selectServerId_' . $id . '_' . (int)$server['id']]];
     }
     $keyboard[] = [['text'=>\achbotMessage('legacy_buttons.back_button'), 'callback_data'=>'returnToPanel_' . $id]];
@@ -513,7 +513,7 @@ if (preg_match('/^changeFileId_(\\d+)_(\\d+)$/', (string) ($data ?? ''), $match)
     $result = $stmt->get_result();
     $keyboard = [];
     while ($row = $result->fetch_assoc()) {
-        $keyboard[] = [["text" => $row['title'], "callback_data" => "selectFileId_{$id}_{$row['id']}"]];
+        $keyboard[] = [\AchBot\Telegram\Presentation\Authored::label('plan',(int)$row['id'],$row['title'])+["callback_data" => "selectFileId_{$id}_{$row['id']}"]];
     }
     $stmt->close();
     $keyboard[] = [["text" => \achbotMessage('legacy_buttons.back_button'), "callback_data" => "returnToPanel_$id"]];

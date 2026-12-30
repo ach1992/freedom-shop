@@ -2,7 +2,7 @@
 declare(strict_types=1);
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
 use AchBot\Telegram\Presentation\Authored;
-require_once __DIR__.'/../../Telegram/Authored.php';
+require_once __DIR__.'/../../Telegram/Presentation.php';
 require_once __DIR__.'/../../Purchase/TrialOffers.php';
 require_once __DIR__.'/../../Purchase/TrialOfferPreview.php';
 require_once __DIR__.'/../../Purchase/TrialOfferReports.php';

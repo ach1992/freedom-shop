@@ -186,7 +186,10 @@ def check():
                 assert active['reply_markup']==expired['reply_markup']==actions
                 sql("UPDATE trial_offers SET name='B 🎁' WHERE id=2")
                 active, expired, restored = call('wire', **binding)
-                assert ids(active)==['77','78','79','80','81'] and restored==active
+                # The stale explicit choice cannot follow a renamed offer.
+                # Both the template gift and its managed Unicode gift map.
+                assert ids(active)==['77','77','78','79','80','81'] and restored==active
+                assert active['reply_markup']==expired['reply_markup']==actions
                 assert expired['text'].splitlines()[0]=='<b>🎁 B 🎁</b>'
                 sql("UPDATE trial_offers SET name='B' WHERE id=2")
                 body, keyboard = call('view')

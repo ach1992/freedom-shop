@@ -71,7 +71,7 @@ function achbotBroadcastWorkingPlanLabels(mysqli $db): array {
 }
 function achbotBroadcastWorkingSummary(mysqli $db,array $d,int $now,?array $facts=null,?string $modeLabel=null): array {
     $job=achbotBroadcastWorkingJob($d);$rows=[
-        [Rich\label('title'),achbotBroadcastWorkingTitle($d)],
+        [Rich\label('title'),\AchBot\Telegram\Presentation\Authored::rich(achbotBroadcastWorkingTitle($d),$d['title_emoji']??[])],
         [Rich\label('audience'),$facts===null?achbotBroadcastWorkingGroup($db,$d['group'],$now):achbotBroadcastAudienceLabel($facts['snapshot'])],
         [Rich\label('type'),achbotBroadcastWorkingPurpose($d['purpose'])],
         [achbotMessage('admin_rich.broadcast_mode'),$modeLabel??(!empty($d['copy_schedule_unknown'])?achbotMessage('broadcast.auto.unset'):achbotBroadcastWorkingMode($d['schedule']))],
@@ -373,6 +373,7 @@ function achbotBroadcastWorkingExit(array $cached,array $e,bool $save,int $now):
 }
 function achbotBroadcastWorkingPreviewView(array $cached,array $e,int $now): void {
     global $connection,$from_id,$admin,$message_id;
+    achbotBroadcastPreviewResolve($e);
     $actor=(int)$from_id;$facts=achbotBroadcastWorkingPreview($connection,$actor,(int)$admin,$e,$now);
     $e['screen']='preview';$e['token']=bin2hex(random_bytes(8));$e['preview']=$facts['token'];
     $d=$e['draft'];$body=Rich\document([Rich\heading(achbotMessage('broadcast.auto.preview_heading'),1),
@@ -424,6 +425,7 @@ function achbotBroadcastWorkingFinal(array $cached,array $e,int $now): void {
 }
 function achbotBroadcastWorkingBack(array &$e): void {
     $screen=$e['screen'];
+    if ($screen==='preview') achbotBroadcastPreviewRestore($e);
     $e['screen']=match($screen) {
         'title','audience','purpose','schedule','content','tracking','preview'=>'home',
         'content_input','buttons'=>'content',
@@ -446,7 +448,13 @@ function achbotBroadcastWorkingInput(array &$e,object $message): void {
         $e['screen']='content';return;
     }
     if (!is_string($text)) throw new DomainException('broadcast_content_invalid');
-    if ($screen==='title') {$e['draft']['title']=achbotBroadcastTitle($text);$e['screen']='home';}
+    if ($screen==='title') {
+        $e['draft']['title']=achbotBroadcastTitle($text);
+        unset($e['draft']['title_emoji']);
+        if ($meta=\AchBot\Telegram\Presentation\Authored::capture($message,$e['draft']['title']))
+            $e['draft']['title_emoji']=$meta;
+        $e['screen']='home';
+    }
     elseif (in_array($screen,['audience_search','button_plan_search'],true)) {
         if (!mb_check_encoding($text,'UTF-8')) throw new DomainException('promotion_search');
         achbotGroupListReset($e['picker'],trim($text));$e['screen']=$screen==='audience_search'?'audience':'button_plans';

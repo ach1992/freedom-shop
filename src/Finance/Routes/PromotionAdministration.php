@@ -63,6 +63,10 @@ function achbotPromotionPagedView(mysqli $db,string $mode,int $page,?string $sea
         $label=achbotPromotionListLabel($name,$health);
         $action=$report?'promoReport_'.$id.'_'.$page.($token!==null?'_'.$token:''):'promoO_'.$kind.'_'.$id.'_'.$page.'_'.$marker;
         $row=[achbotPromotionButton($label,$action)];
+        if (!$gift && $kind!=='coupon' && isset($r['title'])) {
+            $row[0]=\AchBot\Telegram\Presentation\Authored::button($label,
+                \AchBot\Telegram\Presentation\Authored::get('promotion',$id),$name)+$row[0];
+        }
         if (!$report && $gift) array_unshift($row,achbotPromotionButton(achbotMessage('payment.coupons.copy_short'),'copyHashId'.$id));
         if (!$report && !$archived && !in_array($health['state'],['ended','archived'],true)) {
             // The common state route checks exact policy revision; activation

@@ -72,7 +72,7 @@ function achbotTicketSendPackets(int $actor,array $packets): void {
 function achbotTicketMessageBody(array $ticket,array $input,array $profile,bool $staff,bool $new): string {
     $id=(int)($ticket['id']??0);
     $category=\AchBot\Telegram\Presentation\Authored::get('chat'.$id,$id,'category');
-    if ($staff) return '['.achbotTicketEscape($ticket['title']).'] <i>'.\AchBot\Telegram\Presentation\Authored::html($ticket['category'],$category)."</i>\n\n".$input['html'];
+    if ($staff) return '['.achbotTicketEscape($ticket['title']).'] <i>'.\AchBot\Telegram\Presentation\Authored::html($ticket['category'],$category,automatic:false)."</i>\n\n".$input['html'];
     $actor=(int)$ticket['user_id'];
     $values=['from_id'=>$actor,'first_name'=>$profile['name']??'','username'=>$profile['username']??'','from_id_2'=>$actor,'ticketCat'=>$ticket['category']];
     if ($new) {

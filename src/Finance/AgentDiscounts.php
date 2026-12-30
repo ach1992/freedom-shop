@@ -5,6 +5,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     exit;
 }
 require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
+require_once __DIR__.'/../Telegram/Presentation.php';
 
 
 function getAgentDiscounts($agentId){
@@ -51,7 +52,7 @@ function getAgentDiscounts($agentId){
         // its own strict owner and is not a presentation concern.
         $keys[] = [['text'=>\achbotMessage('payment.agent_discounts.get_agent_discounts.button.2b2966a54e'),'callback_data'=>"removePercentOfAgent" . $kind . $agentId . "_" . $targetId],
         ['text'=>$discount . "%",'callback_data'=>"editAgentDiscount" . $kind . $agentId . "_" . $targetId],
-        ['text'=>$title,'callback_data'=>"wizwizch"]];
+        \AchBot\Telegram\Presentation\Authored::button($title,\AchBot\Telegram\Presentation\Authored::get($planMode?'plan':'server',(int)$targetId),$info['title'])+['callback_data'=>"wizwizch"]];
     }
     if($botState['agencyPlanDiscount']=="on")$keys[] = [['text' => \achbotMessage('payment.agent_discounts.get_agent_discounts.button.d15a8dbd6d'), 'callback_data' => "addDiscountPlanAgent" . $agentId]];
     else $keys[] = [['text' => \achbotMessage('payment.agent_discounts.get_agent_discounts.button.82aaebb083'), 'callback_data' => "addDiscountServerAgent" . $agentId]];

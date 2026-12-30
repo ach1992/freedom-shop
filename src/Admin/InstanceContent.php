@@ -55,6 +55,9 @@ function achbotInstanceMessage(array $state,string $field,$userId=''): string {
     $template=achbotInstanceStored($state,$field);
     if ($template===null) return achbotInstanceFallback($field);
     $escape=static fn($v)=>htmlspecialchars((string)$v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
+    // The Rich introduction has its own palette and deferred renderer.
+    if ($field!=='start_message' || (\AchBot\Telegram\Presentation\policy()['rich_home_enabled']??false)!==true)
+        $template=\AchBot\Telegram\Presentation\Authored::template($template);
     $rendered=strtr($template,[
         'SUPPORTID'=>$escape($state['supportID']??''),'LOCKCHANNEL'=>$escape($state['lockChannel']??''),
         'HELPCHANNEL'=>$escape($state['helpChannel']??''),'COOPERATIONURL'=>$escape($state['cooperationUrl']??''),

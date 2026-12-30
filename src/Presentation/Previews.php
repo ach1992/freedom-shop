@@ -43,9 +43,9 @@ function subscription(string $copy,array $keyboard): ?array {
 function ticket(string $title,string $category,string $author,string $text,array $maps,string $keys): array {
     $blocks=[Customer\facts([
         [\achbotMessage('support.ticket_subject'),$title],
-        [\achbotMessage('support.ticket_category'),Authored::rich($category,$maps['category'])],
+        [\achbotMessage('support.ticket_category'),Authored::rich($category,$maps['category'],false)],
     ])];
     if ($author!=='') $blocks[]=L\line(Commerce\bold($author.':'));
-    if ($text!=='') $blocks[]=L\line(Authored::rich($text,$maps['lastmsg']));
+    if ($text!=='') $blocks[]=L\line(Authored::rich($text,$maps['lastmsg'],false));
     return [$blocks,$keys,'skip_entity_detection'=>true];
 }
