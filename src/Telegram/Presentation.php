@@ -217,6 +217,12 @@ final class CatalogOffsets {
         return self::$positions[hash('sha256',$text)]??[];
     }
 
+    /** Operator-authored text takes precedence over a same-request label. */
+    public static function literal(string $text): string {
+        unset(self::$positions[hash('sha256',$text)]);
+        return $text;
+    }
+
     private static function remember(string $text,array $offsets): void {
         if (count(self::$positions)>=256) array_shift(self::$positions);
         self::$positions[hash('sha256',$text)]=$offsets;

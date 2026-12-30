@@ -181,8 +181,9 @@ function admitted(object $update,int $actor,int $message,callable $current): boo
  * own transitions. Never cancel merely because a message was sent. */
 function leaveCustomerInput(\mysqli $db,int $actor,array &$user,$update): bool {
     $action=$update->callback_query->data??null;
-    if (!in_array($action,['myInfo','increaseMyWallet','mySubscriptions','agentConfigsList',
-        'reciveApplications','supportSection','buySubscription','inviteFriends'],true)) return true;
+    // Use the actual current menu, including trial, agency and configured
+    // destinations. The admin panel and agency request own their outcomes.
+    if (!is_string($action) || in_array($action,['managePanel','requestAgency'],true)) return true;
     $step=(string)($user['step']??'');
     $amount=preg_match('/\AachbotWalletTopup:amount:([1-9][0-9]*):[1-9][0-9]*:([1-9][0-9]*)\z/D',$step,$opening);
     if (!$amount && !preg_match('/\A(?:

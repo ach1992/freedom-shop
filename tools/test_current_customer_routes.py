@@ -1718,6 +1718,15 @@ def main():
             assert removed(r) and r['user']['step']=='none',r
             assert sum(e[0]=='send' and canceled in e[1] for e in r['events'])==1,r
             assert [e for e in r['events'] if e[0]=='delete']==([['delete',98,2001]] if step==amount else []),r
+        for action in ['agentOneBuy','agentMuchBuy','agencySettings','getTestAccount','availableServers2']:
+            sql(f"UPDATE users SET step='{amount}' WHERE userid=2002")
+            markup=json.loads(menu_markup)
+            markup['inline_keyboard'].append([{'callback_data':action}])
+            r=run('shortcut',actor=2002,callback=action,callback_markup=json.dumps(markup),
+                  stale_state={'testAccount':'on','individualExistence':'on'})
+            assert removed(r) and r['user']['step']=='none',r
+            assert sum(e[0]=='send' and canceled in e[1] for e in r['events'])==1,r
+            assert run('wallet_recharge',actor=2002,text='100000',message_id=110)['events']==[]
         for step,extra in [(amount,dict(source_bot_id=888)),(amount,dict(unproven_button=True)),
                            (amount,dict(update_id=99)),(amount,dict(update_id=100)),
                            (amount,dict(callback_markup='{"inline_keyboard":[[{"callback_data":"myInfo"}]]}')),

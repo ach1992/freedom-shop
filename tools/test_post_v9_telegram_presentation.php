@@ -1024,6 +1024,13 @@ $packet=['reply_markup'=>json_encode(['inline_keyboard'=>[[$server],[$add]]])];
 $rows=json_decode(prepare('editMessageReplyMarkup',$packet)['reply_markup'],true)['inline_keyboard'];
 requireSame($server,$rows[0][0],'literal server name equals static label');
 requireSame($outline['➕'],$rows[1][0]['icon_custom_emoji_id'],'only authored add icon');
+$back=achbotMessage('legacy_buttons.back_to_main');
+$answer=\AchBot\Telegram\Presentation\CatalogOffsets::literal($back);
+$customAnswer=prepare('editMessageText',['text'=>$answer,'parse_mode'=>'HTML',
+    'reply_markup'=>json_encode(['inline_keyboard'=>[[['text'=>$back,'callback_data'=>'mainMenu']]]])]);
+requireSame($back,$customAnswer['text'],'custom Home answer equals current Back label');
+requireSame(true,isset(json_decode($customAnswer['reply_markup'],true)['inline_keyboard'][0][0]['icon_custom_emoji_id']),
+    'stock Back icon remains available');
 $name='💰 Ali 👤';
 $welcome=achbotMessage('bot.bot.manage_panel.msg.5db5d59c90',['first_name'=>$name]);
 foreach (['HTML',null] as $mode) {

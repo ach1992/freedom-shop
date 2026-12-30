@@ -1013,6 +1013,7 @@ if (preg_match('/\AshowMainButtonAns([1-9][0-9]*)\z/D', $data, $match)) {
     }
     $decoded = str_replace(["<br />", "<br/>", "<br>"], "\n", $decoded);
 
+    $decoded=\AchBot\Telegram\Presentation\CatalogOffsets::literal($decoded);
     $res = editText($message_id, $decoded, $keys, 'HTML');
     if (!$res || (isset($res->ok) && !$res->ok)) {
         delMessage();
