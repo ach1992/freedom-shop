@@ -3,7 +3,7 @@ declare(strict_types=1);
 namespace AchBot\Presentation\Customer;
 
 use AchBot\Presentation\AdminRich as R;
-use AchBot\Presentation\HomeIntro;
+use AchBot\Presentation\CustomerLayout as Layout;
 use AchBot\Presentation\Text;
 use AchBot\Telegram\Conversation;
 use AchBot\Telegram\Presentation\RichLabel;
@@ -15,12 +15,11 @@ require_once __DIR__.'/../Telegram/Conversation.php';
 
 function facts(array $pairs): array {
     $rows=[];
-    foreach ($pairs as [$label,$value]) $rows[]=[R\customerCell($value),R\customerCell(new RichLabel($label))];
-    return factTable($rows);
-}
-
-function factTable(array $rows): array {
-    return ['type'=>'table','cells'=>$rows,'is_compact'=>false,'is_bordered'=>true];
+    foreach ($pairs as $pair) {
+        [$label,$value]=$pair;
+        $rows[]=Layout\row(new RichLabel($label),$value,$pair[2]??false);
+    }
+    return Layout\facts($rows);
 }
 
 /** The ordinary binders have already escaped names for HTML. Rich text is literal. */
@@ -33,15 +32,13 @@ function account(int $actor,string $name,string $username,string $balance,int $o
     if (preg_match('/\A@?([A-Za-z0-9_]{1,32})\z/D',$handle,$match))
         $handle=R\copyValue($match[1],'@'.$match[1]);
     return [
-        ['type'=>'table','is_bordered'=>false,'is_compact'=>true,'cells'=>[[
-            R\customerCell(['type'=>'bold','text'=>new RichLabel(\achbotMessage('legacy_buttons.my_info'))])
-        ]]],
+        Layout\title(new RichLabel(\achbotMessage('legacy_buttons.my_info'))),
         facts([
-            [\achbotMessage('customer_views.balance'),['type'=>'bold','text'=>$balance]],
-            [\achbotMessage('customer_views.identity'),R\copyValue((string)$actor)],
-            [\achbotMessage('customer_views.orders'),(string)$orders],
+            [\achbotMessage('customer_views.balance'),['type'=>'bold','text'=>Layout\quantity($balance)],true],
+            [\achbotMessage('customer_views.identity'),R\copyValue((string)$actor),true],
+            [\achbotMessage('customer_views.orders'),(string)$orders,true],
             [\achbotMessage('customer_views.name'),literal($name)],
-            [\achbotMessage('customer_views.username'),$handle],
+            [\achbotMessage('customer_views.username'),$handle,is_array($handle)],
             [\achbotMessage('customer_views.phone'),literal($phone)],
         ]),
     ];
@@ -51,8 +48,8 @@ function account(int $actor,string $name,string $username,string $balance,int $o
 function guides(array $rows,string $support,bool $hasChannel=false): ?array {
     $back=array_pop($rows);
     if (!$rows || ($back[0]['callback_data']??null)!=='mainMenu') return null;
-    $blocks=[R\heading(new RichLabel(\achbotMessage('customer_views.guides'))),
-        R\paragraph(\achbotMessage('customer_views.choose'))];
+    $blocks=[Layout\title(new RichLabel(\achbotMessage('customer_views.guides'))),
+        Layout\line(\achbotMessage('customer_views.choose'))];
     foreach ($rows as $index=>$row) {
         $url=$row[0]['url']??'';
         $title=$row[0]['text']??'';
@@ -61,7 +58,7 @@ function guides(array $rows,string $support,bool $hasChannel=false): ?array {
         $blocks[]=['type'=>'buttons','buttons'=>[['text'=>$hasChannel && $index===array_key_last($rows)
             ?new RichLabel($title):$title,'url'=>$url]]];
     }
-    if ($support!=='') $blocks[]=R\paragraph([new RichLabel(\achbotMessage('customer_views.support')),$support]);
+    if ($support!=='') $blocks[]=Layout\line([new RichLabel(\achbotMessage('customer_views.support')),$support]);
     return [$blocks,json_encode(['inline_keyboard'=>[$back]],JSON_THROW_ON_ERROR)];
 }
 
@@ -84,12 +81,11 @@ function credentialBlocks(string $primary,array $backups,array $configs): array 
         [trim(\achbotMessage('subscription.buy_helpers.build_links_and_send_qr.acc_text.2f530a8e37')),$configs]
     ] as [$label,$values]) {
         if (!$values) continue;
-        $inside[]=R\paragraph(['type'=>'bold','text'=>new RichLabel($label)]);
+        $cells=[Layout\cell(['type'=>'bold','text'=>new RichLabel($label)])];
         foreach ($values as $value) {
-            $inside[]=R\paragraph(copyable($value)
-                ?["\u{200E}",R\copyValue($value)]
-                :["\u{2066}",['type'=>'code','text'=>$value],"\u{2069}"]);
+            $cells[]=Layout\literalCell(copyable($value)?R\copyValue($value):['type'=>'code','text'=>$value]);
         }
+        $inside[]=Layout\compactRows($cells);
     }
     if ($inside) $blocks[]=['type'=>'details','summary'=>new RichLabel(\achbotMessage('customer_views.links')),
         'blocks'=>$inside];
@@ -100,21 +96,22 @@ function subscription(array $view,array $rows): ?array {
     foreach ([0,1] as $i)
         if (count($rows[$i]??[])!==2 || array_column($rows[$i],'callback_data')!==['wizwizch','wizwizch']) return null;
     if (count($rows)<3) return null;
+    $copyLogin=copyable($view['login']);
     $blocks=[facts([
         [\achbotMessage('customer_views.status'),new RichLabel($view['status'])],
-        [\achbotMessage('customer_views.login'),copyable($view['login'])?R\copyValue($view['login']):$view['login']],
-        [$rows[1][1]['text'],new RichLabel($rows[1][0]['text'])],
-        [$rows[0][1]['text'],new RichLabel($rows[0][0]['text'])],
+        [\achbotMessage('customer_views.login'),$copyLogin?R\copyValue($view['login']):$view['login'],$copyLogin],
+        [$rows[1][1]['text'],new RichLabel($rows[1][0]['text']),true],
+        [$rows[0][1]['text'],new RichLabel($rows[0][0]['text']),true],
         [\achbotMessage('customer_views.service'),$view['service']],
         [\achbotMessage('customer_views.category'),$view['category']],
         [\achbotMessage('legacy_buttons.plan_name'),$view['plan']],
     ])];
     if ($view['plan_warning'])
-        $blocks[]=R\paragraph(new RichLabel(\achbotMessage('subscription.account_details.get_order_status_text.label.ff02acf7a2')));
-    if ($view['notice']!=='') $blocks[]=R\paragraph(new RichLabel(literal($view['notice'])));
+        $blocks[]=Layout\line(new RichLabel(\achbotMessage('subscription.account_details.get_order_status_text.label.ff02acf7a2')));
+    if ($view['notice']!=='') $blocks[]=Layout\line(new RichLabel(literal($view['notice'])));
     array_push($blocks,...credentialBlocks($view['primary'],$view['backups'],$view['configs']));
     if ($view['change_hint'])
-        $blocks[]=R\paragraph(new RichLabel(literal(\achbotMessage('subscription.presentation.config_message.text.359fef2e2b'))));
+        $blocks[]=Layout\line(new RichLabel(literal(\achbotMessage('subscription.presentation.config_message.text.359fef2e2b'))));
     $actions=array_slice($rows,2);
     foreach ($actions as &$row) foreach ($row as &$button) {
         $action=$button['callback_data']??'';

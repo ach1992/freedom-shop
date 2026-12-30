@@ -830,7 +830,8 @@ def main():
                 enhanced=run(op,rich_customer=True,**route_args)
                 assert callbacks(plain)==callbacks(enhanced)==['selectPlan7_1_none','selectCategory1_2_none'],enhanced
                 card=next(e[1] for e in enhanced['events'] if e[0] in ('edit','send') and isinstance(e[1],dict))
-                assert [b['type'] for b in card['blocks']]==['heading','table','details'] and not card['is_rtl'],card
+                assert [b['type'] for b in card['blocks']]==['table','table','details'] and not card['is_rtl'],card
+                assert not card['blocks'][0]['is_bordered'] and card['blocks'][1]['is_bordered'],card
             for link in ('buy_plan_7_1','buy_ad_'+'a'*32+'_7_1'):
                 r=run('shortcut',text='/start '+link)
                 assert 'selectPlan7_1_none' in callbacks(r) and 'selectServer2_none' not in callbacks(r),r

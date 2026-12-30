@@ -227,6 +227,36 @@ before activation; real endpoint and device rendering remain separate
 acceptance evidence. No new database fields or installation flags are required. Visible migrations require
 their own approved design.
 
+### Cross-client Rich layout
+
+Use [CustomerLayout](../src/Presentation/CustomerLayout.php) for existing
+and new customer Rich views. Choose the element by its role at the source.
+Keep `is_rtl=false` so table columns and action rows keep their physical
+order. Staff reports retain their [own document order](#staff-admin-reports-and-policy-summaries).
+Leave stored templates, ordinary text and caller-supplied Rich documents intact.
+
+| Element | Placement |
+| --- | --- |
+| Persian heading, instruction, warning or description | Use a compact borderless single-column table with a right-aligned cell. Bold existing titles. Keep titleless views titleless and preserve native disclosure summaries. |
+| Fact pair | Send the value first and the right-aligned label second. Center short amounts, counts, limits, IDs and network codes. Right-align names, explanations and multi-line offer breakdowns. |
+| Date and time | Center in one cell. Put each on its own line between two LRM marks. Preserve local time and precision. Omit the timezone suffix. |
+| Standalone card, URL, address or configuration | Use one full-width left-aligned LTR cell per value. On multi-card invoices preserve source order and a separate copy target for each configured card line. Keep holder text separate. Preserve URL actions as buttons. |
+| Method rewards comparison | From the right, show payment method, gift and resulting credit. Center the two number columns and put the unit once in each numeric heading. Keep any conditions visible. |
+
+For Persian content, including mixed Latin runs, start each display line
+with LRM + RLI + RLM and close with RLM + PDI before the line break.
+Keep generated digits ASCII. Join a generated amount and unit with a
+nonbreaking space. Keep an LRM outside standalone copy buttons or code.
+Never insert display marks into clipboard values, URLs, IDs, credentials,
+operator copy or callback data. Preserve explicit emoji, Unicode alternatives,
+eligibility, action order and evidence. Measure the final blocks including
+marks, table rows and disclosure content before sending.
+
+Check Android, iOS and Desktop with narrow widths and large type.
+Exercise mixed Persian and Latin warnings, grouped amounts, date rollover,
+long links, multiple copy targets, Premium fallback, Back and stale actions.
+Compare clipboard bytes and returned markup separately from device rendering.
+
 ### Customer Home
 
 Set `rich_home_enabled` to true in the private presentation policy to opt
@@ -236,7 +266,7 @@ use the existing menu for the current actor. The single first-start welcome
 packet, notices carrying a keyboard and durable evidence keep their original
 contracts. Standalone Home has no menu heading or divider. It starts with the introduction on repeat start. A blank
 line separates its visible first paragraph (the slogan) from the initially
-closed details. Home navigation reuses that same slogan as a paragraph
+closed details. Home navigation reuses that same slogan in a borderless row
 without the details. A single paragraph stays visible in both views.
 Both variants keep the current actor's decimal Telegram ID
 as a native copy button in its own table. Check both the visible ID and
@@ -286,9 +316,6 @@ uses a different alternative. See [subscription expiry](#subscription-expiry-and
 ### Customer account, guides and subscription details
 
 Enable `rich_customer_enabled` separately from Home in the private bot policy.
-Home, account and guides use physical column order without document-wide
-RTL. In customer identity tables the value precedes its label, both cells
-align right and directional controls stay outside the clipboard payload.
 Account shows balance, a copyable numeric ID, counts, name, username and
 a phone row in the same table. Copy the bare username only if present. Preserve masking and verification
 status, including the unregistered state. Guides keep configured link labels, order and destinations as

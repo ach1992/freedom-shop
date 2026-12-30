@@ -3,9 +3,8 @@ declare(strict_types=1);
 namespace AchBot\Presentation\Commerce;
 
 use AchBot\Presentation\AdminRich as R;
-use function AchBot\Presentation\Customer\factTable as table;
+use AchBot\Presentation\CustomerLayout as Layout;
 use AchBot\Presentation\HomeIntro;
-use AchBot\Presentation\Text;
 use AchBot\Telegram\Presentation\RichLabel;
 use AchBot\Telegram\Response;
 
@@ -40,9 +39,6 @@ function marked(string $html): string|array|RichLabel {
     return [new RichLabel($m[1]),' ',content($m[2])];
 }
 function bold(mixed $value): array {return ['type'=>'bold','text'=>$value];}
-function row(mixed $label,mixed $value): array {
-    return [R\customerCell($value),R\customerCell($label)];
-}
 /** One bot-owned template at a time. A newline, colon or fake label in
  * an escaped name can never introduce a new row. */
 function pair(string $html): array {
@@ -51,16 +47,13 @@ function pair(string $html): array {
 }
 function fact(string $html,bool $emphasis=false,bool $numeric=false): array {
     [$label,$value]=pair($html);
-    if ($numeric) $value=number($value);
+    if ($numeric) $value=Layout\quantity($value);
     $value=content($value);
-    return row($label,$emphasis?bold($value):$value);
-}
-function number(string $value): string {
-    return preg_replace_callback('/\A[0-9][0-9,.]*/',static fn($m)=>Text\isolateLtr($m[0]),$value);
+    return Layout\row($label,$emphasis?bold($value):$value,$numeric);
 }
 function description(string $html): array {
     [$summary,$value]=pair($html);
-    return ['type'=>'details','summary'=>$summary,'blocks'=>[R\paragraph(content($value))]];
+    return ['type'=>'details','summary'=>$summary,'blocks'=>[Layout\line(content($value))]];
 }
 function units(string $lines): array {
     if ($lines==='') return [];
@@ -70,10 +63,10 @@ function plan(string $title,array $context,string $units,array $prices,string $o
     return document(static function() use($title,$context,$units,$prices,$offer,$gifts,$condition,$description) {
         $cells=[...array_map(__NAMESPACE__.'\\fact',$context),...units($units)];
         foreach ($prices as $i=>$price) $cells[]=fact($price,$i===array_key_last($prices),true);
-        $blocks=[R\heading(marked($title)),table($cells)];
-        if ($offer!=='') $blocks[]=R\paragraph(marked($offer));
-        if ($gifts!=='') foreach (explode("\n",$gifts) as $gift) $blocks[]=R\paragraph(marked($gift));
-        if ($condition!=='') $blocks[]=R\paragraph(marked($condition));
+        $blocks=[Layout\title(marked($title)),Layout\facts($cells)];
+        if ($offer!=='') $blocks[]=Layout\line(marked($offer));
+        if ($gifts!=='') foreach (explode("\n",$gifts) as $gift) $blocks[]=Layout\line(marked($gift));
+        if ($condition!=='') $blocks[]=Layout\line(marked($condition));
         if ($description!=='') $blocks[]=description($description);
         return $blocks;
     });
@@ -88,13 +81,13 @@ function trial(string $title,string $terms,bool $stock,bool $timed): ?array {
             $pair=explode(': ',$line,2);
             if (count($pair)!==2) throw new \UnexpectedValueException();
             [$label,$value]=$pair;
-            if ($i<2) $value=bold(content(number($value)));
-            elseif ($timed) $value=implode("\n",array_map(Text\isolateLtr(...),explode(' ',$value)));
-            else $value=content($value);
-            $cells[]=row(marked($label),$value);
+            $label=marked($label);
+            if ($i<2) $cells[]=Layout\row($label,bold(content(Layout\quantity($value))),true);
+            elseif ($timed) $cells[]=[Layout\deadline($value),Layout\cell($label)];
+            else $cells[]=Layout\row($label,content($value));
         }
-        return [R\heading($stock?marked($match[1]):content($match[1])),
-            table([$cells[0],$cells[1]]),table([$cells[2]]),R\paragraph(marked($lines[4]))];
+        return [Layout\title($stock?marked($match[1]):content($match[1])),
+            Layout\facts([$cells[0],$cells[1]]),Layout\facts([$cells[2]]),Layout\line(marked($lines[4]))];
     });
 }
 
@@ -114,7 +107,7 @@ function transmit(?array &$rich,string $html,callable $request): mixed {
 
 function subject(array $quote): array {
     return ($quote['order_id']??0)>0 && ($quote['remark']??'')!==''
-        ?[row(new RichLabel(\achbotMessage('customer_views.login')),(string)$quote['remark'])]:[];
+        ?[Layout\row(new RichLabel(\achbotMessage('customer_views.login')),(string)$quote['remark'],true)]:[];
 }
 function order(string $title,array $quote,array $context,string $plan,string $quantity,string $units,
     array $offers,array $prices,?array $methods,string $description,string $prompt): ?array {
@@ -122,31 +115,31 @@ function order(string $title,array $quote,array $context,string $plan,string $qu
         $cells=[...subject($quote),...array_map(__NAMESPACE__.'\\fact',$context),fact($plan)];
         if ($quantity!=='') $cells[]=fact($quantity,numeric:true);
         array_push($cells,...units($units));
-        $blocks=[R\heading(marked($title)),table($cells)];
-        foreach ($offers as $offer) $blocks[]=R\paragraph(marked($offer));
+        $blocks=[Layout\title(marked($title)),Layout\facts($cells)];
+        foreach ($offers as $offer) $blocks[]=Layout\line(marked($offer));
         if ($description!=='') $blocks[]=description($description);
         $money=[];
         foreach ($prices as $i=>$line) {
             if ($methods!==null && $i===array_key_last($prices)) break;
             $money[]=fact($line,$methods===null && $i===array_key_last($prices),true);
         }
-        if ($money) $blocks[]=table($money);
+        if ($money) $blocks[]=Layout\facts($money);
         if ($methods!==null) {
             if (!$methods) throw new \UnexpectedValueException();
-            $blocks[]=R\paragraph(content(\achbotMessage('payment.discounts.method_offer_heading')));
+            $blocks[]=Layout\line(content(\achbotMessage('payment.discounts.method_offer_heading')));
             $rows=[];
             foreach ($methods as [$method,$amount,$tail,$savings]) {
-                $value=[bold(content(number($amount)))];
+                $value=[bold(content(Layout\quantity($amount)))];
                 if ($tail!=='') $value[]=content($tail);
                 foreach ($savings as $line) {
                     [$label,$amountSaved]=pair($line);
-                    array_push($value,"\n",$label,': ',content(number($amountSaved)));
+                    array_push($value,"\n",$label,': ',content(Layout\quantity($amountSaved)));
                 }
-                $rows[]=row(new RichLabel($method),$value);
+                $rows[]=Layout\row(new RichLabel($method),$value,$tail==='' && !$savings);
             }
-            $blocks[]=table($rows);
+            $blocks[]=Layout\facts($rows);
         }
-        $blocks[]=R\paragraph(marked($prompt));
+        $blocks[]=Layout\line(marked($prompt));
         return $blocks;
     });
 }
@@ -158,7 +151,7 @@ function simple(array $view,string $body): ?array {
         $q=$view['quote'];$blocks=[];$cells=subject($q);
         if (!$cells) {
             $plan=$view['plan'];
-            $cells[]=row(new RichLabel(\achbotMessage('legacy_buttons.plan_name')),
+            $cells[]=Layout\row(new RichLabel(\achbotMessage('legacy_buttons.plan_name')),
                 \AchBot\Telegram\Presentation\Authored::rich($plan['title'],
                     \AchBot\Telegram\Presentation\Authored::get('plan',(int)$plan['id'])));
         }
@@ -170,11 +163,11 @@ function simple(array $view,string $body): ?array {
             $prompt=$pieces[1]??'';
             if (!preg_match('~\A<b>([^<]+)</b>\n([^:]+): (.+)\z~u',$pieces[0],$m))
                 throw new \UnexpectedValueException();
-            $blocks[]=R\heading(marked($m[1]));
-            $cells[]=row(marked($m[2]),bold(content(number($m[3]))));
+            $blocks[]=Layout\title(marked($m[1]));
+            $cells[]=Layout\row(marked($m[2]),bold(content(Layout\quantity($m[3]))),true);
         }
-        $blocks[]=table($cells);
-        if ($prompt!=='') $blocks[]=R\paragraph(marked($prompt));
+        $blocks[]=Layout\facts($cells);
+        if ($prompt!=='') $blocks[]=Layout\line(marked($prompt));
         return $blocks;
     });
 }

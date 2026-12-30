@@ -124,6 +124,16 @@ function isMenuBody(object $message): bool {
     return $profile && $wallet;
 }
 
+/** Accept the original paragraph and its single-cell presentation. Neither
+ * can substitute for the separate two-cell identity or an action row. */
+function introLine(mixed $block): bool {
+    if (($block->type??null)==='paragraph') return true;
+    $cells=$block->cells??null;
+    return ($block->type??null)==='table' && empty($block->is_bordered) &&
+        is_array($cells) && count($cells)===1 && is_array($cells[0]??null) && count($cells[0])===1 &&
+        isset($cells[0][0]->text) && ($cells[0][0]->align??null)==='right';
+}
+
 /** Home owns a disposable body, never a nested CTA or an inline keyboard
  * attached to an unrelated report. Two permanent actions identify the menu. */
 function bodyActions(object $message): ?array {
@@ -132,9 +142,9 @@ function bodyActions(object $message): ?array {
     // Previously sent Home menus may still carry their heading.
     $headed=($blocks[0]->type??null)==='heading';
     $at=$headed?1:0;
-    while (($blocks[$at]->type??null)==='paragraph') $at++;
+    while (introLine($blocks[$at]??null)) $at++;
     if (($blocks[$at]->type??null)==='details') {
-        foreach ($blocks[$at]->blocks??[] as $child) if (($child->type??null)!=='paragraph') return null;
+        foreach ($blocks[$at]->blocks??[] as $child) if (!introLine($child)) return null;
         $at++;
     }
     if (($blocks[$at]->type??null)==='table') {
