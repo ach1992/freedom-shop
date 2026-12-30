@@ -617,7 +617,10 @@ function achbotGroupView(mysqli $db,array $e,int $actor,int $primary,int $now): 
         $lines[]=$children?achbotConditionTreeNegationSummary(achbotPromoGuideGroupMeaning($node['kind']),$node):achbotMessage($nested?'payment.customer_groups.group_empty':'payment.customer_groups.empty_root');
         $offset=$e['page'];
         foreach (array_slice($children,$offset,20,true) as $i=>$child) {
-            $lines[]=\AchBot\Presentation\AdminRich\conditionPrefix(($i+1).'. ').(isset($e['campaign_stage_parent'])?implode(' / ',achbotCampaignStageConditionLabel($child,$e['campaign_stage_parent']['campaign_parent']['draft']['stages']??[])):achbotGroupLeafLabel($child));
+            $label=isset($e['campaign_stage_parent'])?\AchBot\Presentation\AdminRich\joinText(' / ',
+                achbotCampaignStageConditionLabel($child,$e['campaign_stage_parent']['campaign_parent']['draft']['stages']??[]))
+                :achbotGroupLeafLabel($child);
+            $lines[]=\AchBot\Presentation\AdminRich\joinText('',[\AchBot\Presentation\AdminRich\conditionPrefix(($i+1).'. '),$label]);
             $add(achbotMessage('payment.customer_groups.condition_number',['number'=>$i+1]),'condition_'.$i);
         }
         if ($offset>0) $add(achbotMessage('payment.customer_groups.previous_page'),'treepage_'.max(0,$offset-20));

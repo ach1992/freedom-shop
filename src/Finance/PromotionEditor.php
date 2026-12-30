@@ -606,6 +606,12 @@ function achbotPromotionEditorLabel(string $s,int $length=55): string {
 }
 /** Fit a literal display value only, before HTML escaping. Stored values,
  * search predicates and approval revisions always keep the original text. */
+function achbotPromotionSummaryTitle(array $row,string $suffix): string|array {
+    if (!isset($row['title'])) return achbotPromotionLiteralExcerpt((string)$row['hash_id'],120).$suffix;
+    return Authored::display($row['title'],Authored::get('promotion',(int)$row['id']),
+        suffix:$suffix,visible:achbotPromotionLiteralExcerpt($row['title'],120));
+}
+
 function achbotPromotionLiteralExcerpt(string $s,int $length): string {
     if ($length<=0) return '';
     return mb_strlen($s)>$length?mb_substr($s,0,$length-1).'…':$s;

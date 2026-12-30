@@ -1753,6 +1753,24 @@ $shownParts=$rendered['rich_message']['blocks'][0]['text'];
 requireSame(['104','901'],array_column($shownParts,'custom_emoji_id'),'bound title survives number and display limit');
 requireSame(['☑️','✅'],array_column($shownParts,'alternative_text'),'automatic pack alternative and operator original');
 unset($achbotTelegramPresentation['rich_label_icons']);
+require_once __DIR__.'/../src/Broadcast/ComposerRoutes.php';
+$s1=['key'=>str_repeat('a',32),'message'=>['title'=>$mixed,'title_emoji'=>$selected],'conditions'=>null];
+$s2=['key'=>str_repeat('b',32),'message'=>['title'=>$mixed,'title_emoji'=>$selected],
+    'conditions'=>['kind'=>'stage_ack','stage'=>$s1['key']]];
+$referenced=achbotCampaignStageConditionLabel($s2['conditions'],[$s1,$s2]);
+$dependents=achbotCampaignStageDependentLabels($s1['key'],[$s1,$s2]);
+$referenceLines=AdminRich\joinText("\n",[...$referenced,...$dependents]);
+$summary=achbotPromotionSummaryTitle(['id'=>0,'title'=>'✅ '.str_repeat('a',150)],' — 120 ✅');
+$hashTitle=achbotPromotionSummaryTitle(['id'=>0,'hash_id'=>'✅ hash'],' — 120 ✅');
+requireSame('✅ hash — 120 ✅',$hashTitle,'missing title has only literal code');
+$refs=['rich_message'=>AdminRich\document([AdminRich\paragraph($referenceLines),AdminRich\paragraph($summary),
+    AdminRich\paragraph($hashTitle)])];
+$blocks=prepare('sendRichMessage',$refs)['rich_message']['blocks'];
+requireSame(['104','901','104','901'],array_column($blocks[0]['text'],'custom_emoji_id'),'related titles retain exact selections');
+requireSame(['104'],array_column($blocks[1]['text'],'custom_emoji_id'),'topup title alone receives automatic selection');
+requireSame(true,str_contains(json_encode($blocks,JSON_UNESCAPED_UNICODE),'…'),'long title keeps clipping');
+requireSame(true,str_contains(json_encode($blocks,JSON_UNESCAPED_UNICODE),' — 120 ✅'),'financial suffix preserved');
+requireSame(json_encode($refs),json_encode(prepare('sendRichMessage',$refs,false)),'plain stage references');
 $achbotTelegramPresentation['premium_emoji_ids']+=['👥'=>'314','⚠️'=>'315'];
 $estimate=achbotPromotionPreviewLiteral(achbotMessageHtml('payment.promotions.wallet_estimate',['count'=>'12']));
 $warning=achbotMessage('payment.campaigns.stage_expired_offer_warning');

@@ -9,10 +9,8 @@ function achbotCampaignStageLabel(array $s,int $i): string {
     return '#'.($i+1).' — '.achbotBroadcastWorkingTitle($s['message']);
 }
 function achbotCampaignStageHeading(array $s,int $i,string $suffix=''): string|array {
-    $title=\AchBot\Telegram\Presentation\Authored::rich(achbotBroadcastWorkingTitle($s['message']),$s['message']['title_emoji']??[]);
-    if (is_string($title)) return achbotCampaignStageLabel($s,$i).$suffix;
-    if ($suffix!=='') $title[]=$suffix;
-    return ['#'.($i+1).' — ',...$title];
+    return \AchBot\Telegram\Presentation\Authored::display(achbotBroadcastWorkingTitle($s['message']),
+        $s['message']['title_emoji']??[],'#'.($i+1).' — ',$suffix);
 }
 function achbotCampaignStageUnitLabel(string $unit): string {
     return match($unit) {
@@ -33,17 +31,22 @@ function achbotCampaignStageTimingLabel(array $t): string {
 function achbotCampaignStageConditionLabel(?array $c,array $stages): array {
     if ($c===null) return [achbotMessage('payment.campaigns.stage_no_condition')];
     $names=[];
-    foreach ($stages as $i=>$s) $names[$s['key']]=achbotCampaignStageLabel($s,$i);
-    $lines=achbotGroupTreeLines($c);
     foreach (achbotCampaignStageReferences($c) as $key)
-        $names[$key]??=achbotMessage('payment.campaigns.stage_reference_unresolved');
-    foreach ($names as $key=>$label) $lines=array_map(static fn($line)=>str_replace($key,$label,$line),$lines);
-    return $lines;
+        $names[$key]=achbotMessage('payment.campaigns.stage_reference_unresolved');
+    foreach ($stages as $i=>$s) if (isset($names[$s['key']])) $names[$s['key']]=achbotCampaignStageHeading($s,$i);
+    $lines=achbotGroupTreeLines($c);
+    if (!$names) return $lines;
+    // Replace each generated stage key once. A title can itself contain a key.
+    return array_map(static function(string $line) use($names): string|array {
+        $parts=preg_split('/([a-f0-9]{32})/D',$line,-1,PREG_SPLIT_DELIM_CAPTURE);
+        foreach ($parts as $i=>$part) if ($i%2===1) $parts[$i]=$names[$part]??$part;
+        return Rich\joinText('',$parts);
+    },$lines);
 }
 function achbotCampaignStageDependentLabels(string $key,array $stages): array {
     $labels=[];
     foreach ($stages as $i=>$other) if (in_array($key,achbotCampaignStageReferences($other['conditions']),true))
-        $labels[]=achbotCampaignStageLabel($other,$i);
+        $labels[]=achbotCampaignStageHeading($other,$i);
     return $labels;
 }
 function achbotCampaignStageDependencyReview(string $key,array $stages,bool $includeLabels=true): array {
@@ -98,7 +101,7 @@ function achbotCampaignStageListView(mysqli $db,array $e,int $now): array {
         $terminal=in_array($state,['finished','ended','archived'],true);
         $blocks[]=Rich\heading(achbotCampaignStageHeading($s,$i));
         $blocks[]=Rich\paragraph(achbotCampaignStageTimingLabel($s['timing']));
-        $blocks[]=Rich\paragraph(implode("\n",achbotCampaignStageConditionLabel($s['conditions'],$stages)));
+        $blocks[]=Rich\paragraph(Rich\joinText("\n",achbotCampaignStageConditionLabel($s['conditions'],$stages)));
         if ($n['screen']==='campaign_stage_remove') {
             $blocks[]=Rich\catalogParagraph(achbotMessage('payment.campaigns.stage_remove_note'));
             if (!$terminal) $add(achbotMessage('payment.customer_groups.remove_confirm_button'),'stage_remove_confirm');
@@ -216,7 +219,7 @@ function achbotCampaignStageComposerView(mysqli $db,array $e,int $now): ?array {
     if ($screen==='home') {
         $blocks=achbotBroadcastWorkingSummary($db,$e['draft'],$now,null,achbotMessage('payment.campaigns.stage_once'));
         $blocks[]=Rich\paragraph(achbotCampaignStageTimingLabel($t).' — '.achbotMessage('payment.campaigns.stage_admission_window').': '.achbotPromotionDurationLabel($t['grace_seconds']));
-        $blocks[]=Rich\paragraph(implode("\n",achbotCampaignStageConditionLabel($s['conditions'],$e['campaign_parent']['draft']['stages']??[])));
+        $blocks[]=Rich\paragraph(Rich\joinText("\n",achbotCampaignStageConditionLabel($s['conditions'],$e['campaign_parent']['draft']['stages']??[])));
         foreach (achbotCampaignStageDependencyReview($s['key'],$e['campaign_parent']['draft']['stages']??[],false) as $line)
             $blocks[]=Rich\paragraph($line);
         foreach (['title'=>achbotMessage('broadcast.composer.title'),'content'=>achbotMessage('broadcast.composer.content'),'audience'=>achbotMessage('broadcast.composer.audience'),'purpose'=>achbotMessage('broadcast.composer.purpose')] as $a=>$label) $add($label,$a);

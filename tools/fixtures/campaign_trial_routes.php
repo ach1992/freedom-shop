@@ -14,7 +14,7 @@ $publicMarkup=achbotBroadcastButtonMarkup($publicJob,'fixturebot');
 $db->query("UPDATE send_list SET button_definition='$publicDefinition' WHERE id=42");
 $db->query("UPDATE bc_messages SET reply_markup='".$db->real_escape_string($publicMarkup)."' WHERE broadcast_id=42");
 function achbotWebhookIngressAuthenticated(): bool {return true;}
-function achbotAvailablePlans(...$args): array {return [['id'=>7,'category_title'=>'category','title'=>'plan']];}
+function achbotAvailablePlans(...$args): array {return [['id'=>7,'catid'=>3,'category_title'=>'category','title'=>'plan']];}
 function alert($message,$modal=false): void {$GLOBALS['test_alerts'][]=$message;}
 function sendMessage($text,$keyboard=null,$parse='HTML'): object {
     $GLOBALS['test_sent'][]=['text'=>$text,'keyboard'=>json_decode($keyboard,true)];

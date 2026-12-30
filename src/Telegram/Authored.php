@@ -108,8 +108,24 @@ final class Authored {
         return [$value,$bound?['hash'=>hash('sha256',$value),'icons'=>$bound]:[]];
     }
 
+    /** Project only a managed field, never a reference number, financial
+     * amount or condition attached to it. Clip against the original binding. */
+    public static function display(string $value,array $meta,string $prefix='',string $suffix='',?string $visible=null): string|array {
+        $visible??=$value;
+        if ($visible!==$value) {
+            $end=str_ends_with($visible,'…')?substr($visible,0,-strlen('…')):$visible;
+            if (!str_starts_with($value,$end)) return $prefix.$visible.$suffix;
+            $meta=self::clip($value,$meta,$visible,strlen($end));
+        }
+        $rich=self::rich($visible,$meta);
+        if (is_string($rich)) return $prefix.$rich.$suffix;
+        if ($prefix!=='') array_unshift($rich,RichLabel::catalog($prefix));
+        if ($suffix!=='') $rich[]=$suffix;
+        return $rich;
+    }
+
     /** Translate explicit offsets to a truncated display-only prefix. */
-    public static function clip(string $source,array $meta,string $visible,int $bytes): array {
+    private static function clip(string $source,array $meta,string $visible,int $bytes): array {
         $icons=[];
         foreach (self::spans($source,$meta) as [$at,$glyph,$id])
             if ($at+strlen($glyph)<=$bytes) $icons[$at]=$id;

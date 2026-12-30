@@ -12,8 +12,7 @@ require_once __DIR__.'/AdminRich.php';
 /** Keep the ID suffix out of the authored title and its position map. */
 function namedMetric(string $kind,int $id,string $name): string|array {
     $suffix=' (#'.$id.')';
-    $label=Authored::rich($name,Authored::get($kind,$id));
-    return is_array($label)?[...$label,$suffix]:$name.$suffix;
+    return Authored::display($name,Authored::get($kind,$id),suffix:$suffix);
 }
 
 /** The three approved admin overviews share a native Rich block projection.

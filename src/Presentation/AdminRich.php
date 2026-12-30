@@ -23,6 +23,17 @@ function reportHeading(string $label,string $suffix): array {
     return heading([new RichLabel($label),$suffix],1);
 }
 function paragraph(string|array|RichLabel $text): array {return ['type'=>'paragraph','text'=>$text];}
+/** Concatenate RichText lists without flattening the selected spans. */
+function joinText(string $separator,array $parts): string|array {
+    if (!array_filter($parts,'is_array')) return implode($separator,$parts);
+    $out=[];
+    foreach ($parts as $part) {
+        if ($out && $separator!=='') $out[]=$separator;
+        if (is_array($part)) array_push($out,...$part);
+        elseif ($part!=='') $out[]=$part;
+    }
+    return $out;
+}
 function catalogParagraph(string|array|RichLabel $text): array {
     return paragraph(RichLabel::catalog($text));
 }

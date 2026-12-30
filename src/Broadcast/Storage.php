@@ -29,17 +29,7 @@ function achbotBroadcastTitleIcons(array $job): array {
     return $job['title_emoji']??Authored::get('broadcast',(int)($job['id']??0));
 }
 function achbotBroadcastRichTitle(array $job,string $prefix='',?string $visible=null): string|array {
-    $title=(string)$job['title'];
-    $visible??=$title;
-    $meta=achbotBroadcastTitleIcons($job);
-    if ($visible!==$title) {
-        $end=str_ends_with($visible,'…')?substr($visible,0,-strlen('…')):$visible;
-        if (!str_starts_with($title,$end)) return $prefix.$visible;
-        $meta=Authored::clip($title,$meta,$visible,strlen($end));
-    }
-    $parts=Authored::rich($visible,$meta);
-    if (is_string($parts)) return $prefix.$parts;
-    return $prefix===''?$parts:[$prefix,...$parts];
+    return Authored::display((string)$job['title'],achbotBroadcastTitleIcons($job),$prefix,visible:$visible);
 }
 
 /** Transfer only the selected title at the same transaction boundary as

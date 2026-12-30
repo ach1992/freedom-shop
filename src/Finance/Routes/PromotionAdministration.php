@@ -86,7 +86,8 @@ function achbotPromotionPagedView(mysqli $db,string $mode,int $page,?string $sea
             $benefit=$terms===null?achbotMessage('payment.promotions.guide_unset'):
                 (isset($terms['config']['benefit_pattern'])?achbotBenefitPatternSummary(['config'=>$terms['config']]):
                     number_format((int)$r['amount']).($r['type']==='percent'?'%':achbotMessage('labels.currency_toman_suffix')));
-            $blocks[]=\AchBot\Presentation\AdminRich\paragraph(achbotPromotionLiteralExcerpt($name,120).' — '.$benefit.' — '.achbotMessage('payment.promotions.priority').': '.(int)$r['priority']);
+            $blocks[]=\AchBot\Presentation\AdminRich\paragraph(achbotPromotionSummaryTitle($r,
+                ' — '.$benefit.' — '.achbotMessage('payment.promotions.priority').': '.(int)$r['priority']));
         }
     }
     $prefix=$token!==null?'promoSearchPage_'.$token.'_':($archived?'promoArchive_':'promoList_').$mode.'_';
@@ -176,6 +177,16 @@ function achbotPromotionDependencyReferenceLabel(array $ref): string {
     $kind=isset($ref['campaign_id'])?achbotMessage('payment.campaigns.stages'):achbotPromotionKindLabel($ref['kind']);
     return \AchBot\Presentation\Text\namedReference((int)$ref['id'],$kind.' — '.$ref['title']);
 }
+function achbotPromotionDependencyRichLine(array $ref): string|array {
+    $label=achbotPromotionDependencyReferenceLabel($ref);
+    $suffix=' — '.achbotPromotionDependencyReferenceStatus($ref);
+    if (!empty($ref['literal_title']) || $ref['title']==='') return $label.$suffix;
+    $meta=isset($ref['template_id'])
+        ?\AchBot\Telegram\Presentation\Authored::get('broadcast',(int)$ref['template_id'])
+        :\AchBot\Telegram\Presentation\Authored::get('promotion',(int)$ref['id']);
+    return \AchBot\Telegram\Presentation\Authored::display($ref['title'],$meta,
+        substr($label,0,-strlen($ref['title'])),$suffix);
+}
 function achbotPromotionDependencyReferenceStatus(array $ref): string {
     return $ref['future']?achbotMessage('payment.promotions.dependency_future'):achbotMessage('payment.promotions.dependency_historical');
 }
@@ -183,11 +194,11 @@ function achbotPromotionDependencyView(mysqli $db,int $id,int $page): array {
     $s=achbotSegmentAdminRecord($db,$id,time());
     if (!$s) throw new DomainException('promotion_missing');
     $deps=achbotPromotionSegmentDependencies($db,$id,time());$refs=$deps['references'];
-    $rows=[];$blocks=[\AchBot\Presentation\AdminRich\heading(achbotMessage('payment.promotions.dependencies').' — '.$s['title'],1)];
+    $rows=[];$blocks=[\AchBot\Presentation\AdminRich\heading(\AchBot\Telegram\Presentation\Authored::display($s['title'],[],achbotMessage('payment.promotions.dependencies').' — '),1)];
     foreach (achbotPromotionDependencyLines($deps) as $line) $blocks[]=\AchBot\Presentation\AdminRich\paragraph($line);
     foreach (array_slice($refs,$page*20,20) as $ref) {
         $label=achbotPromotionDependencyReferenceLabel($ref);
-        $blocks[]=\AchBot\Presentation\AdminRich\paragraph($label.' — '.achbotPromotionDependencyReferenceStatus($ref));
+        $blocks[]=\AchBot\Presentation\AdminRich\paragraph(achbotPromotionDependencyRichLine($ref));
         $action='promoDO_'.$id.'_'.$page.'_'.$ref['kind'].'_'.$ref['id'];
         $rows[]=[achbotPromotionButton(achbotPromotionEditorLabel($label,64),$action)];
     }
@@ -204,7 +215,7 @@ function achbotPromotionGroupStateView(mysqli $db,int $id,bool $restore,int $now
     if (!$s || $s['archived']!==$restore || ($revision!==null && !hash_equals(substr($s['revision'],0,24),$revision)))
         throw new DomainException('promotion_editor_stale');
     $deps=achbotPromotionSegmentDependencies($db,$id,$now);
-    $title=achbotMessage($restore?'payment.customer_groups.restore':'payment.customer_groups.archive').' — '.$s['title'];
+    $title=\AchBot\Telegram\Presentation\Authored::display($s['title'],[],achbotMessage($restore?'payment.customer_groups.restore':'payment.customer_groups.archive').' — ');
     $lines=achbotPromotionDependencyLines($deps);
     $lines[]=achbotMessage($restore?'payment.promotions.restore_group_note':'payment.promotions.archive_group_note');
     $sections=[['heading'=>$title,'lines'=>$lines]];
@@ -212,7 +223,7 @@ function achbotPromotionGroupStateView(mysqli $db,int $id,bool $restore,int $now
         $sections[0]['lines'][]=achbotMessage('payment.customer_groups.dependency_pages');
         $references=[];
         foreach ($deps['references'] as $ref)
-            $references[]=achbotPromotionDependencyReferenceLabel($ref).' — '.achbotPromotionDependencyReferenceStatus($ref);
+            $references[]=achbotPromotionDependencyRichLine($ref);
         $sections[]=['heading'=>achbotMessage('payment.promotions.dependencies'),'lines'=>$references];
     }
     $rows=[
