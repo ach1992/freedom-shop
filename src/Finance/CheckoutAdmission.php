@@ -804,6 +804,34 @@ function achbotCheckoutAdmissionPlanLocked(mysqli $db,array $pay,string $method)
     return ['request'=>$q,'target'=>$target];
 }
 
+/** Raised only at the read-only promotion check, before command creation,
+ * funding, receipt reservation or any commit attempt. */
+final class AchbotPromotionSnapshotConflict extends RuntimeException {
+    public function __construct(public readonly int $payId,Throwable $cause) {
+        parent::__construct('promotion_snapshot_conflict',0,$cause);
+    }
+}
+
+/** A quota edit can commit after the required range snapshot but before
+ * admission reaches the rule. Only a confirmed rollback at that specific
+ * read boundary permits one fresh owner/pay/policy check. Keep the original
+ * subject observation and dispatch lease outside this local transaction. */
+function achbotCheckoutAdmissionTransaction(mysqli $db,string $beginError,Closure $local): array {
+    $retryPayId=null;
+    while (true) {
+        if (!achbotAddonBeginRangeTransaction($db)) throw new RuntimeException($beginError);
+        try {
+            return $local($retryPayId);
+        } catch (AchbotPromotionSnapshotConflict $conflict) {
+            if (!$db->rollback() || $retryPayId!==null) throw $conflict->getPrevious();
+            $retryPayId=$conflict->payId;
+        } catch (Throwable $e) {
+            $db->rollback();
+            throw $e;
+        }
+    }
+}
+
 /** First admission repeats all local checks under the actual money lock.
  * A preliminary observation never confers permission to issue. */
 function achbotCheckoutAdmitDraftLocked(mysqli $db,array $pay,string $method,?array $subject=null,?string $network=null): ?int {
@@ -822,7 +850,13 @@ function achbotCheckoutAdmitDraftLocked(mysqli $db,array $pay,string $method,?ar
     if (($subject['pay_id']??null)!==$id || ($subject['hash']??null)!==$pay['hash_id']) $subject=null;
     if ($q['kind']==='RENEW' || achbotPromotionHasSubjectConditions($q))
         achbotServiceSubjectContextLocked($db,$uid,$q,$target,$subject,true,achbotPromotionHasSubjectConditions($q));
-    $facts=achbotDiscountRevalidateLocked($db,$pay,$q);
+    try {
+        $facts=achbotDiscountRevalidateLocked($db,$pay,$q);
+    } catch (AchbotProviderStorageException|mysqli_sql_exception $e) {
+        $errno=$e instanceof AchbotProviderStorageException?$e->sqlErrno:(int)$e->getCode();
+        if ($errno!==1020) throw $e;
+        throw new AchbotPromotionSnapshotConflict($id,$e);
+    }
     if (isset($q['policy']['service_reward'])) {
         $rewardPlan=achbotProviderRow($db,'SELECT * FROM server_plans WHERE id=? FOR UPDATE','i',[$q['plan_id']]);
         if (!$rewardPlan) throw new DomainException('discount_quote_changed');
@@ -923,44 +957,47 @@ function achbotCheckoutWallet(mysqli $db,string $hash,int $actor,array $states):
     // admissions revalidate under owner/pay locks and RR.
     $subject=achbotCheckoutSubjectObservation($db,$actor,$hash,'wallet');
     try {
-        if (!achbotAddonBeginRangeTransaction($db)) throw new RuntimeException('checkout_wallet_begin');
-        $owner=achbotWalletLockOwnerLocked($db,$actor);
-        $s=achbotProviderStatement($db,'SELECT * FROM pays WHERE hash_id=? AND user_id=? LIMIT 2 FOR UPDATE','si',[$hash,$actor]);
-        $rows=$s->get_result()->fetch_all(MYSQLI_ASSOC);$s->close();
-        $pay=count($rows)===1?$rows[0]:null;
-        $mode=$pay?achbotCheckoutMode($pay):null;
-        if ($mode===null || $mode==='topup')
-            throw new DomainException('checkout_draft_unavailable');
-        $id=(int)$pay['id'];
-        $attempt=achbotProviderRow($db,'SELECT * FROM payment_attempts WHERE pay_row_id=? FOR UPDATE','i',[$id]);
-        if ($attempt) throw new DomainException('checkout_original_attempt_conflict');
-        if ($pay['checkout_operation_id']!==null && $pay['state']==='paid_with_wallet') {
-            [$op]=achbotCheckoutOriginalCommandLocked($db,$pay);
-            if (($op['resolution_kind']??null)!==null) {
+        return achbotCheckoutAdmissionTransaction($db,'checkout_wallet_begin',static function(?int $retryPayId)
+            use($db,$actor,$hash,$subject): array {
+            $owner=achbotWalletLockOwnerLocked($db,$actor);
+            $s=achbotProviderStatement($db,'SELECT * FROM pays WHERE hash_id=? AND user_id=? LIMIT 2 FOR UPDATE','si',[$hash,$actor]);
+            $rows=$s->get_result()->fetch_all(MYSQLI_ASSOC);$s->close();
+            $pay=count($rows)===1?$rows[0]:null;
+            $mode=$pay?achbotCheckoutMode($pay):null;
+            if ($mode===null || $mode==='topup')
+                throw new DomainException('checkout_draft_unavailable');
+            $id=(int)$pay['id'];
+            if ($retryPayId!==null && $id!==$retryPayId) throw new DomainException('checkout_draft_unavailable');
+            $attempt=achbotProviderRow($db,'SELECT * FROM payment_attempts WHERE pay_row_id=? FOR UPDATE','i',[$id]);
+            if ($attempt) throw new DomainException('checkout_original_attempt_conflict');
+            if ($pay['checkout_operation_id']!==null && $pay['state']==='paid_with_wallet') {
+                [$op]=achbotCheckoutOriginalCommandLocked($db,$pay);
+                if (($op['resolution_kind']??null)!==null) {
+                    $db->rollback();
+                    return ['status'=>'request_invalidated','wallet'=>$owner['wallet'],'price'=>(int)$pay['price']];
+                }
+                if (achbotServiceFundLocked($db,$actor,(int)$op['id'])!=='already_funded')
+                    throw new RuntimeException('checkout_wallet_projection_invalid');
                 $db->rollback();
-                return ['status'=>'request_invalidated','wallet'=>$owner['wallet'],'price'=>(int)$pay['price']];
+                return ['status'=>'already_funded','operation'=>(int)$op['id'],'stage'=>$op['stage']];
             }
-            if (achbotServiceFundLocked($db,$actor,(int)$op['id'])!=='already_funded')
-                throw new RuntimeException('checkout_wallet_projection_invalid');
-            $db->rollback();
-            return ['status'=>'already_funded','operation'=>(int)$op['id'],'stage'=>$op['stage']];
-        }
-        $operation=achbotCheckoutAdmitDraftLocked($db,$pay,'wallet',$subject);
-        if ($operation===null) throw new DomainException('checkout_topup_method_invalid');
-        $fund=achbotServiceFundLocked($db,$actor,$operation);
-        if ($fund!=='funded') {
-            $selected=achbotCheckoutPayLocked($db,$id,$actor);
-            $db->rollback(); // decline is not a claim on another method
-            return ['status'=>$fund,'wallet'=>$owner['wallet'],'price'=>(int)$selected['price'],'mode'=>$mode];
-        }
-        $s=achbotProviderStatement($db,"UPDATE pays SET state='paid_with_wallet' WHERE id=? AND checkout_operation_id=?",'ii',[$id,$operation]);
-        $n=$s->affected_rows;$s->close();
-        if ($n!==1) throw new RuntimeException('checkout_wallet_projection_write');
-        require_once __DIR__.'/ServiceReports.php';
-        [$op,$quote]=achbotServiceReadLocked($db,$actor,$operation);
-        achbotServiceStageFundingReportLocked($db,$op,$quote,null);
-        if (!$db->commit()) throw new RuntimeException('checkout_wallet_commit');
-        return ['status'=>'funded','operation'=>$operation,'stage'=>'funded'];
-    } catch (Throwable $e) {$db->rollback();throw $e;}
+            $operation=achbotCheckoutAdmitDraftLocked($db,$pay,'wallet',$subject);
+            if ($operation===null) throw new DomainException('checkout_topup_method_invalid');
+            $fund=achbotServiceFundLocked($db,$actor,$operation);
+            if ($fund!=='funded') {
+                $selected=achbotCheckoutPayLocked($db,$id,$actor);
+                $db->rollback(); // decline is not a claim on another method
+                return ['status'=>$fund,'wallet'=>$owner['wallet'],'price'=>(int)$selected['price'],'mode'=>$mode];
+            }
+            $s=achbotProviderStatement($db,"UPDATE pays SET state='paid_with_wallet' WHERE id=? AND checkout_operation_id=?",'ii',[$id,$operation]);
+            $n=$s->affected_rows;$s->close();
+            if ($n!==1) throw new RuntimeException('checkout_wallet_projection_write');
+            require_once __DIR__.'/ServiceReports.php';
+            [$op,$quote]=achbotServiceReadLocked($db,$actor,$operation);
+            achbotServiceStageFundingReportLocked($db,$op,$quote,null);
+            if (!$db->commit()) throw new RuntimeException('checkout_wallet_commit');
+            return ['status'=>'funded','operation'=>$operation,'stage'=>'funded'];
+        });
+    }
     finally {achbotServiceSubjectRelease($db,$subject);}
 }

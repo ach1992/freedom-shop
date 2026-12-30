@@ -184,8 +184,8 @@ function achbotHostedReceiptIssue(mysqli $db,int $payId,int $userId,string $meth
     $subject=null;
     try {
         $subject=achbotCheckoutSubjectObservation($db,$userId,$expectedHash,$method,$payId);
-        if (!achbotAddonBeginRangeTransaction($db)) throw new RuntimeException('hosted_issue_begin');
-        try {
+        $r=achbotCheckoutAdmissionTransaction($db,'hosted_issue_begin',static function()
+            use($db,$payId,$userId,$expectedHash,$method,$subject,$def,$ipnSecret): array {
             $pay=achbotCheckoutPayLocked($db,$payId,$userId);
             if (!hash_equals($expectedHash,(string)$pay['hash_id'])) throw new DomainException('discount_quote_changed');
             if (achbotPayUxHasNewer($db,$pay,true)) throw new DomainException('checkout_draft_unavailable');
@@ -202,7 +202,8 @@ function achbotHostedReceiptIssue(mysqli $db,int $payId,int $userId,string $meth
             }
             $r=achbotHostedReceiptReserveLocked($db,$payId,$userId,$method,$operationId,$quote,$credential,$ipnSecret);
             if (!$db->commit()) throw new RuntimeException('hosted_reservation_commit');
-        } catch (Throwable $e) {$db->rollback();throw $e;}
+            return $r;
+        });
     } finally {
         achbotServiceSubjectRelease($db,$subject);
         achbotOriginalDispatchLeaseEnd($db,$payId,$lease);

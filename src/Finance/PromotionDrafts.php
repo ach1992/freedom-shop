@@ -237,18 +237,16 @@ function achbotPromotionDraftFacts(mysqli $db,array $row,int $actor,string $acti
     } else {
         if (!in_array($action,['apply','activate'],true) || ($action==='activate' && $mode==='coupon' && $id!==null) || ($mode==='coupon' && $id===null && $action!=='activate'))
             throw new InvalidArgumentException('promotion_draft_action');
-        $current=$id===null?null:achbotPromotionAdminRule($db,$id,$mode);
-        if ($id!==null && (!$current || !hash_equals(achbotPromotionRuleRevision($current),$revision)))
-            throw new DomainException('promotion_draft_target_changed');
-        $candidate=achbotPromotionAdminValidationRow($draft,$current,$now);
-        if ($id===null && in_array($mode,['coupon','gift'],true) && achbotDiscountCodeConflict($db,$candidate['hash_id'])) throw new DomainException('discount_code_exists');
-        $config=achbotPromotionRuleConfig($candidate,$now);
-        $targets=achbotPromotionAdminTargets($db,$config,$locked,$inspect);
         if ($locked && $id!==null) {
-            $current=achbotPromotionAdminRule($db,$id,$mode,true);
-            if (!$current || !hash_equals(achbotPromotionRuleRevision($current),$revision))
+            [$current,$candidate,$config,$targets]=achbotPromotionAdminEditLocked($db,$draft,$now,'promotion_draft_target_changed');
+        } else {
+            $current=$id===null?null:achbotPromotionAdminRule($db,$id,$mode);
+            if ($id!==null && (!$current || !hash_equals(achbotPromotionRuleRevision($current),$revision)))
                 throw new DomainException('promotion_draft_target_changed');
             $candidate=achbotPromotionAdminValidationRow($draft,$current,$now);
+            if ($id===null && in_array($mode,['coupon','gift'],true) && achbotDiscountCodeConflict($db,$candidate['hash_id'])) throw new DomainException('discount_code_exists');
+            $config=achbotPromotionRuleConfig($candidate,$now);
+            $targets=achbotPromotionAdminTargets($db,$config,$locked,$inspect);
         }
         // Match stage admission: lock the campaign before its trial and group.
         $trialProof=achbotPromotionTrialProof($db,$config,$now,$locked);
