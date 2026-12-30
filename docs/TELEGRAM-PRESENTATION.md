@@ -46,6 +46,37 @@ Bot API IDs are decimal strings;
 use `getCustomEmojiStickers` with an authorized test token to verify
 availability and the intended Unicode fallback before enabling.
 
+### Solar coverage
+
+The [Solar pack index](https://github.com/AChWorks/ach-telegram-emoji/blob/main/packs.json)
+and [glyph names](../tools/solar_glyphs.json) are inputs to the offline
+deployment workflow. Use a trusted local checkout of the pack index.
+The generator reads the verification bot token from standard input, checks
+the exact sticker IDs, packs, color behavior and alternatives with Telegram
+and writes a private JSON map. Keep generated output outside the web root.
+Write to a new file and replace the active map only after verification.
+
+\`\`\`sh
+umask 077
+python3 tools/solar_icons.py "$PACKS_JSON" < "$BOT_TOKEN_FILE" > "$NEW_SOLAR_MAP"
+\`\`\`
+
+Merge the verified keys into the instance policy using
+\`array_replace($achbotTelegramPresentation, json_decode(file_get_contents($mapPath), true, 512, JSON_THROW_ON_ERROR))\`.
+Supply the verified owner and enable Premium separately. The map does not
+enable Rich screens, modify the Home palette or change transaction state.
+Disable both presentation flags and restore the prior map to roll back.
+Keep the Cancel alias enabled until pending Reply keyboards are retired.
+
+Color ordinary bodies, captions, tagged Rich labels and the Cancel Reply
+button with Solar Line. Solar Outline is used on eligible Inline callbacks.
+The optional \`catalog_emoji_enabled\` adds fixed catalog labels to known
+actions. Preserve custom Home labels, URLs, exact broadcast packets and
+unrecognized dynamic controls. Inline buttons expose one icon before their
+text. Keep icon-only buttons intact to avoid a blank or duplicated title.
+Plain callback alerts, manually supplied entities, protected spans and
+unsupported methods keep their original representation.
+
 ### Subscription expiry and renewal
 
 When the owner key is set, a mapped outgoing decoration checks the
@@ -89,9 +120,11 @@ entities and the separate broadcast content recovery contract.
 - Inline buttons can replace an exact *leading* mapped emoji with
   `icon_custom_emoji_id` and can receive a mapped `style`. Existing
   callback values and actions remain unchanged. ReplyKeyboard labels are
-  user inputs; the layer **never removes or rewrites them**, and currently
-  does not auto-add Premium icons there. It can add configured colors without
-  changing pressed text. Colors are restricted to `primary`, `success`,
+  user inputs. In catalog mode only the stock Cancel command uses an icon.
+  Accept both the original label and its exact bare spelling as cancellation,
+  including when the owner loses Premium. Compare the same command in raw
+  message consumers and bound text. Preserve contacts, quoted messages,
+  forwarded text, formatting entities, and whitespace variants. Colors are restricted to `primary`, `success`,
   and `danger`; the default Telegram style is unchanged otherwise.
 - Service payloads, financial records, Telegram callback alerts, URLs, native
   subscription/config bytes, and unrecognized methods are not transformed.

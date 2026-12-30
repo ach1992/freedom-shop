@@ -75,7 +75,7 @@ try {
         'ADD_TIME'=>achbotMessage('automatic_gateway_review.days'),
         'ADD_VOLUME'=>achbotMessage('labels.labels.payment_type.label.160a34aa6d'),
     };
-    $blocks=[Rich\heading(Rich\label('service_case').' #'.$id,1)];
+    $blocks=[Rich\reportHeading(Rich\label('service_case'),' #'.$id)];
     $facts=[
         [Rich\label('customer_id'),(string)$op['userid']],
         [Rich\label('type'),$kind],

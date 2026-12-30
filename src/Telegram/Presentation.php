@@ -196,11 +196,37 @@ function ownedInlineAction(mixed $action): bool {
         '|switchLocation[0-9]+_[0-9]+_0_0|toC_[0-9a-z]+_[0-9a-z]+_[0-9a-z]+_[0-9a-f]{32})\z/D',$action)===1;
 }
 
-/**
- * Only Inline keyboards can have their decorative emoji prefix removed
- * without changing the text returned by a ReplyKeyboard press. Reply buttons
- * retain their original text and can independently receive a color style.
- */
+/** Recognize complete fixed labels from both catalogs. Never treat a
+ * template wildcard or a matching first emoji as proof of authorship. */
+function catalogLabel(string $label): bool {
+    static $labels=null;
+    if ($labels===null) {
+        require_once __DIR__.'/../../messages/loader.php';
+        $labels=[];
+        foreach (\achbotMessageCatalog() as $entries) foreach ($entries as $entry) {
+            $title=is_string($entry)?$entry:($entry['text']??'');
+            if (is_string($title) && $title!=='' && !str_contains($title,"\n") &&
+                preg_match('/\p{Extended_Pictographic}|\p{Regional_Indicator}|\x{20E3}/u',$title))
+                $labels[$title]=true;
+        }
+    }
+    return isset($labels[$label]);
+}
+
+/** Telegram reports the Reply button's visible text, without its icon.
+ * Normalize just this command at ingress. Never trim or alter free text,
+ * the raw update, contact fields, or the text of the quoted message. */
+function replyCommand(string $input): string {
+    $options=policy();
+    if (($options['catalog_emoji_enabled']??false)!==true ||
+        ($options['premium_emoji_enabled']??false)!==true) return $input;
+    require_once __DIR__.'/../../messages/loader.php';
+    $cancel=\achbotMessage('legacy_buttons.cancel');
+    return preg_match('/\A(\X) +(.+)\z/u',$cancel,$match) && $input===$match[2] &&
+        isset(emojiIds($options)[$match[1]])?$cancel:$input;
+}
+
+/** Keep all keyboard action fields untouched. Only Cancel has a Reply alias. */
 function decoratedMarkup($markup, array $policy, array $ids,array $inline=[]) {
     $stylesEnabled = ($policy['button_styles_enabled'] ?? false) === true;
     if ((!$ids && !$inline && !$stylesEnabled) || (!is_array($markup) && !is_string($markup))) return $markup;
@@ -225,12 +251,24 @@ function decoratedMarkup($markup, array $policy, array $ids,array $inline=[]) {
                     ? validButtonStyle($configured[$value] ?? null) : null;
                 if ($style !== null) { $button['style'] = $style; $changed = true; }
             }
-            if ($kind !== 'inline_keyboard' || (!$ids && !$inline) || isset($button['icon_custom_emoji_id']) ||
+            if ((!$ids && !$inline) || isset($button['icon_custom_emoji_id']) ||
                 preg_match('/\A\X/u', $button['text'], $found) !== 1) continue;
-            $icon=$ids[$found[0]]??null;
-            if (isset($inline[$found[0]])) {
-                if (!ownedInlineAction($button['callback_data']??null)) continue;
-                $icon=$inline[$found[0]];
+            $glyph=$found[0];
+            $catalog=($policy['catalog_emoji_enabled']??false)===true;
+            $icon=$ids[$glyph]??null;
+            if ($kind==='keyboard') {
+                if (!$catalog || $icon===null || isset($button['request_contact'])) continue;
+                require_once __DIR__.'/../../messages/loader.php';
+                if ($button['text']!==\achbotMessage('legacy_buttons.cancel')) continue;
+            } elseif (isset($inline[$glyph])) {
+                $action=$button['callback_data']??null;
+                if (!ownedInlineAction($action) && !($catalog && is_string($action) &&
+                    !str_starts_with($action,'showMainButtonAns') && $action!=='wizwizch' &&
+                    !str_starts_with($action,'selectCategory') && catalogLabel($button['text']))) continue;
+                $icon=$inline[$glyph];
+            } elseif ($catalog) {
+                // Never fall back to a fixed body color on a glass button.
+                continue;
             }
             if ($icon===null) continue;
             $rest = ltrim(substr($button['text'], strlen($found[0])), ' ');
@@ -335,6 +373,8 @@ function decoratedBlocks(array $node,array $ids,array $styles,int $depth=0,array
 /** Central capture for both form-encoded and multipart Bot API requests. */
 function prepare(string $method, array $payload, bool $useEmoji=true): array {
     $options = policy();
+    if (($options['catalog_emoji_enabled']??false)===true &&
+        !empty($GLOBALS['achbotTelegramDiagnosticContext']['exact_markup'])) return $payload;
     $ids = $useEmoji ? emojiIds($options) : [];
     $homeIcons=[];
     if ($useEmoji && isset($payload['rich_message'],$options['premium_emoji_owner_id']) &&
@@ -346,8 +386,7 @@ function prepare(string $method, array $payload, bool $useEmoji=true): array {
         if (is_array($options['rich_label_icons']??null))
             $labels=array_filter($options['rich_label_icons'],'is_array')+$ids;
     }
-    // Outline icons belong only to Inline buttons, independently of the
-    // message format. Do not use them for user text or Reply keyboards.
+    // Outline is reserved for Inline buttons, independent of message format.
     $inline=[];
     if ($useEmoji && isset($payload['reply_markup']) && ($options['premium_emoji_enabled']??false)===true)
         $inline=emojiIds(['premium_emoji_enabled'=>true,'premium_emoji_ids'=>$options['inline_emoji_ids']??[]]);

@@ -14,6 +14,14 @@ require_once __DIR__.'/Text.php';
 function heading(string|array|RichLabel $text,int $size=3): array {
     return ['type'=>'heading','size'=>$size,'text'=>$text];
 }
+/** Keep arbitrary report names outside the icon-bearing prefix. */
+function reportHeading(string $label,string $suffix): array {
+    if (($GLOBALS['achbotTelegramPresentation']['catalog_emoji_enabled']??false)!==true ||
+        ($GLOBALS['achbotTelegramPresentation']['premium_emoji_enabled']??false)!==true)
+        return heading($label.$suffix,1);
+    require_once __DIR__.'/../Telegram/Presentation.php';
+    return heading([new RichLabel($label),$suffix],1);
+}
 function paragraph(string|array|RichLabel $text): array {return ['type'=>'paragraph','text'=>$text];}
 function cell(string|array|RichLabel $text,bool $header=false,string $align='center'): array {
     return ['text'=>$text,'align'=>$align,'valign'=>'middle']+($header?['is_header'=>true]:[]);

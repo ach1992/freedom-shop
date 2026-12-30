@@ -278,7 +278,9 @@ function achbotPromotionReportView(mysqli $db,array $e): array {
     $rows[]=achbotPromoReportButton($e,achbotMessage('payment.customer_groups.back'),'list');
     $gift=$r['rule_mode']==='gift';
     $label=static fn(string $key)=>\AchBot\Presentation\AdminRich\label($key);
-    $blocks=[\AchBot\Presentation\AdminRich\heading(($coupon?achbotMessage('payment.coupons.report'):($campaign?achbotMessage('payment.campaigns.report'):$label($gift?'gift_report_title':($wallet?'wallet_report_title':'promotion_report_title')))).' — '.$args['name'],1)];
+    $reportTitle=$coupon?achbotMessage('payment.coupons.report'):($campaign?achbotMessage('payment.campaigns.report'):
+        $label($gift?'gift_report_title':($wallet?'wallet_report_title':'promotion_report_title')));
+    $blocks=[\AchBot\Presentation\AdminRich\reportHeading($reportTitle,' — '.$args['name'])];
     if ($coupon||$gift) $blocks[]=\AchBot\Presentation\AdminRich\facts([
         [achbotMessage($gift?'payment.promotions.guide_gift_code':'payment.promotions.guide_code'),(string)$r['hash_id']],
         [achbotMessage('payment.promotions.title'),(string)$args['name']]
