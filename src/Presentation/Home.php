@@ -106,9 +106,10 @@ function present(string $html,string $keys,int $actor,?int $edit=null,bool $comp
  * attached to an unrelated report. Two permanent actions identify the menu. */
 function bodyActions(object $message): ?array {
     $blocks=$message->rich_message->blocks??null;
-    if (!is_array($blocks) || isset($message->reply_markup) ||
-        ($blocks[0]->type??null)!=='heading') return null;
-    $at=1;
+    if (!is_array($blocks) || isset($message->reply_markup)) return null;
+    // Previously sent Home menus may still carry their heading.
+    $headed=($blocks[0]->type??null)==='heading';
+    $at=$headed?1:0;
     while (($blocks[$at]->type??null)==='paragraph') $at++;
     if (($blocks[$at]->type??null)==='details') {
         foreach ($blocks[$at]->blocks??[] as $child) if (($child->type??null)!=='paragraph') return null;
@@ -117,8 +118,13 @@ function bodyActions(object $message): ?array {
     if (($blocks[$at]->type??null)==='table') {
         $cells=$blocks[$at]->cells??null;
         if (!is_array($cells) || count($cells)!==1 || !is_array($cells[0]??null) || count($cells[0])!==2) return null;
+        if (!$headed) {
+            $id=$cells[0][0]->text??null;
+            if (($id->type??null)!=='code' || !isset($message->chat->id) ||
+                ($id->text??null)!==(string)$message->chat->id) return null;
+        }
         $at++;
-    } elseif ($at!==2 || $blocks[1]->type!=='paragraph') return null;
+    } elseif (!$headed || $at!==2 || $blocks[1]->type!=='paragraph') return null;
     $actions=[];
     foreach (array_slice($blocks,$at) as $block) {
         if (($block->type??null)!=='buttons' || !is_array($block->buttons??null)) return null;

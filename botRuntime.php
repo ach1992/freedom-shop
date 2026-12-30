@@ -1525,7 +1525,7 @@ if ($text===\achbotMessage('legacy_buttons.cancel') &&
     $home=achbotCurrentMessage('start_message');
     if ($abandoned!=='inline') {
         $idleText=(\AchBot\Telegram\Presentation\policy()['rich_home_enabled']??false)===true
-            ?achbotMessage('instance_content.default_return'):achbotCurrentMessage('reached_main_menu');
+            ?achbotMessage('instance_content.default_start'):achbotCurrentMessage('reached_main_menu');
         \AchBot\Telegram\Conversation\removeReplyKeyboard($abandoned==='idle'
             ?$idleText:achbotMessage('legacy_messages.operation_canceled'));
     }

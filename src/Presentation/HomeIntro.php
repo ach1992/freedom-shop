@@ -166,13 +166,13 @@ function ordinary(string $source,int $actor,bool $compact,string $abandoned='idl
     if ($compact) $blocks=array_slice($blocks??[],0,1);
     $body=$blocks===null?$source:fallback($blocks);
     $body=preg_replace('~</?tg-emoji(?: emoji-id="[0-9]+")?>~u','',$body);
-    return $title."\n\n".($body!==''?$body."\n\n":'').
+    return ($body!==''?$body."\n\n":'').
         \achbotMessage('instance_content.home_identity').' <code>'.$actor.'</code>';
 }
 
 function introduction(string $source,int $actor,bool $compact,string $abandoned,array $icons): ?array {
     $title=\achbotMessage('instance_content.default_return');
-    $intro=[Rich\heading(new P\RichLabel($title,true))];
+    $intro=[];
     // Reply keyboard removal already delivered its own cancellation notice.
     if ($abandoned==='inline') $intro[]=Rich\paragraph(new P\RichLabel(\achbotMessage('legacy_messages.operation_canceled'),true));
     $identity=\achbotMessage('instance_content.home_identity');

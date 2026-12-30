@@ -92,7 +92,7 @@ $intro=achbotInstanceMessage(['instanceMessages'=>['start_message'=>'HELPCHANNEL
     'helpChannel'=>'https://t.me/example','supportID'=>'@fixture_help'],'start_message');
 $linked=\AchBot\Presentation\Home\document($intro,$keys,$from_id);
 if (($linked['skip_entity_detection']??false) ||
-    ($linked['blocks'][1]['text']??null)!=='https://t.me/example & @fixture_help')
+    ($linked['blocks'][0]['text']??null)!=='https://t.me/example & @fixture_help')
     throw new LogicException('home_link_detection');
 $identity=achbotMessage('instance_content.home_identity');
 $url='https://example.org/'.str_repeat('a',880);
@@ -107,9 +107,9 @@ $span=\AchBot\Telegram\Presentation\inputHtml("Title\n\nBody\n".$identity." user
 $split=\AchBot\Presentation\HomeIntro\compile($span);
 $formatted=achbotInstanceMessage(['instanceMessages'=>['start_message'=>['format'=>'rich','blocks'=>$split]]],'start_message',$from_id);
 $view=\AchBot\Presentation\Home\document($formatted,$keys,$from_id);
-if ($view['blocks'][1]['type']!=='details' || $view['blocks'][1]['summary']!==['type'=>'bold','text'=>'Title'] ||
-    $view['blocks'][1]['blocks'][0]['text']!==['type'=>'bold','text'=>'Body'] ||
-    $view['blocks'][2]['type']!=='table' || substr_count(json_encode($view),(string)$from_id)!==1 ||
+if ($view['blocks'][0]['type']!=='details' || $view['blocks'][0]['summary']!==['type'=>'bold','text'=>'Title'] ||
+    $view['blocks'][0]['blocks'][0]['text']!==['type'=>'bold','text'=>'Body'] ||
+    $view['blocks'][1]['type']!=='table' || substr_count(json_encode($view),(string)$from_id)!==1 ||
     !str_contains(\AchBot\Presentation\HomeIntro\ordinary($formatted,$from_id,false),"<b>Title</b>\n\n<b>Body</b>"))
     throw new LogicException('format_spanning_home_footer');
 $testHtml='<b>Offer &amp; details</b>'."\n\n".'🚀 <a href="https://example.org/info">Guide</a>'."\n".
@@ -129,17 +129,21 @@ foreach ([2002,909090] as $viewer) {
     $notice=\AchBot\Presentation\Home\document($custom,$keys,$viewer,compact:true,abandoned:'inline');
     $reply=\AchBot\Presentation\Home\document($custom,$keys,$viewer,abandoned:'reply');
     $cancelStart=\AchBot\Presentation\Home\document($custom,$keys,$viewer,abandoned:'inline');
-    if ($full['blocks'][1]['type']!=='details' || !empty($full['blocks'][1]['is_open']) ||
-        $full['blocks'][2]['type']!=='table' || $full['blocks'][2]['cells'][0][0]['text']!==['type'=>'code','text'=>(string)$viewer] ||
-        $compact['blocks'][1]['type']!=='paragraph' || $compact['blocks'][1]['text']!==$full['blocks'][1]['summary'] ||
-        $full['blocks'][2]!=$compact['blocks'][2] || $compact['blocks'][3]['type']!=='buttons' ||
-        $notice['blocks'][1]['text']->text!==achbotMessage('legacy_messages.operation_canceled') ||
-        $cancelStart!=$notice || array_slice($notice['blocks'],2)!=array_slice($compact['blocks'],2) ||
-        array_slice($reply['blocks'],1)!=array_slice($compact['blocks'],2)) throw new LogicException('home_identity_return');
+    if ($full['blocks'][0]['type']!=='details' || !empty($full['blocks'][0]['is_open']) ||
+        $full['blocks'][1]['type']!=='table' || $full['blocks'][1]['cells'][0][0]['text']!==['type'=>'code','text'=>(string)$viewer] ||
+        $compact['blocks'][0]['type']!=='paragraph' || $compact['blocks'][0]['text']!==$full['blocks'][0]['summary'] ||
+        $full['blocks'][1]!=$compact['blocks'][1] || $compact['blocks'][2]['type']!=='buttons' ||
+        $notice['blocks'][0]['text']->text!==achbotMessage('legacy_messages.operation_canceled') ||
+        $cancelStart!=$notice || array_slice($notice['blocks'],1)!=array_slice($compact['blocks'],1) ||
+        array_slice($reply['blocks'],0)!=array_slice($compact['blocks'],1)) throw new LogicException('home_identity_return');
     foreach ([$full,$compact,$notice,$reply] as $view) {
-        $sentSource=(object)['rich_message'=>json_decode(json_encode($view,JSON_THROW_ON_ERROR))];
+        $sentSource=(object)['chat'=>(object)['id'=>$viewer],'rich_message'=>json_decode(json_encode($view,JSON_THROW_ON_ERROR))];
         if (!isset(\AchBot\Presentation\Home\bodyActions($sentSource)['myInfo'])) throw new LogicException('home_action_rows');
     }
+    $sentSource->chat->id++;
+    if (\AchBot\Presentation\Home\bodyActions($sentSource)!==null) throw new LogicException('foreign_identity');
+    if (str_contains(\AchBot\Presentation\HomeIntro\ordinary($custom,$viewer,true),achbotMessage('instance_content.default_return')))
+        throw new LogicException('unexpected_home_title');
     $plain=json_encode($full,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
     $wire=json_encode(\AchBot\Telegram\Presentation\prepare('sendRichMessage',['rich_message'=>$full]),JSON_THROW_ON_ERROR);
     if (substr_count($plain,(string)$viewer)!==1 || str_contains($plain,'custom_emoji') ||
@@ -161,7 +165,7 @@ foreach ([true,false,true] as $flag) {
     if (count($sent)!==1) throw new LogicException('home_duplicate');
     $result=json_decode(json_encode($sent[0]['rich_message'],JSON_THROW_ON_ERROR));
     $profile=null;
-    foreach (array_slice($result->blocks,3) as $row) foreach ($row->buttons as $item) {
+    foreach (array_slice($result->blocks,2) as $row) foreach ($row->buttons as $item) {
         if (($item->callback_data??null)==='myInfo') $profile=$item->text;
         if (($item->callback_data??null)==='requestAgency') {
             if ($flag && (count($item->text)!==2 || $item->text[0]->custom_emoji_id!=='21' ||
@@ -172,10 +176,16 @@ foreach ([true,false,true] as $flag) {
     }
     if ($flag && ($profile[0]->alternative_text??null)!=='👤') throw new LogicException('pack_alternative');
     if (!$flag && json_encode($result)!==json_encode($rich)) throw new LogicException('unicode_not_restored');
-    if ($flag && ($result->blocks[0]->text[0]->custom_emoji_id??'')!=='13') throw new LogicException('owner_decorations');
+    if ($flag && ($result->blocks[1]->cells[0][1]->text[0]->custom_emoji_id??'')!=='18') throw new LogicException('owner_decorations');
 }
 $source=(object)['rich_message'=>$result,'message_id'=>63,'from'=>(object)['is_bot'=>true,'id'=>123],
     'chat'=>(object)['type'=>'private','id'=>$from_id]];
+$old=json_decode(json_encode($source));
+array_unshift($old->rich_message->blocks,(object)['type'=>'heading']);
+if (!isset(\AchBot\Presentation\Home\bodyActions($old)['myInfo'])) throw new LogicException('existing_home');
+array_splice($old->rich_message->blocks,0,1);
+array_splice($old->rich_message->blocks,1,1);
+if (\AchBot\Presentation\Home\bodyActions($old)!==null) throw new LogicException('missing_identity');
 $frame=(object)['message'=>$source,'from'=>(object)['is_bot'=>false,'id'=>$from_id]];
 $update=(object)['callback_query'=>$frame];
 foreach ($rows as $row) foreach ($row as $b) {
@@ -198,7 +208,7 @@ $retry=[];
     return (object)['ok'=>false,'error_code'=>400,'description'=>'Bad Request: RICH_MESSAGE_EMOJI_INVALID'];
 },static fn()=>true);
 if (count($retry)!==2 || $retry[1]!==$wire) throw new LogicException('pack_rejection');
-$plainRows=array_column(array_slice($rich['blocks'],3),'buttons');
+$plainRows=array_column(array_slice($rich['blocks'],2),'buttons');
 
 function sendMessage($body,$keys,$mode,$actor) {
     $GLOBALS['lastBody']=$body;

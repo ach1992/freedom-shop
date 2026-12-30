@@ -158,7 +158,7 @@ into the approved Rich Home. Leave it off to retain the ordinary keyboard.
 No schema change is required. Repeat start, Home navigation and cancellation
 use the existing menu for the current actor. The single first-start welcome
 packet, notices carrying a keyboard and durable evidence keep their original
-contracts. The standalone start screen shows the introduction. A blank
+contracts. Standalone Home has no menu heading or divider. It starts with the introduction on repeat start. A blank
 line separates its visible first paragraph (the slogan) from the initially
 closed details. Home navigation reuses that same slogan as a paragraph
 without the details. A single paragraph stays visible in both views.
@@ -198,7 +198,7 @@ request. Its handshake fallback shares a glyph with the agency panel
 but the two actions have independent icon choices.
 Each value contains a decimal string `id` and the sticker's own `emoji`
 from getCustomEmojiStickers. Use text-color Solar Default gift and
-shopping-bag-1 on the two colored actions and Solar Line home-3 and Line
+shopping-bag-1 on the two colored actions and Solar Line
 icons for the remaining labels. Verify the returned document and text
 color on a dedicated test bot. Do not publish private installation mappings.
 Custom labels remain literal. Missing mappings, unavailable owner Premium
