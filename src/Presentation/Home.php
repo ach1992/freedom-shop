@@ -102,6 +102,22 @@ function present(string $html,string $keys,int $actor,?int $edit=null,bool $comp
     else \sendMessage($html,$keys,'HTML',$actor);
 }
 
+/** Classify the surface before validating it. A malformed identity must
+ * never turn a Home callback into ordinary, unchecked navigation. */
+function isMenuBody(object $message): bool {
+    if (isset($message->reply_markup)) return false;
+    $profile=$wallet=false;
+    foreach ($message->rich_message->blocks??[] as $block) {
+        if (($block->type??null)!=='buttons') continue;
+        foreach ($block->buttons??[] as $button) {
+            $action=$button->callback_data??null;
+            if ($action==='myInfo') $profile=true;
+            if ($action==='increaseMyWallet') $wallet=true;
+        }
+    }
+    return $profile && $wallet;
+}
+
 /** Home owns a disposable body, never a nested CTA or an inline keyboard
  * attached to an unrelated report. Two permanent actions identify the menu. */
 function bodyActions(object $message): ?array {

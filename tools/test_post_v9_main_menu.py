@@ -201,7 +201,35 @@ foreach ($rows as $row) foreach ($row as $b) {
         \AchBot\Presentation\Home\admitted($update,$from_id,63,static fn()=>'{}') ||
         \AchBot\Telegram\Conversation\verifiedCallback($update,$from_id,63)) throw new LogicException('body_proof');
 }
-$frame->data='myInfo';$signed=false;
+$frame->data='myInfo';
+$configSource=file_get_contents($root.'/config.php');
+$begin=strpos($configSource,'$homeSource=$update');
+$guard=substr($configSource,$begin,strpos($configSource,'$supportID =',$begin)-$begin);
+if (substr_count($guard,' exit;')!==1) throw new LogicException('dispatcher_guard');
+$guard=str_replace(' exit;',' return false;',$guard).' return true;';
+$dispatch=static function($message,$current) use($guard,$frame,$from_id) {
+    $callback=clone $frame;
+    $callback->message=$message;
+    $update=(object)['callback_query'=>$callback];
+    $userInfo=['userid'=>$from_id];$message_id=63;
+    return eval(str_replace("'getMainKeys'",'static fn()=>$current',$guard));
+};
+if (!$dispatch($source,$keys) || $dispatch($source,'{}')) throw new LogicException('dispatcher_current');
+$bad=json_decode(json_encode($source));
+$cell=$bad->rich_message->blocks[1]->cells[0][0];
+$btn=$cell->text[1]->button;
+$btn->text='wrong';
+if ($dispatch($bad,$keys)) throw new LogicException('dispatcher_wrong_label');
+$btn->text=(string)$from_id;
+$btn->copy_text->text='wrong';
+if ($dispatch($bad,$keys)) throw new LogicException('dispatcher_wrong_copy');
+$cell->text=(object)['type'=>'code','text'=>(string)$from_id];
+if (!$dispatch($bad,$keys)) throw new LogicException('dispatcher_code');
+array_unshift($bad->rich_message->blocks,(object)['type'=>'heading']);
+if (!$dispatch($bad,$keys)) throw new LogicException('dispatcher_headed');
+$bad->rich_message->blocks=[(object)['type'=>'buttons','buttons'=>[(object)['callback_data'=>'other']]]];
+if (!$dispatch($bad,'{}')) throw new LogicException('dispatcher_unrelated');
+$signed=false;
 if (\AchBot\Presentation\Home\admitted($update,$from_id,63,static fn()=>$keys)) throw new LogicException('unsigned');
 $signed=true;$source->from->id=124;
 if (\AchBot\Presentation\Home\admitted($update,$from_id,63,static fn()=>$keys)) throw new LogicException('foreign_bot');
