@@ -253,9 +253,32 @@ function catalogAction(string $action): bool {
         'usersOpenTickets','userAllTickets','ticketsCategory','addTicketCategory','allTickets','openTickets',
         'newTickets','addNewAdmin','addNewCategory','addNewMainButton','addManagedServer','addPanelGroup',
         'paymentPolicySettings','changePaymentKeys','editSupportID','editLockChannel','editRewardChannel',
-        'inviteSetting','planDays','planVolume','plansList','managePanelGroups','agent_users_list'
-    ],true) || preg_match('/\A(?:(?:replySupport_|reply_|closeTicket_c_|closeTicket_|moreTicket_|latestMsg_)[0-9]+|'.
-        'rate_[0-9]+_[1-5]|(?:pw_|dc_|pv_|pv_back_|mkpref_|ps_|dsc_|dsr_|pm_[bg]_|mc_[bcet]_)[a-zA-Z0-9_-]+)\z/D',$action)===1;
+        'inviteSetting','planDays','planVolume','plansList','managePanelGroups','agent_users_list',
+        'haveJoined','noDontDelete','addExemptUser','removeExemptUser','inviteBanner','editInviteBannerText',
+        'stats_exclusions_edit','show_stats_menu','addManagedPlan','volumePlanSettings','dayPlanSettings',
+        'editCustomPlan','editCustomgbPrice','editCustomdayPrice'
+    ],true) || preg_match('/\A(?:
+        # Fixed labels on numeric IDs. Do not include orderDetails, selectServer,
+        # createAccServer or wizwizch. Those also render literal names.
+        (?:replySupport_|reply_|closeTicket_c_|closeTicket_|moreTicket_|latestMsg_|
+           renewAccount|yesDeleteConfig|yesDeleteUserConfig|addToOrders|addSubscriptionToCustomer|
+           delUserConfig|nextServerPage|sendMessageToUser|channelExemptList_|giftToAll|giftToUser|
+           agentPercentDetails|userInfoDetails|addDiscountPlanAgent|addDiscountServerAgent|
+           serverDisplay(?:Edit|SelectD|SelectV|Select)?|pgRotateServerKey|newPlanForServer|wizwizdeleteserver|
+           pgResetAccount|quickUserOrderDetails_|deleteOrder_|changeExpireDate_|changeServerId_|
+           changeFileId_|returnToPanel_|attentionReceipt_|attentionOpenCase_|attentionInbox_|
+           attentionService(?:Resume|CloseC|RefundC)_|banUserDirect_|noop_sum_|
+           broadcastHistory_|jobCreate_(?:pin|unpin|delete)_|editBroadcastAsk_|broadcastDispatch_|
+           pinManageSelect_|jobsStatus_)[0-9]+
+        |(?:showServerSettings|jobsStatusBid_|attentionServicePage_|reviewPlanCorrection_|
+           confirmPlanCorrection_)[0-9]+_[0-9]+
+        |rate_[0-9]+_[1-5]
+        |pinManageSelect_[0-9]+_p[0-9]+|selectCustomPlan[0-9]+_[0-9]+_(?:none|one|much)
+        |(?:pw_|dc_|pv_|pv_back_|mkpref_|ph_|ps_|dsc_|dsr_|pm_[bg]_|mc_[bcet]_|rv_|rcg_|rs_|
+           gatewayReview_[ARV]_|declineAction_|walletDebt(?:Yes|No):|addonScope(?:Global|Server|Groups)_|
+           cancelSearchConfig_|changePlanBack_|recoverPlanJournal_|confirmDeleteOrder_|
+           (?:agencyApprove|agencyDecline|delDiscount)[0-9]+_)[a-zA-Z0-9_-]+
+    )\z/Dx',$action)===1;
 }
 
 /** Telegram reports the Reply button's visible text, without its icon.

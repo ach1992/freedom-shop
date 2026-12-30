@@ -1002,7 +1002,18 @@ $title=AdminRich\reportHeading(AdminRich\label('wallet_report_title'),' — 💰
 $report=prepare('sendRichMessage',['rich_message'=>['blocks'=>[$title]]]);
 requireSame(' — 💰 test',$report['rich_message']['blocks'][0]['text'][1],'literal report name');
 requireSame('custom_emoji',$report['rich_message']['blocks'][0]['text'][0][0]['type'],'staff report title');
-foreach (['createAccPlan1','createAccCategory1_1','supportCat7','other'] as $unowned) {
+foreach (['renewAccount8','rcg_generation','ps_123','ph_123','selectCustomPlan1_2_none','returnToPanel_12','changePlanBack_3_4',
+          'gatewayReview_A_123','agencyApprove33_44','attentionServicePage_1_10','broadcastHistory_0',
+          'newPlanForServer8','editCustomPlan','serverDisplaySelectD7','replySupport_1'] as $fixed) {
+    $row=['text'=>$cancel,'callback_data'=>$fixed];
+    $packet=['reply_markup'=>json_encode(['inline_keyboard'=>[[$row]]])];
+    $result=prepare('editMessageReplyMarkup',$packet);
+    requireSame(['text'=>$short,'callback_data'=>$fixed,'icon_custom_emoji_id'=>$outline['❌']],
+        json_decode($result['reply_markup'],true)['inline_keyboard'][0][0],'fixed action '.$fixed);
+    requireSame($packet,prepare('editMessageReplyMarkup',$packet,false),'literal action '.$fixed);
+}
+foreach (['createAccPlan1','createAccCategory1_1','supportCat7','other','wizwizch','selectServer2_3',
+          'createAccServer4','orderDetails1','renewAccount8x','serverDisplaySelectD7_suffix'] as $unowned) {
     $packet=['reply_markup'=>json_encode(['inline_keyboard'=>[[['text'=>$pay,'callback_data'=>$unowned]]]])];
     requireSame($packet,prepare('sendMessage',$packet),'catalog collision');
 }
