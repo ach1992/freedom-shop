@@ -156,14 +156,17 @@ function isMenuBody(object $message): bool {
     return $profile && $wallet;
 }
 
-/** Accept the original paragraph and its single-cell presentation. Neither
+/** Accept the original paragraph and its single-column presentation. Neither
  * can substitute for the separate two-cell identity or an action row. */
 function introLine(mixed $block): bool {
     if (($block->type??null)==='paragraph') return true;
     $cells=$block->cells??null;
-    return ($block->type??null)==='table' && empty($block->is_bordered) &&
-        is_array($cells) && count($cells)===1 && is_array($cells[0]??null) && count($cells[0])===1 &&
-        isset($cells[0][0]->text) && in_array($cells[0][0]->align??'left',['right','left'],true);
+    if (($block->type??null)!=='table' || !empty($block->is_bordered) ||
+        !is_array($cells) || !$cells || !array_is_list($cells)) return false;
+    foreach ($cells as $row)
+        if (!is_array($row) || count($row)!==1 || !isset($row[0]->text) ||
+            !in_array($row[0]->align??'left',['right','left'],true)) return false;
+    return true;
 }
 
 /** Home owns a disposable body, never a nested CTA or an inline keyboard

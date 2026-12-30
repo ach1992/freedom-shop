@@ -89,7 +89,7 @@ function fixtureDeliverySend(string $kind,int $uid,string|array|null $text,?stri
     if ($kind==='qr') {
         $path=$photo instanceof CURLFile?$photo->getFilename():$photo;
         if (!is_string($path) || !is_file($path) || (getimagesize($path)[2]??null)!==IMAGETYPE_PNG ||
-            $text!==$part['caption'] || $keys!==null || $mode!==null)
+            $text!==$part['caption'] || $keys!==null || $mode!==($text===null?null:'HTML'))
             throw new RuntimeException('fixture_qr_wire');
         // Compare real generated image against original immutable URL.
         if ($x['op']==='deliver') {
@@ -102,6 +102,11 @@ function fixtureDeliverySend(string $kind,int $uid,string|array|null $text,?stri
         }
         $GLOBALS['fixturePhotoPaths'][]=$path;
         $qr=$part['qr'];
+    } elseif (is_array($text) && ($x['rich_notice']??'')==='purchase') {
+        if (!isset($part['purchase']) || $part['keys']!==$keys || $part['mode']!==$mode ||
+            count($text['blocks'][1]['cells'])!==3 || $text['is_rtl']!==false)
+            throw new RuntimeException('fixture_purchase_wire');
+        $text=json_encode($text,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
     } elseif (is_array($text)) {
         if (($x['rich_notice']??'')!=='automatic_renewal' || $part['keys']!==$keys || $part['mode']!==$mode ||
             count($text['blocks'][1]['cells'])!==7 || $text['is_rtl']!==false)
@@ -3728,7 +3733,7 @@ def main():
                     assert sql(f"SELECT COUNT(*) FROM payment_delivery_intents WHERE service_operation_id={id}")=='0'
                 finally:sql('DROP TRIGGER fixture_delivery_fail')
                 retry(id)
-                step(mode,id,'progressed')
+                assert php(mode,'step',id=id,rich_notice='purchase')['status']=='progressed'
                 assert sql(f"SELECT COUNT(*) FROM payment_delivery_intents WHERE service_operation_id={id}")=='1'
                 first_delivery=int(sql(f"SELECT id FROM payment_delivery_intents WHERE service_operation_id={id} AND ordinal=1"))
                 assert php(mode,'deliver',id=first_delivery)=='not_ready'
@@ -3781,11 +3786,13 @@ def main():
                 # spy; no new money or Native work for acknowledgement loss.
                 reqs=len(requests)
                 with ThreadPoolExecutor(3) as ex:
-                    outcomes=list(ex.map(lambda _:php(mode,'deliver',id=delivery_ids[0]),range(3)))
+                    outcomes=list(ex.map(lambda _:php(mode,'deliver',id=delivery_ids[0],rich_notice='purchase'),range(3)))
                 assert 'acknowledged' in outcomes and set(outcomes)<={'acknowledged','busy'},outcomes
                 assert sql(f"SELECT COUNT(*) FROM fixture_telegram WHERE intent_id={delivery_ids[0]}")=='2'
                 wire=sql(f"SELECT user_id,qr,caption,keys_json FROM fixture_telegram WHERE intent_id={delivery_ids[0]} ORDER BY part_no")
                 assert wire.startswith('1001\t') and 'fixture_bot' in wire,wire
+                assert 'QR' in wire.splitlines()[0] and 'copy_text' in wire.splitlines()[1],wire
+                cases.append(mode+'_purchase_frozen_qr_and_rich_delivery')
                 assert sql(f"SELECT sealed_payload FROM payment_delivery_intents WHERE id={delivery_ids[0]}").startswith('achpa1:')
                 assert php(mode,'deliver',id=delivery_ids[1],responses={2:None})=='unknown'
                 assert php(mode,'deliver',id=delivery_ids[1])=='unknown'

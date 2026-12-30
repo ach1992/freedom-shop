@@ -261,7 +261,7 @@ Leave stored templates, ordinary text and caller-supplied Rich documents intact.
 
 | Element | Placement |
 | --- | --- |
-| Persian heading, instruction, warning or description | Use a compact borderless single-column table with a right-aligned cell. Bold existing titles. Keep titleless views titleless and preserve native disclosure summaries. |
+| Persian heading, instruction, warning or description | Use one compact borderless table with a separate right-aligned cell in its own row for each authored line. Bold existing titles. Keep titleless views titleless and preserve native disclosure summaries. |
 | Fact pair | Send the value first and the right-aligned label second. Center short amounts, counts, limits, IDs and network codes. Right-align names, explanations and multi-line offer breakdowns. |
 | Date and time | Center in one cell. Put each on its own line between two LRM marks. Preserve local time and precision. Omit the timezone suffix. |
 | Standalone card, URL, address or configuration | Use one full-width left-aligned LTR cell per value. On multi-card invoices preserve source order and a separate copy target for each configured card line. Keep holder text separate. Preserve URL actions as buttons. |
@@ -275,6 +275,12 @@ Never insert display marks into clipboard values, URLs, IDs, credentials,
 operator copy or callback data. Preserve explicit emoji, Unicode alternatives,
 eligibility, action order and evidence. Measure the final blocks including
 marks, table rows and disclosure content before sending.
+
+Leave native disclosure summaries in place. Telegram clients position the
+summary and chevron independently of the cells inside. Do not enable page
+RTL or pad titles to move the chevron. This can mirror otherwise correct
+columns, controls and credentials differently across clients. Revisit the
+title placement if independent alignment becomes available.
 
 Check Android, iOS and Desktop with narrow widths and large type.
 Exercise mixed Persian and Latin warnings, grouped amounts, date rollover,
@@ -361,6 +367,10 @@ Keep exact bytes in copy buttons, using intact code spans for values over
 256 characters. Never use independent QR data to fill hidden sections.
 Staff, multipart and unsupported views keep ordinary presentation. A definitive 400 or 404 can fall back
 to the ordinary route. Never replay an unknown outcome.
+
+For new purchases, trials and other new subscription deliveries, use the
+[same customer layout and credential rules](SUBSCRIPTION-PRESENTATION.md#new-subscription-delivery).
+Validate copy payloads separately from visual markers and test both QR sources.
 
 For marked Rich labels, `rich_label_icons` maps an original grapheme to
 the verified Solar Line sticker's string `id` and `emoji` alternative.

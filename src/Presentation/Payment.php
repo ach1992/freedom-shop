@@ -4,6 +4,7 @@ namespace AchBot\Presentation\Payment;
 
 use AchBot\Presentation\AdminRich as R;
 use AchBot\Presentation\Commerce as C;
+use AchBot\Presentation\Customer;
 use AchBot\Presentation\CustomerLayout as L;
 use AchBot\Telegram\Presentation\RichLabel;
 
@@ -14,6 +15,46 @@ require_once __DIR__.'/Commerce.php';
  * The ordinary body remains available even when Rich content is rejected. */
 function send(string $html,?string $keys,int $actor,?array &$rich,?string $mode='HTML'): mixed {
     return C\transmit($rich,$html,static fn($body)=>\sendMessage($body,$keys,$mode,$actor));
+}
+
+/** Render only an authenticated new purchase. Copy actions are local to
+ * the client, so opening a forwarded message needs no account lookup. */
+function purchase(array $view): ?array {
+    return C\document(static function() use($view) {
+        $login=$view['login'];
+        $primary=$view['primary'];
+        $backups=$view['backups'];
+        $blocks=[
+            L\title(new RichLabel(\achbotMessage('delivery.title'))),
+            L\facts([
+                L\row(new RichLabel(\achbotMessage('delivery.login')),
+                    Customer\copyable($login)?R\copyValue($login):['type'=>'code','text'=>$login],true),
+                L\row(new RichLabel(\achbotMessage('delivery.volume')),L\quantity($view['volume']),true),
+                L\row(new RichLabel(\achbotMessage('delivery.duration')),L\quantity($view['days']),true),
+            ]),
+        ];
+        $inside=[];
+        if ($primary!=='') {
+            if (Customer\copyable($primary))
+                $blocks[]=['type'=>'buttons','buttons'=>[R\copyValue($primary,\achbotMessage('delivery.primary'))['button']+['style'=>'primary']]];
+            $inside[]=Customer\credentialSection(\achbotMessage('delivery.primary_heading'),[$primary]);
+        }
+        if ($backups) {
+            if (count($backups)===1 && Customer\copyable($backups[0]))
+                $blocks[]=['type'=>'buttons','buttons'=>[R\copyValue($backups[0],\achbotMessage('delivery.auxiliary'))['button']]];
+            $inside[]=Customer\credentialSection(\achbotMessage('delivery.backup_heading'),$backups);
+        }
+        if ($primary!=='') $blocks[]=L\line(new RichLabel(\achbotDeliveryGuidance((bool)$backups)));
+        if ($view['notice']!=='') $blocks[]=L\line(new RichLabel(R\catalogLiteral($view['notice'])));
+        if ($view['configs'])
+            $inside[]=Customer\credentialSection(\achbotMessage('delivery.configs'),$view['configs'],$view['names']);
+        if (!$inside) return $blocks;
+        // Keep the only usable method visible, even beyond the copy-button limit.
+        if (!Customer\copyable($primary) && !(count($backups)===1 && Customer\copyable($backups[0])))
+            return [...$blocks,...$inside];
+        $blocks[]=['type'=>'details','summary'=>\achbotMessage('delivery.links'),'blocks'=>$inside];
+        return $blocks;
+    });
 }
 
 function money(string $label,int $amount,bool $bold=false): array {

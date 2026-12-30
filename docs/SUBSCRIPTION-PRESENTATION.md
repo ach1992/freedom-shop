@@ -32,6 +32,34 @@ native metadata, the URI fragment, or vmess ps. No vendor config is generated,
 no arbitrary subscription host is fetched, and native Groups/access are not
 changed by presentation choices.
 
+## New subscription delivery
+
+With `rich_customer_enabled`, new deliveries keep the optional separate QR
+first. Its short caption identifies the subscription or first selected config
+without repeating credentials. No QR is added when disabled or unavailable.
+The final text retains the original keyboard and forwarding destination.
+
+The single-text presentation starts with the login, volume and duration.
+Show independent copy shortcuts for an eligible primary and single auxiliary
+link. Mention backup only if provided. A native disclosure groups all visible
+values in server order. Without a shortcut, show the values directly. Keep
+each selected config name left aligned with a generic location icon above its
+URI. Keep raw links, config bytes and clipboard data free of formatting.
+Values exceeding the native copy-button limit stay intact as code.
+
+Freeze the visible selections and facts before applying the ordinary text
+budget, in the same authenticated delivery part as its ordinary alternative.
+Use only the selected record for each display name. Never use the QR list
+to fill a hidden section. Keep ordinary multipart delivery when protected
+content spans messages. Flag-off, excessive Rich cost or definitive content
+rejection can use ordinary text. Unknown delivery never triggers replay.
+
+Existing intents retain their original parts and acknowledgement history.
+No schema change is needed. Keep readers that understand the new part
+metadata while any of those records remain. To disable Rich delivery, turn
+off the customer flag on the updated runtime. Do not roll back to a reader
+that rejects already issued parts.
+
 ## Current subscription detail
 
 Use the actual order's service and current catalogue plan/category identity,
@@ -95,7 +123,7 @@ Opening or refreshing order details does not send QR photos automatically.
 
 Selection and HTML assembly happen before measuring the **complete final**
 purchase/order message, including order facts, template text, notices,
-subscription and auxiliary URLs. The renderer removes complete trailing
+subscription and auxiliary URLs. The ordinary renderer removes complete trailing
 configs until the message fits Telegram's 4096-character parsed-text limit,
 counting supplementary Unicode conservatively as UTF-16 units. It never
 truncates a URI, alters a token, or removes a protected subscription/auxiliary

@@ -7,6 +7,37 @@ require_once __DIR__.'/Presentation.php';
 require_once __DIR__.'/../Plans/Units.php';
 
 
+function achbotDeliveryGuidance(bool $backup): string {
+    $hint=achbotMessage('subscription.buy_helpers.build_links_and_send_qr.acc_text.a2bb8da6b7');
+    return $backup?achbotCompose($hint,' ',achbotMessage('subscription.buy_helpers.build_links_and_send_qr.acc_text.d5f471a600')):$hint;
+}
+
+/** Only text-visible selections enter the authenticated view. Never use
+ * the independent QR list to restore a hidden credential. */
+function achbotDeliveryView(array $presentation,string $login,string $volume,string $days): array {
+    $names=[];
+    foreach ($presentation['config_names']??[] as $name) {
+        // A percent-encoded fragment may contain invalid UTF-8 or controls.
+        // Keep the native URI intact even when the optional label is unusable.
+        $names[]=preg_match('/\A[^\p{Cc}\p{Zl}\p{Zp}\x{202A}-\x{202E}\x{2066}-\x{2069}]*\z/u',$name)===1
+            ?trim($name):'';
+    }
+    return ['login'=>$login,'volume'=>$volume,'days'=>$days,
+        'primary'=>$presentation['subscription_url'],'backups'=>$presentation['visible_backups']??[],
+        'configs'=>$presentation['links'],'names'=>$names,'notice'=>$presentation['notice_html']];
+}
+
+function achbotDeliveryViewValid(mixed $view): bool {
+    if (!is_array($view) || array_keys($view)!==['login','volume','days','primary','backups','configs','names','notice'])
+        return false;
+    foreach (['login','volume','days','primary','notice'] as $field) if (!is_string($view[$field])) return false;
+    foreach (['backups','configs','names'] as $field) {
+        if (!is_array($view[$field]) || !array_is_list($view[$field])) return false;
+        foreach ($view[$field] as $item) if (!is_string($item) || ($field!=='names' && $item==='')) return false;
+    }
+    return count($view['configs'])===count($view['names']);
+}
+
 /** Shared pure purchase rendering, without Telegram or a payment attempt. */
 function achbotPurchaseRenderPacket(string $provider,array $native,array $botState,array $options,
     string $botUsername,string $remark,$volume,$days): array {
@@ -16,7 +47,8 @@ function achbotPurchaseRenderPacket(string $provider,array $native,array $botSta
     $qrLink = $presentation['qr_link'];
     $safeRemark = \AchBot\Subscription\Presentation\escape($remark);
     $safeVolume = \AchBot\Subscription\Presentation\escape(achbotUnitLabel($volume,'volume',true));
-    $safeDays = \AchBot\Subscription\Presentation\escape(achbotUnitLabel($days,'days'));
+    $dayLabel=achbotUnitLabel($days,'days');
+    $safeDays = \AchBot\Subscription\Presentation\escape($dayLabel);
     $compose = static function(array $presentation) use ($safeRemark, $safeVolume, $safeDays): string {
         $chunks[] = \achbotMessage('subscription.buy_helpers.build_links_and_send_qr.acc_text.698f512161', ['safeRemark' => $safeRemark, 'safeVolume' => $safeVolume, 'safeDays' => $safeDays]);
         if ($presentation['config_html'] !== '') {
@@ -30,18 +62,21 @@ function achbotPurchaseRenderPacket(string $provider,array $native,array $botSta
         if ($presentation['backup_html'] !== '') {
             $chunks[] = \achbotCompose("\n", $presentation['backup_html']);
         }
-        if ($presentation['subscription_url'] !== '') {
-            $chunks[] = \achbotMessage('subscription.buy_helpers.build_links_and_send_qr.acc_text.a2bb8da6b7');
-            if ($presentation['backup_html'] !== '') {
-                $chunks[] = \achbotMessage('subscription.buy_helpers.build_links_and_send_qr.acc_text.d5f471a600');
-            }
-        }
+        if ($presentation['subscription_url'] !== '')
+            $chunks[]=achbotCompose("\n\n",achbotDeliveryGuidance($presentation['backup_html']!==''));
         if ($presentation['notice_html'] !== '') {
             $chunks[] = \achbotCompose("\n\n", $presentation['notice_html']);
         }
 
         return CatalogOffsets::join('',$chunks);
     };
+    $extra=[];
+    if (($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true) {
+        // Snapshot before the ordinary text budget removes trailing configs.
+        $extra['purchase']=achbotDeliveryView($presentation,$remark,achbotUnitLabel($volume,'volume'),$dayLabel);
+        if ($qrLink!=='') $extra['qr_caption']=$presentation['qr_mode']==='first_config'
+            ?achbotMessage('delivery.qr_config'):achbotMessage('delivery.qr_subscription');
+    }
     $acc_text = \AchBot\Subscription\Presentation\fitMessage($presentation, $compose);
 
     $btnText = \achbotMessage('legacy_buttons.start_bot');
@@ -64,7 +99,7 @@ function achbotPurchaseRenderPacket(string $provider,array $native,array $botSta
         ], JSON_UNESCAPED_UNICODE);
     }
 
-    return ['caption'=>$acc_text,'keys'=>$keys,'qr'=>$qrLink];
+    return ['caption'=>$acc_text,'keys'=>$keys,'qr'=>$qrLink]+$extra;
 }
 
 /** Render verified native credentials once, without performing delivery. */
@@ -93,11 +128,19 @@ function achbotSubscriptionDeliveryParts(array $packet): array {
     }
     if ($packet['kind']!=='qr') throw new InvalidArgumentException('delivery_packet_kind');
     $parts=[];
-    if ($packet['qr']!=='') $parts[]=['kind'=>'qr','qr'=>$packet['qr'],'caption'=>null];
+    if ($packet['qr']!=='') {
+        $caption=$packet['qr_caption']??null;
+        $photo=['kind'=>'qr','qr'=>$packet['qr'],'caption'=>$caption];
+        if ($caption!==null && ($offsets=CatalogOffsets::snapshot(['text'=>$caption])))
+            $photo['catalog_offsets']=$offsets;
+        $parts[]=$photo;
+    }
     $text=\AchBot\Subscription\Presentation\messageParts($packet['caption']);
-    foreach ($text as $index=>$part)
-        $parts[]=CatalogOffsets::freeze(['kind'=>'text','text'=>$part,
-            'keys'=>$index===count($text)-1?$packet['keys']:null,'mode'=>'HTML']);
+    foreach ($text as $index=>$part) {
+        $body=['kind'=>'text','text'=>$part,'keys'=>$index===count($text)-1?$packet['keys']:null,'mode'=>'HTML'];
+        if (count($text)===1 && isset($packet['purchase'])) $body['purchase']=$packet['purchase'];
+        $parts[]=CatalogOffsets::freeze($body);
+    }
     return $parts;
 }
 
@@ -135,7 +178,8 @@ function achbotSubscriptionSendQrPart(array $part,int $uid,?string $qrFsDir=null
             return ['result'=>'local_failed','code'=>null,'retry_after'=>120];
         }
         $photoCaption=$part['caption'];
-        $resPhoto=sendPhoto($photo, $photoCaption, null, $photoCaption === null ? null : 'HTML', $uid);
+        $resPhoto=CatalogOffsets::duringDelivery($part,static fn()=>
+            sendPhoto($photo,$photoCaption,null,$photoCaption===null?null:'HTML',$uid));
         return achbotSubscriptionDeliveryOutcome($resPhoto,$uid);
     } finally {
         if (is_string($fsPath)) @unlink($fsPath);
@@ -146,6 +190,10 @@ function achbotSubscriptionSendPart(array $part,int $uid,?string $qrFsDir=null,?
     if ($part['kind']==='qr') return achbotSubscriptionSendQrPart($part,$uid,$qrFsDir);
     if ($part['kind']!=='text') throw new InvalidArgumentException('delivery_part_kind');
     require_once __DIR__.'/../Telegram/Response.php';
+    if (isset($part['purchase']) && ($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true) {
+        require_once __DIR__.'/../Presentation/Payment.php';
+        $rich=\AchBot\Presentation\Payment\purchase($part['purchase']);
+    }
     $text=$part['text'];$keys=$part['keys'];$mode=$part['mode'];
     $res=CatalogOffsets::duringDelivery($part,static fn()=>$rich===null?sendMessage($text,$keys,$mode,$uid):
         \AchBot\Presentation\Payment\send($text,$keys,$uid,$rich,$mode));
