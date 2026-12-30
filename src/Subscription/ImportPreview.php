@@ -29,6 +29,20 @@ function achbotImportPreviewClearLocked(mysqli $db,int $actor): void {
     if ($db->warning_count!==0) throw new RuntimeException('import_preview_cache_write');
 }
 
+/**
+ * Store the whole action with the actor's preview. A fresh identifier
+ * distinguishes even two submissions of the same link. Never put a bearer,
+ * username or recipient in callback_data.
+ */
+function achbotImportAction(int $serverId,bool $chooseCustomer=false): string {
+    return ($chooseCustomer?'addSubscriptionToCustomer':'addToOrders').$serverId.'_'.bin2hex(random_bytes(12));
+}
+
+function achbotImportCallback(string $data): ?array {
+    return preg_match('/^(addSubscriptionToCustomer|addToOrders)([1-9][0-9]*)(?:_([a-f0-9]{24}))?$/D',$data,$match)
+        ?$match:null;
+}
+
 /** Persist only the fresh actor's preview; a later wizard/cancel wins. */
 function achbotExternalImportStorePreview(mysqli $db,int $actor,array $cached,array $preview,string $token): bool {
     if (($cached['step']??null)!=='showAccount') return false;

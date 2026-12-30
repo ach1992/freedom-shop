@@ -365,6 +365,7 @@ function catalogAction(string $action): bool {
            pinManageSelect_|jobsStatus_)[0-9]+
         |(?:jobsStatusBid_|attentionServicePage_|reviewPlanCorrection_|
            confirmPlanCorrection_)[0-9]+_[0-9]+
+        |(?:addToOrders|addSubscriptionToCustomer)[1-9][0-9]*_[a-f0-9]{24}
         |rate_[0-9]+_[1-5]
         |pinManageSelect_[0-9]+_p[0-9]+|selectCustomPlan[0-9]+_[0-9]+_(?:none|one|much)
         |(?:pw_|dc_|pv_|pv_back_|mkpref_|ph_|ps_|dsc_|dsr_|pm_[bg]_|mc_[bcet]_|rv_|rcg_|rs_|

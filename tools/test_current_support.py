@@ -21,6 +21,7 @@ $admin=9001;$telegramWebhookSecret='Synthetic_Ticket_Secret_2026';
 $botState=['rewardChannel'=>'@fixture_channel'];
 require $root.'/src/Support/Routes.php';
 $spec=json_decode($argv[5],true,512,JSON_THROW_ON_ERROR);
+$GLOBALS['achbotTelegramPresentation']=['rich_customer_enabled'=>!empty($spec['rich'])];
 $from_id=(int)($spec['actor']??1001);$callbackId='fixture';
 $events=[];$counter=0;
 function transportFixture($kind,$body,$keys,$mode,$to,$message=null,$photo=null) {
@@ -34,6 +35,10 @@ function transportFixture($kind,$body,$keys,$mode,$to,$message=null,$photo=null)
         if (!$f || $f['state']!=='dispatching' || $f['attempt_count']<=0) throw new RuntimeException('fixture_wire_uncommitted');
     }
     $events[]=['kind'=>$kind,'body'=>$body,'keys'=>$keys,'mode'=>$mode,'to'=>$to,'message'=>$message,'photo'=>$photo,'journal'=>$ctx['followup_id']??null];
+    if (!$ctx && is_array($body) && isset($spec['rich_failure'])) {
+        if ($spec['rich_failure']==='unknown') return null;
+        return (object)['ok'=>false,'error_code'=>400,'description'=>'Bad Request: unsupported rich content'];
+    }
     if ($ctx && array_key_exists('response',$spec) && (!isset($spec['fail_to']) || $to===$spec['fail_to']))
         return json_decode(json_encode($spec['response']));
     if ($kind==='send' && ($spec['cleanup_fail']??false) &&
@@ -165,6 +170,8 @@ def main():
             attachment=run(mode,text=f'/dlPic{m}',mid=base+14)['events'][0]
             assert attachment['photo']=='original-file-id'
             assert attachment['body']=='<tg-emoji emoji-id="1234567">✅</tg-emoji> Original &lt;caption&gt;',attachment
+            photo=run(mode,callback='moreTicket_c_all_0',mid=base+14,rich=True)
+            assert any(x.get('photo')=='original-file-id' and isinstance(x['body'],str) for x in photo['events'])
             case('staff_reply_photo_ownership_and_rate_aware_retry')
             # An open ticket with a new customer message is awaiting staff.
             r=run(mode,text='{"file_id":"not-a-photo","caption":"literal"}',mid=base+15)
@@ -172,6 +179,23 @@ def main():
             assert all(x['kind']=='send' for x in wire(r))
             assert not [x for x in r['events'] if x['kind']=='delete']
             case('literal_json_not_photo_and_reply_reopens_staff_queue')
+            def rendered_ticket(**options):
+                result=run(mode,callback='moreTicket_c_all_0',mid=base+15,**options)
+                return [x for x in result['events'] if f'latestMsg_c_{t}"' in (x.get('keys') or '')]
+            ordinary=rendered_ticket()
+            card=rendered_ticket(rich=True)
+            assert len(card)==len(ordinary)==1 and card[0]['keys']==ordinary[0]['keys']
+            assert card[0]['to']==1001 and card[0]['kind']=='send'
+            doc=card[0]['body']
+            assert doc['skip_entity_detection'] and not doc['is_rtl'] and len(doc['blocks'][0]['cells'])==2
+            assert 'Title <literal>' in json.dumps(doc) and 'not-a-photo' in json.dumps(doc)
+            rejected=rendered_ticket(rich=True,rich_failure='reject')
+            assert rejected==card+ordinary
+            assert rendered_ticket(rich=True,rich_failure='unknown')==card
+            staff=run(mode,callback='moreTicket_s_all_0',actor=9001,mid=base+15,rich=True)
+            assert any(f'latestMsg_s_{t}"' in (x.get('keys') or '') for x in staff['events'])
+            assert all(isinstance(x['body'],str) for x in staff['events'] if x['kind']=='send')
+            case('rich_ticket_literal_private_actions_fallback_and_unknown')
             run(mode,actor=9002,callback=f'reply_{t}',mid=base+16)
             run(mode,callback=f'replySupport_{t}',mid=base+17)
             r=run(mode,callback=f'closeTicket_c_{t}',mid=base+18,cleanup_fail=True)
@@ -233,6 +257,10 @@ def main():
             r=run(mode,actor=9002,callback='moreTicket_c_all_5',mid=base+31,delete_fail=True)
             assert all('Personal' in x['body'] for x in r['events'] if x['kind']=='send' and 'latestMsg_c_' in (x.get('keys') or '')),r
             assert not [x for x in run(mode,actor=1002,callback='moreTicket_s_all_5',mid=base+32)['events'] if x['kind']=='send']
+            personal=run(mode,actor=9002,callback='userAllTickets',mid=base+33,rich=True)
+            cards=[x['body'] for x in personal['events'] if 'latestMsg_c_' in (x.get('keys') or '')]
+            assert len(cards)==5 and all('Personal' in json.dumps(x) and len(x['blocks'])==1 for x in cards)
+            assert 'moreTicket_c_all_5' in personal['events'][-1]['keys']
             case('bounded_stable_personal_and_staff_pagination')
             # Recipient revocation after admission is checked at dispatch.
             sql("UPDATE users SET step='none' WHERE userid=9002")
@@ -316,6 +344,20 @@ def main():
             bodies=[x['body'] for x in r['events'] if x['kind']=='send']
             assert len(bodies)>1 and sum(x.count('a') for x in bodies)==40000, (len(bodies),sum(x.count('a') for x in bodies))
             case('legacy_attachment_and_long_history_preserved')
+            sql("INSERT INTO chats(user_id,create_date,title,category,state,rate) VALUES(1002,2000000000,'Closed','Test',2,0)")
+            closed=int(sql('SELECT MAX(id) FROM chats WHERE user_id=1002'))
+            sql(f"INSERT INTO chats_info(chat_id,sent_date,msg_type,text) VALUES({closed},1700000000,'ADMIN',REPEAT('X',6000))")
+            def closed_events(**kwargs):
+                page=run(mode,actor=1002,callback='userAllTickets',mid=base+93,rich=True,**kwargs)
+                return [x for x in page['events'] if x['kind']=='send']
+            first=closed_events()[0]
+            assert json.loads(first['keys'])['inline_keyboard'][0][0]['callback_data']==f'latestMsg_c_{closed}'
+            assert len(json.loads(first['keys'])['inline_keyboard'])==1 and 'X'*6000 in json.dumps(first['body'])
+            assert 'پشتیبانی' in json.dumps(first['body'],ensure_ascii=False)
+            fallback=closed_events(rich_failure='reject')
+            assert fallback[1]['keys'] is None and fallback[2]['keys']==first['keys']
+            assert sum(x['body'].count('X') for x in fallback[1:3])==6000
+            case('closed_rich_ticket_keeps_long_text_and_final_part_controls')
 
         result={'complete':True,'cases':len(checks),'checks':checks,'production_effects':0,'external_requests':0}
         if args.report:args.report.write_text(json.dumps(result))
