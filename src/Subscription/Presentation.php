@@ -299,14 +299,21 @@ function present(string $provider, array $native, array $botState, array $option
     }
     if ($result['selection_missing']) $result['reason'] = 'selection_missing';
     elseif ($result['missing_links']) $result['reason'] = 'links_unavailable';
-    if ($result['reason'] !== '' && $result['links'] === [] && $visibleUrl === '') {
+    if ($result['reason'] !== '' && $result['links'] === [] && $visibleUrl === '' &&
+        ($context!=='delivery' || !$backups)) {
         $result['notice_html'] = \achbotMessage('subscription.presentation.present.text.d60293ba07');
     }
     if ($result['limited']) {
         $result['reason'] = 'display_limit';
-        $result['notice_html'] = \achbotMessage('subscription.presentation.present.text.6b058a11c6');
+        $result['notice_html']=limitNotice($result,$context==='delivery');
     }
     return $result;
+}
+
+/** A delivery cannot recommend a subscription URL hidden by server policy. */
+function limitNotice(array $presentation,bool $delivery): string {
+    if ($delivery && $presentation['subscription_url']==='' && empty($presentation['visible_backups'])) return '';
+    return \achbotMessage('subscription.presentation.present.text.6b058a11c6');
 }
 
 /** Telegram counts parsed text; UTF-16 units are conservative for astral emoji. */
@@ -318,13 +325,13 @@ function textLength(string $html): int {
 }
 
 /** Reserve every protected fact/link first, then remove whole trailing configs. */
-function fitMessage(array &$presentation, callable $compose): string {
+function fitMessage(array &$presentation, callable $compose, bool $delivery=false): string {
     $text = $compose($presentation);
     while (textLength($text) > 4096 && !empty($presentation['links'])) {
         array_pop($presentation['links']);
         $presentation['config_html'] = codeLinks($presentation['links']);
         $presentation['limited'] = true;
-        $presentation['notice_html'] = \achbotMessage('subscription.presentation.present.text.6b058a11c6');
+        $presentation['notice_html']=limitNotice($presentation,$delivery);
         $text = $compose($presentation);
     }
     return $text;

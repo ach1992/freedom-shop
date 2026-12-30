@@ -346,6 +346,22 @@ verify(!str_contains(json_encode($only,JSON_UNESCAPED_SLASHES),$mainUrl),'hidden
 equal($hiddenQr['qr'],$first,'QR independent from hidden text');
 equal($private['purchase']['configs'],[],'hidden configs absent');
 verify(!str_contains($private['text'],achbotMessage('subscription.buy_helpers.build_links_and_send_qr.acc_text.d5f471a600')),'no absent backup advice');
+foreach ([true,false] as $showBackup) {
+    [$missing]=$render(['qr'=>'none','show_subscription'=>false,'names'=>['Absent'],'show_auxiliary'=>$showBackup],[$aux]);
+    $warning=achbotMessage('subscription.presentation.present.text.d60293ba07');
+    equal(str_contains($missing['text'],$warning),!$showBackup,'ordinary unavailable notice only without visible credentials');
+    $preview=AchBot\Presentation\Payment\purchase($missing['purchase']);
+    equal(str_contains(json_encode($preview,JSON_UNESCAPED_UNICODE),$warning),!$showBackup,'Rich backup notice');
+    equal($missing['purchase']['backups'],$showBackup?[$aux]:[],'auxiliary remains independent of primary');
+}
+[$configsAlone]=$render(['qr'=>'none','show_subscription'=>false],[],[$first,$long,'ss://third','ss://fourth']);
+equal($configsAlone['purchase']['notice'],'','no instructions for a hidden subscription');
+equal(count($configsAlone['purchase']['configs']),3,'native display limit still applies');
+[$overflow]=$render(['qr'=>'none','show_subscription'=>false],[],
+    array_map(static fn($i)=>'ss://'.$i.str_repeat('x',1500),[1,2,3]));
+verify(!str_contains($overflow['text'],achbotMessage('subscription.presentation.present.text.6b058a11c6')),
+    'ordinary fit never recommends a hidden URL');
+equal(count($overflow['purchase']['configs']),3,'Rich selection precedes ordinary budget');
 [$picked]=$render(['qr'=>'none','names'=>['Chosen']],[],[
     ['uri'=>$first,'name'=>'Excluded'],['uri'=>$first,'name'=>'Chosen']]);
 equal($picked['purchase']['names'],['Chosen'],'duplicate URI label comes from selected record only');

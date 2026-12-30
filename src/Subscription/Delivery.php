@@ -77,7 +77,7 @@ function achbotPurchaseRenderPacket(string $provider,array $native,array $botSta
         if ($qrLink!=='') $extra['qr_caption']=$presentation['qr_mode']==='first_config'
             ?achbotMessage('delivery.qr_config'):achbotMessage('delivery.qr_subscription');
     }
-    $acc_text = \AchBot\Subscription\Presentation\fitMessage($presentation, $compose);
+    $acc_text = \AchBot\Subscription\Presentation\fitMessage($presentation, $compose, delivery:true);
 
     $btnText = \achbotMessage('legacy_buttons.start_bot');
     $u = $botUsername;
