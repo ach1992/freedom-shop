@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
+require_once __DIR__.'/../Telegram/Presentation.php';
 require_once __DIR__.'/PromotionAdministration.php';
 require_once __DIR__.'/../Services/Funding.php';
 
@@ -131,6 +132,8 @@ function achbotCampaignCopyFingerprint(mysqli $db,array $row,?array $stages=null
 }
 function achbotCampaignCopyDraft(mysqli $db,array $row,int $now,?array $stages=null): array {
     $draft=achbotPromotionAdminDraft($row,'campaign',$now,true);
+    foreach (['public_title','public_description'] as $field)
+        if ($meta=\AchBot\Telegram\Presentation\Authored::get('promotion',(int)$row['id'],$field)) $draft['emoji'][$field]=$meta;
     $draft['id']=$draft['revision']=null;
     $draft['title']=achbotPromotionDraftCopyTitle($draft['title']);
     $authoring=$draft['config']['authoring']??[];
@@ -310,6 +313,12 @@ function achbotPromotionDraftApplyLocked(mysqli $db,int $actor,int $primary,stri
         $source=hash('sha256','promotion_draft_source:'.$key.':'.$row['revision']);
         $input=hash('sha256','promotion_draft_input:'.$key.':'.$row['revision']);
         $id=!empty($draft['stage_only'])?$draft['id']:achbotPromotionAdminSaveLocked($db,$actor,$primary,$draft,$now,$source,$input);
+        if (empty($draft['stage_only'])) {
+            foreach (['title','public_title','public_description'] as $field) {
+                if (isset($draft['emoji'][$field]))
+                    \AchBot\Telegram\Presentation\Authored::store($db,'promotion',$id,$field,$draft['emoji'][$field]??[]);
+            }
+        }
         if ($action==='activate' && $draft['mode']!=='coupon') {
             $r=achbotPromotionAdminRule($db,$id,$draft['mode'],true);
             $preview=$r?achbotPromotionAdminPreview($db,$r,$now,true):null;

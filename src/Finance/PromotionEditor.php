@@ -365,7 +365,10 @@ function achbotPromotionEditorApply(array $draft,string $field,string $input,int
     }
     if (in_array($field,['publictitle','publicdescription'],true)) {
         $key=$field==='publictitle'?'public_title':'public_description';
-        if ($v==='-') unset($draft['config'][$key]);
+        if ($v==='-') {
+            unset($draft['config'][$key]);
+            if (isset($draft['id']) || isset($draft['emoji'][$key])) $draft['emoji'][$key]=[];
+        }
         else {
             if ($v==='' || !mb_check_encoding($v,'UTF-8') || mb_strlen($v)>($field==='publictitle'?255:4096))
                 throw new InvalidArgumentException('promotion_public_text');

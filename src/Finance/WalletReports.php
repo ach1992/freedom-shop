@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
+use AchBot\Telegram\Presentation\CatalogOffsets;
+
 require_once __DIR__.'/FollowupOutbox.php';
 require_once __DIR__.'/../Panel/ProviderStorage.php';
 
@@ -21,11 +23,11 @@ function achbotWalletReportDate(array $e): string {
 function achbotWalletReportFacts(array $e,bool $purchaseReferral=false): string {
     $identity=achbotMessageHtml($purchaseReferral?'operational_reports.purchase_referral_inviter':'operational_reports.wallet_user',
         ['user'=>$e['userid']]);
-    return $identity."\n".achbotMessageHtml('operational_reports.wallet_facts',[
+    return CatalogOffsets::join("\n",[$identity,achbotMessageHtml('operational_reports.wallet_facts',[
         'amount'=>number_format(abs((int)$e['delta_toman'])),
         'before'=>number_format((int)$e['balance_before']),'after'=>number_format((int)$e['balance_after']),
         'entry'=>$e['id'],'date'=>achbotWalletReportDate($e)
-    ]);
+    ])]);
 }
 function achbotWalletReportFingerprint(array $e): string {
     return hash('sha256',json_encode([
@@ -115,12 +117,12 @@ function achbotWalletReportContextLocked(mysqli $db,array $e): array {
 }
 function achbotWalletReportStageLocked(mysqli $db,int $id,int $owner): void {
     $e=achbotWalletReportEntryLocked($db,$id);$context=achbotWalletReportContextLocked($db,$e);
-    $text=achbotMessage((int)$e['delta_toman']>0?'operational_reports.credit_title':'operational_reports.debit_title').
-        "\n\n".$context['label']."\n".achbotWalletReportFacts($e)."\n".
-        achbotMessageHtml('operational_reports.source_reference',['reference'=>$e['source_ref']]);
-    if ($context['extra']!=='') $text.="\n".$context['extra'];
+    $text=CatalogOffsets::join("\n",[achbotMessage((int)$e['delta_toman']>0?'operational_reports.credit_title':'operational_reports.debit_title'),
+        '',$context['label'],achbotWalletReportFacts($e),
+        achbotMessageHtml('operational_reports.source_reference',['reference'=>$e['source_ref']])]);
+    if ($context['extra']!=='') $text=CatalogOffsets::join("\n",[$text,$context['extra']]);
     if ($context['actor']>0)
-        $text.="\n".achbotMessageHtml('operational_reports.actor',['actor'=>$context['actor']]);
+        $text=CatalogOffsets::join("\n",[$text,achbotMessageHtml('operational_reports.actor',['actor'=>$context['actor']])]);
     achbotFollowupStageAdminReportLocked($db,null,null,'wallet_movement',$context['fingerprint'],
         $owner,(string)($GLOBALS['botState']['rewardChannel']??''),['text'=>$text,'keys'=>null,'mode'=>'HTML'],
         $context['actor'],$id);

@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
+use AchBot\Telegram\Presentation\CatalogOffsets;
+
 require_once __DIR__.'/FollowupOutbox.php';
 require_once __DIR__.'/DeliveryRetention.php';
 require_once __DIR__.'/ReceiptReports.php';
@@ -144,7 +146,7 @@ function achbotServiceReportFundingFacts(array $funding): string {
     $credit=$funding['credit'];$debit=$funding['debit'];$actor=$funding['actor'];
     $facts='';
     if ($credit!==null || $debit!==null)
-        $facts.="\n\n".achbotMessage('operational_reports.service_wallet_title');
+        $facts=CatalogOffsets::join("\n\n",[$facts,achbotMessage('operational_reports.service_wallet_title')]);
     $balance=static fn(array $first,array $last):string=>achbotMessageHtml('operational_reports.service_wallet_balance',[
         'before'=>number_format((int)$first['balance_before']),
         'after'=>number_format((int)$last['balance_after'])]);
@@ -152,16 +154,16 @@ function achbotServiceReportFundingFacts(array $funding): string {
     foreach ([$credit,$debit] as $entry) {
         if ($entry===null) continue;
         $delta=(int)$entry['delta_toman'];
-        $facts.="\n".achbotMessageHtml($delta>0?'operational_reports.service_wallet_credit':'operational_reports.service_wallet_debit',[
-            'entry'=>$entry['id'],'amount'=>number_format(abs($delta)),'date'=>achbotWalletReportDate($entry)]);
-        if (!$contiguous) $facts.="\n".$balance($entry,$entry);
+        $facts=CatalogOffsets::join("\n",[$facts,achbotMessageHtml($delta>0?'operational_reports.service_wallet_credit':'operational_reports.service_wallet_debit',[
+            'entry'=>$entry['id'],'amount'=>number_format(abs($delta)),'date'=>achbotWalletReportDate($entry)])]);
+        if (!$contiguous) $facts=CatalogOffsets::join("\n",[$facts,$balance($entry,$entry)]);
     }
     if ($contiguous) {
         $net=(int)$credit['delta_toman']+(int)$debit['delta_toman'];
-        $facts.="\n".$balance($credit,$debit)."\n".achbotMessageHtml('operational_reports.service_wallet_net',[
-            'net'=>($net>0?'+':'').number_format($net)]);
+        $facts=CatalogOffsets::join("\n",[$facts,$balance($credit,$debit),achbotMessageHtml('operational_reports.service_wallet_net',[
+            'net'=>($net>0?'+':'').number_format($net)])]);
     }
-    if ($actor>0) $facts.="\n".achbotMessageHtml('operational_reports.actor',['actor'=>$actor]);
+    if ($actor>0) $facts=CatalogOffsets::join("\n",[$facts,achbotMessageHtml('operational_reports.actor',['actor'=>$actor])]);
     return $facts;
 }
 /** Render immutable original savings in every revision. Resolution alone
@@ -171,16 +173,16 @@ function achbotServiceReportDiscountFacts(array $quote,array $states=[]): string
     foreach (achbotDiscountQuoteFacts($quote) as $discount) {
         $restored=($states[$discount['id']]??'consumed')==='restored';
         if (($discount['terms']['mode']??'coupon')==='campaign') {
-            $text.="\n".achbotMessageHtml($restored?'operational_reports.campaign_restored':'operational_reports.campaign_funded',[
+            $text=CatalogOffsets::join("\n",[$text,achbotMessageHtml($restored?'operational_reports.campaign_restored':'operational_reports.campaign_funded',[
                 'saving'=>number_format($discount['saving']),'name'=>$discount['terms']['title'],'id'=>$discount['id'],
-                'volume'=>achbotUnitWholeDelta($discount['volume'],$discount['base_volume'],'volume'),'days'=>achbotUnitWholeDelta($discount['days'],$discount['base_days'],'days')]);
+                'volume'=>achbotUnitWholeDelta($discount['volume'],$discount['base_volume'],'volume'),'days'=>achbotUnitWholeDelta($discount['days'],$discount['base_days'],'days')])]);
         } else {
-            $text.="\n".achbotMessageHtml($restored?'operational_reports.discount_restored':'operational_reports.discount_funded',[
-                'saving'=>number_format($discount['saving']),'code'=>$discount['terms']['code'],'id'=>$discount['id']]);
+            $text=CatalogOffsets::join("\n",[$text,achbotMessageHtml($restored?'operational_reports.discount_restored':'operational_reports.discount_funded',[
+                'saving'=>number_format($discount['saving']),'code'=>$discount['terms']['code'],'id'=>$discount['id']])]);
             $days=achbotUnitWholeDelta($discount['days']??0,$discount['base_days']??0,'days');
             $volume=achbotUnitWholeDelta($discount['volume']??0,$discount['base_volume']??0,'volume');
-            if ($days>0 || $volume>0) $text.="\n".achbotMessageHtml('operational_reports.discount_unit_benefits',[
-                'volume'=>$volume,'days'=>$days]);
+            if ($days>0 || $volume>0) $text=CatalogOffsets::join("\n",[$text,achbotMessageHtml('operational_reports.discount_unit_benefits',[
+                'volume'=>$volume,'days'=>$days])]);
         }
     }
     return $text;
@@ -190,29 +192,29 @@ function achbotServiceReportContext(array $op,array $quote,array $funding,string
     $q=$quote['request'];$kind=$op['kind'];$receipt=$funding['receipt'];
     $method=$receipt===null?achbotMessage('labels.wallet'):
         achbotReceiptReportMethod($receipt['attempt']).' | '.achbotReceiptReportBasis($receipt['attempt']);
-    return achbotMessageHtml('operational_reports.service_context',[
+    return CatalogOffsets::join('',[achbotMessageHtml('operational_reports.service_context',[
         'user'=>$op['userid'],'method'=>$method,'amount'=>number_format($q['price']),'remark'=>$remark,
         'server'=>$q['server_id'],'plan'=>$q['plan_id'],'reference'=>$funding['reference'],'service'=>$op['id']
-    ])."\n".match($kind) {
+    ]),"\n",match($kind) {
         'BUY','RENEW'=>achbotMessageHtml('operational_reports.service_units',['volume'=>$q['volume']===0?
             achbotMessage('operational_reports.unlimited_volume'):achbotMessage('operational_reports.finite_volume',['volume'=>achbotUnitLabel($q['volume'],'volume',false,true)]),
             'days'=>achbotUnitLabel($q['days'],'days',false,true)]),
         'ADD_TIME'=>achbotMessageHtml('operational_reports.service_added_days',['days'=>$q['days']]),
         'ADD_VOLUME'=>achbotMessageHtml('operational_reports.service_added_volume',['volume'=>$q['volume']])
-    }.($kind==='ADD_TIME' && $q['volume']>0?"\n".achbotMessageHtml('operational_reports.service_added_volume',['volume'=>$q['volume']]):'')
-    .($kind==='ADD_VOLUME' && $q['days']>0?"\n".achbotMessageHtml('operational_reports.service_added_days',['days'=>$q['days']]):'')
-    .achbotServiceReportDiscountFacts($quote,$discountStates);
+    },($kind==='ADD_TIME' && $q['volume']>0?"\n".achbotMessageHtml('operational_reports.service_added_volume',['volume'=>$q['volume']]):'')
+    ,($kind==='ADD_VOLUME' && $q['days']>0?"\n".achbotMessageHtml('operational_reports.service_added_days',['days'=>$q['days']]):'')
+    ,achbotServiceReportDiscountFacts($quote,$discountStates)]);
 }
 function achbotServiceStageFundingReportLocked(mysqli $db,array $op,array $quote,?array $receipt): void {
     $funding=achbotServiceReportFundingLocked($db,$op,$quote);
     if (($receipt['fingerprint']??null)!==($funding['receipt']['fingerprint']??null))
         throw new RuntimeException('service_report_funding_receipt_changed');
     $q=$quote['request'];$id=(int)$op['id'];
-    $text=achbotMessage($q['price']===0?'operational_reports.service_zero_title':'operational_reports.funded_title')."\n\n".
+    $text=CatalogOffsets::join('',[achbotMessage($q['price']===0?'operational_reports.service_zero_title':'operational_reports.funded_title'),"\n\n",
         achbotServiceReportContext($op,$quote,$funding,$op['kind']==='BUY' && $q['quantity']>1?
-            achbotMessage('bulk_reporting.bulk_subject'):$q['remark']).
-        achbotServiceReportFundingFacts($funding)."\n".achbotMessage($q['price']===0?
-            'operational_reports.service_zero_pending':'operational_reports.service_funding_pending');
+            achbotMessage('bulk_reporting.bulk_subject'):$q['remark']),
+        achbotServiceReportFundingFacts($funding),"\n",achbotMessage($q['price']===0?
+            'operational_reports.service_zero_pending':'operational_reports.service_funding_pending')]);
     achbotFollowupStageAdminReportLocked($db,null,$id,'service_funded',$funding['fingerprint'],
         (int)($GLOBALS['admin']??0),(string)($GLOBALS['botState']['rewardChannel']??''),
         ['text'=>$text,'keys'=>null,'mode'=>'HTML'],$funding['actor']);
@@ -260,16 +262,16 @@ function achbotServiceStageCompletionReportsLocked(mysqli $db,array $op,array $q
     $remark=$kind!=='BUY'?$q['remark']:
         ($q['quantity']>1?achbotMessage('bulk_reporting.bulk_subject'):$accounts[0]['name']);
     $manual=$receipt!==null && !achbotReceiptIsHosted($receipt['attempt']);
-    $text='<b>'.achbotMessage(match($kind) {
+    $text=CatalogOffsets::join('',['<b>',achbotMessage(match($kind) {
         'BUY'=>'operational_reports.service_buy',
         'RENEW'=>'operational_reports.service_renew',
         'ADD_TIME'=>'operational_reports.service_days',
         'ADD_VOLUME'=>'operational_reports.service_volume'
-    })."</b>\n\n".achbotServiceReportContext($op,$quote,$funding,$remark);
+    }),"</b>\n\n",achbotServiceReportContext($op,$quote,$funding,$remark)]);
     if ($kind!=='BUY' || $q['quantity']===1)
-        $text.="\n".achbotMessageHtml('operational_reports.service_order',
-            ['order'=>$kind==='BUY'?$accounts[0]['order_id']:$q['order_id']]);
-    $text.=achbotServiceReportFundingFacts($funding);
+        $text=CatalogOffsets::join("\n",[$text,achbotMessageHtml('operational_reports.service_order',
+            ['order'=>$kind==='BUY'?$accounts[0]['order_id']:$q['order_id']])]);
+    $text=CatalogOffsets::join("",[$text,achbotServiceReportFundingFacts($funding)]);
     $pending="\n".achbotMessage('operational_reports.service_delivery_pending');
     $delivered="\n".achbotMessage('operational_reports.service_delivery_confirmed');
     $pages=[];
@@ -287,9 +289,9 @@ function achbotServiceStageCompletionReportsLocked(mysqli $db,array $op,array $q
     // Both versions are sealed in the local commit. The delivery version
     // is ineligible until the original customer parts all prove ACK.
     achbotFollowupStageAdminReportLocked($db,null,$id,'service_completed',$source['fingerprint'],
-        $owner,$channel,['text'=>$text.$pending,'keys'=>null,'mode'=>'HTML'],$actor,null,$actorKeys,$pages);
+        $owner,$channel,['text'=>CatalogOffsets::join('',[$text,$pending]),'keys'=>null,'mode'=>'HTML'],$actor,null,$actorKeys,$pages);
     achbotFollowupStageAdminReportLocked($db,null,$id,'service_delivered',$source['fingerprint'],
-        $owner,$channel,['text'=>$text.$delivered,'keys'=>null,'mode'=>'HTML'],$actor,null,$actorKeys);
+        $owner,$channel,['text'=>CatalogOffsets::join('',[$text,$delivered]),'keys'=>null,'mode'=>'HTML'],$actor,null,$actorKeys);
 }
 
 /** A terminal operator decision is not a provider success assertion. The
@@ -327,15 +329,16 @@ function achbotServiceStageResolutionReportsLocked(mysqli $db,array $op,array $q
     $content=achbotServiceResolutionCustomerContent($op,$e);
     achbotFollowupStoreLocked($db,null,$id,$stage,'service_customer','send',
         (string)$op['userid'],null,$e['fingerprint'],$content);
-    $content['text'].="\n".achbotMessageHtml('automatic_gateway_review.resolution_admin_context',[
-        'user'=>$op['userid'],'actor'=>$op['resolved_by']]);
+    $content['text']=CatalogOffsets::join("\n",[$content['text'],achbotMessageHtml('automatic_gateway_review.resolution_admin_context',[
+        'user'=>$op['userid'],'actor'=>$op['resolved_by']])]);
     $q=$quote['request'];
-    $content['text'].="\n".achbotServiceReportContext($op,$quote,$funding,$q['remark'],$e['discount_states']).achbotServiceReportFundingFacts($funding);
+    $content['text']=CatalogOffsets::join('',[$content['text'],"\n",
+        achbotServiceReportContext($op,$quote,$funding,$q['remark'],$e['discount_states']),achbotServiceReportFundingFacts($funding)]);
     if ($op['kind']!=='BUY')
-        $content['text'].="\n".achbotMessageHtml('operational_reports.resolution_subject',['remark'=>$q['remark'],'order'=>$q['order_id']]);
+        $content['text']=CatalogOffsets::join("\n",[$content['text'],achbotMessageHtml('operational_reports.resolution_subject',['remark'=>$q['remark'],'order'=>$q['order_id']])]);
     if ($e['amount']>0) {
         require_once __DIR__.'/WalletReports.php';
-        $content['text'].="\n".achbotWalletReportFacts(achbotWalletReportEntryLocked($db,(int)$op['refund_entry_id']));
+        $content['text']=CatalogOffsets::join("\n",[$content['text'],achbotWalletReportFacts(achbotWalletReportEntryLocked($db,(int)$op['refund_entry_id']))]);
     }
     $pages=[];
     if ($op['kind']==='BUY' && $e['retained']>0) {

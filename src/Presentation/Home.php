@@ -54,13 +54,19 @@ function document(string $html,string $keys,int $actor,bool $compact=false,strin
     if (($policy['rich_home_enabled']??false)!==true || $actor<=0) return null;
     $source=json_decode($keys,true)['inline_keyboard']??null;
     if (!is_array($source) || !$source || !array_is_list($source)) return null;
+    foreach ($source as $i=>$row) {
+        if (!is_array($row)) return null;
+        foreach ($row as $j=>$button)
+            if (is_array($button)) unset($source[$i][$j]['_ach_icon']);
+    }
     $blocks=Presentation\richButtonRows(rows($source));
     if ($blocks===null) return null;
     foreach ($blocks as &$block) {
         foreach ($block['buttons'] as &$button) {
             $action=$button['callback_data']??'';
             if (str_starts_with($action,'showMainButtonAns'))
-                $button['text']=$button['text']->text;
+                $button['text']=Presentation\Authored::rich($button['text']->text,
+                    Presentation\Authored::get('main',(int)substr($action,strlen('showMainButtonAns'))));
             else $button['text']=new Presentation\RichLabel($button['text']->text,true,
                 $action==='requestAgency'?'requestAgency':null);
         }

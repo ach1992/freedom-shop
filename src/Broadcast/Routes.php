@@ -346,7 +346,7 @@ if(isset($update->message) && !isset($update->callback_query) && preg_match('/^b
    && ($from_id == $admin || $userInfo['isAdmin'] == true)){
 
     $bid = (int)$m[1];
-    $input = (string)($text ?? $caption ?? '');
+    $input = (string)($update->message->text ?? $update->message->caption ?? '');
 
     if($input === \achbotMessage('legacy_buttons.cancel')){
         if (!setUser()) return;
@@ -362,7 +362,7 @@ if(isset($update->message) && !isset($update->callback_query) && preg_match('/^b
     }
 
     // Render before admission, then atomically claim the editor and job.
-    $entities = isset($text) ? ($update->message->entities??[]) : ($update->message->caption_entities??[]);
+    $entities = isset($update->message->text) ? ($update->message->entities??[]) : ($update->message->caption_entities??[]);
     $html = \AchBot\Telegram\Presentation\incomingHtml($input,(array)$entities);
     $result=achbotBroadcastQueueAction($connection,(int)$from_id,(int)$admin,$bid,'edit',
         $userInfo,$update,$input,$html);

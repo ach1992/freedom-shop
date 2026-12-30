@@ -1,6 +1,9 @@
 <?php
 /** AChBot pure subscription presentation; no bootstrap, database or network. */
 namespace AchBot\Subscription\Presentation;
+use AchBot\Telegram\Presentation\CatalogOffsets;
+
+require_once __DIR__.'/../Telegram/Presentation.php';
 require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
 
 
@@ -329,7 +332,7 @@ function fitMessage(array &$presentation, callable $compose): string {
 function messageParts(string $html, int $limit = 4096): array {
     if (preg_match('//u',$html)!==1) throw new \UnexpectedValueException('display_text_invalid');
     if (textLength($html) <= $limit) return [$html];
-    preg_match_all('~<pre\b[^>]*>.*?</pre>|<code\b[^>]*>.*?</code>|<[^>]*>|&(?:\#[0-9]+|\#x[0-9a-f]+|[a-z][a-z0-9]+);|.~isu', $html, $matches);
+    preg_match_all('~<tg-emoji emoji-id="[0-9]+">[^<]*</tg-emoji>|<pre\b[^>]*>.*?</pre>|<code\b[^>]*>.*?</code>|<[^>]*>|&(?:\#[0-9]+|\#x[0-9a-f]+|[a-z][a-z0-9]+);|.~isu', $html, $matches);
     $tokens = [];
     foreach ($matches[0] as $token) {
         if (textLength($token) > $limit) {
@@ -339,21 +342,23 @@ function messageParts(string $html, int $limit = 4096): array {
         } else $tokens[] = $token;
     }
     $parts = []; $part = ''; $length = 0; $stack = [];
+    $from=$at=0;$prefix='';
     $close = static fn($stack) => implode('', array_map(static fn($tag) => '</'.$tag[0].'>', array_reverse($stack)));
     foreach ($tokens as $token) {
         $size = textLength($token);
         if ($length > 0 && $length + $size > $limit) {
-            $parts[] = $part . $close($stack);
-            $part = implode('', array_column($stack, 1)); $length = 0;
+            $parts[] = CatalogOffsets::page($html,$from,$at,$prefix,$part.$close($stack));
+            $from=$at;
+            $part = $prefix = implode('', array_column($stack, 1)); $length = 0;
         }
-        $part .= $token; $length += $size;
-        if (preg_match('~^<(/?)([a-z][a-z0-9-]*)(?:\s[^>]*)?>$~iD', $token, $tag)) {
+        $part .= $token; $length += $size;$at+=strlen($token);
+        if (!str_ends_with($token,'</tg-emoji>') && preg_match('~^<(/?)([a-z][a-z0-9-]*)(?:\s[^>]*)?>$~iD', $token, $tag)) {
             if ($tag[1] === '/') array_pop($stack);
             elseif (!in_array(strtolower($tag[2]), ['br', 'hr'], true) && !str_ends_with($token, '/>'))
                 $stack[] = [strtolower($tag[2]), $token];
         }
     }
-    if ($part !== '') $parts[] = $part . $close($stack);
+    if ($part !== '') $parts[] = CatalogOffsets::page($html,$from,$at,$prefix,$part.$close($stack));
     return $parts;
 }
 
@@ -362,12 +367,11 @@ function configMessage($template, $enableText, $remark, $configLinks, $subLink, 
         $template = str_replace(\achbotMessage('subscription.presentation.config_message.text.2953f9a4ad'), '', $template);
         if ($hideConfigs) $configLinks = '';
     }
-    $msg = strtr($template, [
+    $msg = CatalogOffsets::replace($template, [
         'STATE' => escape($enableText), 'NAME' => escape($remark),
         'CONNECT-LINK' => $configLinks, 'SUB-LINK' => $subLink,
     ]);
-    $msg .= $backupSection;
-    return $msg;
+    return CatalogOffsets::join('',[$msg,$backupSection]);
 }
 
 function formatTraffic($amount){

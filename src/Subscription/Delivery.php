@@ -1,6 +1,8 @@
 <?php
 /** AChBot shared native purchase delivery and QR transport. */
 if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) { http_response_code(404); exit; }
+use AchBot\Telegram\Presentation\CatalogOffsets;
+
 require_once __DIR__.'/Presentation.php';
 require_once __DIR__.'/../Plans/Units.php';
 
@@ -16,27 +18,29 @@ function achbotPurchaseRenderPacket(string $provider,array $native,array $botSta
     $safeVolume = \AchBot\Subscription\Presentation\escape(achbotUnitLabel($volume,'volume',true));
     $safeDays = \AchBot\Subscription\Presentation\escape(achbotUnitLabel($days,'days'));
     $compose = static function(array $presentation) use ($safeRemark, $safeVolume, $safeDays): string {
-        $acc_text = \achbotMessage('subscription.buy_helpers.build_links_and_send_qr.acc_text.698f512161', ['safeRemark' => $safeRemark, 'safeVolume' => $safeVolume, 'safeDays' => $safeDays]);
+        $chunks[] = \achbotMessage('subscription.buy_helpers.build_links_and_send_qr.acc_text.698f512161', ['safeRemark' => $safeRemark, 'safeVolume' => $safeVolume, 'safeDays' => $safeDays]);
         if ($presentation['config_html'] !== '') {
-            $acc_text .= \achbotMessage('subscription.buy_helpers.build_links_and_send_qr.acc_text.2f530a8e37') . $presentation['config_html'] . "\n\n";
+            $chunks[] = \achbotMessage('subscription.buy_helpers.build_links_and_send_qr.acc_text.2f530a8e37');
+            $chunks[] = $presentation['config_html'] . "\n\n";
         }
         if ($presentation['subscription_html'] !== '') {
-            $acc_text .= \achbotMessage('subscription.buy_helpers.build_links_and_send_qr.acc_text.8eb803f6b0') . $presentation['subscription_html'];
+            $chunks[] = \achbotMessage('subscription.buy_helpers.build_links_and_send_qr.acc_text.8eb803f6b0');
+            $chunks[] = $presentation['subscription_html'];
         }
         if ($presentation['backup_html'] !== '') {
-            $acc_text .= "\n" . $presentation['backup_html'];
+            $chunks[] = "\n" . $presentation['backup_html'];
         }
         if ($presentation['subscription_url'] !== '') {
-            $acc_text .= \achbotMessage('subscription.buy_helpers.build_links_and_send_qr.acc_text.a2bb8da6b7');
+            $chunks[] = \achbotMessage('subscription.buy_helpers.build_links_and_send_qr.acc_text.a2bb8da6b7');
             if ($presentation['backup_html'] !== '') {
-                $acc_text .= \achbotMessage('subscription.buy_helpers.build_links_and_send_qr.acc_text.d5f471a600');
+                $chunks[] = \achbotMessage('subscription.buy_helpers.build_links_and_send_qr.acc_text.d5f471a600');
             }
         }
         if ($presentation['notice_html'] !== '') {
-            $acc_text .= "\n\n" . $presentation['notice_html'];
+            $chunks[] = "\n\n" . $presentation['notice_html'];
         }
 
-        return $acc_text;
+        return CatalogOffsets::join('',$chunks);
     };
     $acc_text = \AchBot\Subscription\Presentation\fitMessage($presentation, $compose);
 
@@ -87,16 +91,16 @@ function achbotNonpaidPurchasePacket(mysqli $db,string $provider,int $serverId,a
  * No QR for an empty link; the original keyboard belongs to the last text. */
 function achbotSubscriptionDeliveryParts(array $packet): array {
     if ($packet['kind']==='text') {
-        return [['kind'=>'text','text'=>$packet['text'],'keys'=>$packet['keys']??null,
-            'mode'=>$packet['mode']==='plain'?null:'HTML']];
+        return [CatalogOffsets::freeze(['kind'=>'text','text'=>$packet['text'],'keys'=>$packet['keys']??null,
+            'mode'=>$packet['mode']==='plain'?null:'HTML'])];
     }
     if ($packet['kind']!=='qr') throw new InvalidArgumentException('delivery_packet_kind');
     $parts=[];
     if ($packet['qr']!=='') $parts[]=['kind'=>'qr','qr'=>$packet['qr'],'caption'=>null];
     $text=\AchBot\Subscription\Presentation\messageParts($packet['caption']);
     foreach ($text as $index=>$part)
-        $parts[]=['kind'=>'text','text'=>$part,
-            'keys'=>$index===count($text)-1?$packet['keys']:null,'mode'=>'HTML'];
+        $parts[]=CatalogOffsets::freeze(['kind'=>'text','text'=>$part,
+            'keys'=>$index===count($text)-1?$packet['keys']:null,'mode'=>'HTML']);
     return $parts;
 }
 
@@ -146,7 +150,7 @@ function achbotSubscriptionSendPart(array $part,int $uid,?string $qrFsDir=null):
     if ($part['kind']!=='text') throw new InvalidArgumentException('delivery_part_kind');
     require_once __DIR__.'/../Telegram/Response.php';
     $text=$part['text'];$keys=$part['keys'];$mode=$part['mode'];
-    $res=sendMessage($text,$keys,$mode,$uid);
+    $res=CatalogOffsets::duringDelivery($part,static fn()=>sendMessage($text,$keys,$mode,$uid));
     return achbotSubscriptionDeliveryOutcome($res,$uid);
 }
 

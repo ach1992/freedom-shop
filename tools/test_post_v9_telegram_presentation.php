@@ -1049,6 +1049,87 @@ foreach ([true,false] as $newTicket) {
 }
 $achbotTelegramPresentation['catalog_emoji_enabled']=false;
 requireSame([$short,$short,$short],$bind($short),'disabled input unchanged');
+// Same Unicode fallback, two operator-selected IDs, separated by a ZWJ
+// sequence. The stored identifier must never drift onto another title.
+use \AchBot\Telegram\Presentation\Authored;
+use \AchBot\Telegram\Presentation\CatalogOffsets;
+$achbotTelegramPresentation=presentationPolicy()+['catalog_emoji_enabled'=>true,'premium_emoji_owner_id'=>9001,
+    'rich_home_enabled'=>false,'rich_customer_enabled'=>true];
+$literal='✅ 🧑‍💻 ✅ <&>';
+$entities=[
+    ['type'=>'custom_emoji','offset'=>1,'length'=>1,'custom_emoji_id'=>'11'],
+    ['type'=>'custom_emoji','offset'=>9,'length'=>1,'custom_emoji_id'=>'22']
+];
+$frame=(object)['text'=>' '.$literal.' ','entities'=>$entities];
+$meta=Authored::capture($frame,$literal);
+$html=Authored::html($literal,$meta);
+requireSame('<tg-emoji emoji-id="11">✅</tg-emoji> 🧑‍💻 <tg-emoji emoji-id="22">✅</tg-emoji> &lt;&amp;&gt;',$html,'bound UTF16');
+requireSame('changed',Authored::html('changed',$meta),'stale metadata');
+requireSame([],Authored::capture($frame,'another'),'mismatched source');
+requireSame(['text'=>'✅'],Authored::button('✅',$meta,$literal),'icon only label');
+$blocks=[['type'=>'paragraph','text'=>Authored::rich($literal,$meta)]];
+$rich=prepare('sendRichMessage',['rich_message'=>['blocks'=>$blocks]]);
+requireSame('22',$rich['rich_message']['blocks'][0]['text'][2]['custom_emoji_id'],'explicit Rich ID');
+$savedPolicy=$achbotTelegramPresentation;
+unset($achbotTelegramPresentation['premium_emoji_ids']);
+foreach ([true,false] as $active) {
+    $observed=[];
+    dispatch('sendRichMessage',['rich_message'=>['blocks'=>$blocks]],static function($p)use(&$observed){
+        $observed[]=json_encode($p);
+        return (object)['ok'=>true];
+    },static fn()=>$active);
+    requireSame($active?2:0,substr_count($observed[0],'custom_emoji_id'),'explicit Rich without either palette');
+}
+$achbotTelegramPresentation=$savedPolicy;
+$custom=Authored::button($literal,$meta)+['callback_data'=>'no_action'];
+$packet=['caption'=>'<b>'.$html.'</b>','parse_mode'=>'HTML','reply_markup'=>json_encode(['inline_keyboard'=>[[$custom]]])];
+$GLOBALS['achbotTelegramDiagnosticContext']=['exact_markup'=>true];
+foreach ([true,false] as $eligible) {
+    $record=[];
+    dispatch('sendPhoto',$packet,static function($p)use(&$record){$record[]=$p;return null;},static fn()=>$eligible);
+    requireSame(1,count($record),'never replay unknown');
+    $key=json_decode($record[0]['reply_markup'],true)['inline_keyboard'][0][0];
+    requireSame($eligible?'11':null,$key['icon_custom_emoji_id']??null,'explicit Inline choice');
+    requireSame($eligible?'🧑‍💻 ✅ <&>':$literal,$key['text'],'original alternative');
+    requireSame(false,isset($key['_ach_icon']),'wire marker removed');
+    requireSame('no_action',$key['callback_data'],'same action');
+    requireSame($eligible?'<b>'.$html.'</b>':'<b>✅ 🧑‍💻 ✅ &lt;&amp;&gt;</b>',$record[0]['caption'],'exact caption');
+}
+unset($GLOBALS['achbotTelegramDiagnosticContext']);
+$achbotTelegramPresentation['catalog_emoji_enabled']=false;
+requireSame('✅ 🧑‍💻 ✅ &lt;&amp;&gt;',prepare('sendMessage',['text'=>$html,'parse_mode'=>'HTML'],false)['text'],'managed saved copy without catalog mapping');
+$achbotTelegramPresentation['catalog_emoji_enabled']=true;
+[$merged,$combined]=Authored::combine([[$literal,$meta],[' / ',[]],[$literal,$meta]]);
+requireSame($html.' / '.$html,Authored::html($merged,$combined),'combine explicit fields');
+requireSame('<tg-emoji emoji-id="11">✅</tg-emoji>…',Authored::html($literal,$meta,'✅…'),'shortened title');
+require_once __DIR__.'/../src/Purchase/CheckoutPresentation.php';
+foreach ([[63,'✅',1],[62,'🧑‍💻',5]] as [$width,$glyph,$units]) {
+    $prefix=str_repeat('a',$width);
+    $title=$prefix.$glyph.'b';
+    $icons=Authored::capture((object)['text'=>$title,'entities'=>[
+        ['type'=>'custom_emoji','offset'=>$width,'length'=>$units,'custom_emoji_id'=>'11']]],$title);
+    requireSame($prefix.'…',Authored::html($title,$icons,achbotCheckoutRewardTitle($title)),'cut before complete glyph, never decorate ellipsis');
+}
+$sent=[];
+dispatch('sendMessage',['text'=>$html,'parse_mode'=>'HTML'],static function($p)use(&$sent) {
+    $sent[]=$p;
+    return (object)['ok'=>false,'error_code'=>400,'description'=>'Bad Request: CUSTOM_EMOJI_INVALID'];
+},static fn()=>true);
+requireSame(2,count($sent),'one known rejected saved emoji');
+requireSame('✅ 🧑‍💻 ✅ &lt;&amp;&gt;',$sent[1]['text'],'strip only authored tags');
+require_once __DIR__.'/../src/Subscription/Delivery.php';
+CatalogOffsets::record('✅ NAME ❌',[],'✅ NAME ❌');
+$text=CatalogOffsets::replace('✅ NAME ❌',['NAME'=>'✅ literal']);
+$text=CatalogOffsets::join("\n",[$text,$html]);
+$stored=achbotSubscriptionDeliveryParts(['kind'=>'text','text'=>$text,'mode'=>'HTML'])[0];
+$stored=json_decode(json_encode($stored,JSON_THROW_ON_ERROR),true);
+CatalogOffsets::literal($text);
+$project=static fn()=>prepare('sendMessage',['text'=>$text,'parse_mode'=>'HTML'])['text'];
+requireSame(4,substr_count(CatalogOffsets::duringDelivery($stored,$project),'<tg-emoji'),'queue snapshot + literal + authored choices');
+requireSame(2,substr_count($project(),'<tg-emoji'),'worker scope restored');
+requireSame(false,CatalogOffsets::validSnapshot(['bad'=>['0']]),'invalid snapshot');
+$split=\AchBot\Subscription\Presentation\messageParts('abc<tg-emoji emoji-id="33">🧑‍💻</tg-emoji>',5);
+requireSame(['abc','<tg-emoji emoji-id="33">🧑‍💻</tg-emoji>'],$split,'avoid partial emoji');
 echo json_encode(['status'=>'PASS','cases'=>$cases,'pass'=>true,
     'scope'=>'isolated-presentation-no-network','default_unchanged'=>true],
     JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),"\n";

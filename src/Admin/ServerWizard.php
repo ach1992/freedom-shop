@@ -83,9 +83,9 @@ function achbotServerWizardView(mysqli $db,array $d): array {
         $keys[]=[['text'=>achbotManagementText('no_shared_group'),'callback_data'=>achbotManagementButton($d,'group','0')]];
     } elseif ($stage==='review') {
         $body=achbotManagementText('server_review',[
-            'title'=>achbotManagementEscape($v['title']),'provider'=>achbotManagementText($v['provider']),
+            'title'=>\AchBot\Telegram\Presentation\Authored::html($v['title'],$d['emoji']['title']??[]),'provider'=>achbotManagementText($v['provider']),
             'capacity'=>(string)$v['capacity'],'remark'=>achbotManagementEscape($v['remark']),
-            'flag'=>achbotManagementEscape($v['flag']),'url'=>achbotManagementEscape($v['url']),
+            'flag'=>\AchBot\Telegram\Presentation\Authored::html($v['flag'],$d['emoji']['flag']??[]),'url'=>achbotManagementEscape($v['url']),
             'access'=>achbotManagementEscape($v['panel_group_name']??achbotManagementText('no_shared_group'))]);
         $keys[]=[['text'=>achbotManagementText('confirm_server'),'callback_data'=>achbotManagementButton($d,'save')]];
         return [$body,$keys];

@@ -115,7 +115,7 @@ function achbotMainMenuForContext($connection,$userInfo,$from_id,$admin,$botStat
             $rowId = $row['id'];
             $title = substr($row['type'],12);
 
-            $temp[] = ['text'=>$title,'callback_data'=>"showMainButtonAns" . $rowId];
+            $temp[] = \AchBot\Telegram\Presentation\Authored::label('main',(int)$rowId,$title)+['callback_data'=>"showMainButtonAns" . $rowId];
             if(count($temp) >= 2){
                 array_push($mainKeys, $temp);
                 $temp = array();

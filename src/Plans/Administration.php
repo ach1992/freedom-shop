@@ -4,6 +4,8 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     http_response_code(404);
     exit;
 }
+use AchBot\Telegram\Presentation\Authored;
+
 require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
 
 require_once __DIR__.'/../Admin/Access.php';
@@ -220,6 +222,8 @@ if(preg_match('/^confirmDeletePlan([1-9][0-9]*)_([a-f0-9]{16})$/D',(string)$data
             $stmt->close();throw new RuntimeException('plan_delete_stale');
         }
         $stmt->close();
+        foreach (['title','description'] as $field)
+            Authored::store($connection,'plan',$planId,$field,[]);
         achbotAdminPlanStateBumpLocked($connection,$planId);
         if (!$connection->commit())throw new RuntimeException('plan_delete_commit_unknown');$begun=false;
         editText($message_id,\achbotMessage('admin_settings.management.plan_deleted'),getMainKeys());
@@ -253,7 +257,7 @@ if(isset($update->message->text) && !isset($update->callback_query) &&
         sendMessage(\achbotMessage('plans.administration.edit_custom_plan.message.923b819fc4'), null, 'HTML');
     } else {
         $closed=\AchBot\Telegram\Conversation\transitionEditor($connection,(int)$from_id,$userInfo,'none',null,
-            static function(mysqli $db) use($from_id,$admin,$planMetadataId,$planMetadataField,$planValue): void {
+            static function(mysqli $db) use($from_id,$admin,$planMetadataId,$planMetadataField,$planValue,$update): void {
                 if (!achbotAdminCanLocked($db,(int)$from_id,(int)$admin,'plans') ||
                     !achbotProviderRow($db,'SELECT id FROM server_plans WHERE id=? FOR UPDATE','i',[(int)$planMetadataId]))
                     throw new DomainException('plan_editor_target_changed');
@@ -263,6 +267,9 @@ if(isset($update->message->text) && !isset($update->callback_query) &&
                     'rial'=>['UPDATE server_plans SET price=? WHERE id=?','ii',(int)$planValue],
                 };
                 $q=achbotProviderStatement($db,$sql,$types,[$value,(int)$planMetadataId]);$q->close();
+                if ($planMetadataField!=='rial')
+                    Authored::store($db,'plan',(int)$planMetadataId,$planMetadataField==='name'?'title':'description',
+                        Authored::capture($update->message,$value));
             });
         if (!$closed) return;
 

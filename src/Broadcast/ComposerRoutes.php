@@ -456,7 +456,10 @@ function achbotBroadcastWorkingInput(array &$e,object $message): void {
     } elseif ($screen==='duration_input') achbotBroadcastWorkingDurationSet($e,achbotBroadcastWorkingDurationValue($e['duration'],$e['unit'],$text));
     elseif ($screen==='button_label') {
         if (trim($text)==='' || str_contains($text,"\n") || !mb_check_encoding($text,'UTF-8')) throw new DomainException('broadcast_buttons_invalid');
-        $e['button_form']['button']['text']=trim($text);achbotBroadcastWorkingButtonNext($e);
+        $e['button_form']['button']['text']=trim($text);
+        unset($e['button_form']['button']['emoji']);
+        if ($meta=\AchBot\Telegram\Presentation\Authored::capture($message,trim($text))) $e['button_form']['button']['emoji']=$meta;
+        achbotBroadcastWorkingButtonNext($e);
     } elseif ($screen==='button_url') {
         if (!achbotBroadcastButtonUrl(trim($text))) throw new DomainException('broadcast_button_url');
         $e['button_form']['button']['url']=trim($text);achbotBroadcastWorkingButtonNext($e);
@@ -577,7 +580,7 @@ function achbotBroadcastWorkingAction(mysqli $db,array &$e,string $action,int $n
         $text=$e['button_form']['button']['text'];
         if ($m[1]==='trial' && $text==='') $text=achbotMessage('broadcast.cta.trial');
         unset($e['button_form']['offer_selected']);
-        $e['button_form']['button']=['kind'=>$m[1],'text'=>$text];
+        $e['button_form']['button']=['kind'=>$m[1],'text'=>$text]+array_intersect_key($e['button_form']['button'],['emoji'=>true]);
         achbotBroadcastWorkingButtonNext($e);return;
     }
     if ($screen==='button_trial') {

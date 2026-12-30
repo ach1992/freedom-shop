@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
+require_once __DIR__.'/../Telegram/Presentation.php';
 require_once __DIR__.'/../../messages/loader.php';
 require_once __DIR__.'/../Purchase/PlanDestination.php';
 
@@ -103,7 +104,7 @@ function achbotBroadcastButtonMarkup(array $job,string $username,?string $token=
     foreach (achbotBroadcastButtonRows($job) as $row) {
         $buttons=[];
         foreach ($row as $b) {
-            $buttons[]=['text'=>$b['text']]+match($b['kind']) {
+            $buttons[]=\AchBot\Telegram\Presentation\Authored::button($b['text'],$b['emoji']??[])+match($b['kind']) {
                 'buy'=>['url'=>$base.($token===null?'buy':'buy_ad_'.$token)],
                 'plan'=>['url'=>$base.achbotPlanDestinationPayload($b['plan'],$b['category'],$token)],
                 'subs'=>['url'=>$base.'mysubs'],

@@ -175,7 +175,7 @@ function achbotCommercialConfirm(array $cached,array $e,int $now): void {
     $blocks=[\AchBot\Presentation\AdminRich\heading($notice,1),
         \AchBot\Presentation\AdminRich\facts([
             ...(in_array($mode,['coupon','gift'],true)?[[achbotMessage($mode==='gift'?'payment.promotions.guide_gift_code':'payment.promotions.guide_code'),$saved['code']]]:[]),
-            [achbotMessage('payment.promotions.title'),$saved['title']],
+            [achbotMessage('payment.promotions.title'),\AchBot\Telegram\Presentation\Authored::rich($saved['title'],\AchBot\Telegram\Presentation\Authored::get('promotion',$id))],
             [achbotMessage('admin_rich.status'),achbotPromotionStatusLabel($status)],
             [achbotMessage('payment.promotions.start'),achbotPromotionEditorValue($saved,'start')],
             [achbotMessage('payment.promotions.end'),achbotPromotionEditorValue($saved,'end')]
@@ -289,6 +289,11 @@ function achbotCommercialRoute(array $cached,?array $e,bool $callback,string $da
         if ($e['field']!=='guide') throw new DomainException('promotion_editor_stale');
         $old=$e['draft'];$field=$e['guide']['field']??null;
         $write=achbotPromoGuideInput($e,$input,$now);
+        if ($write && in_array($field,['publictitle','publicdescription','title'],true)) {
+            $key=match ($field) {'publictitle'=>'public_title','publicdescription'=>'public_description',default=>'title'};
+            $value=$field==='title'?$e['draft']['title']:($e['draft']['config'][$key]??'');
+            $e['draft']['emoji'][$key]=\AchBot\Telegram\Presentation\Authored::capture($GLOBALS['update']->message??null,$value);
+        }
         if (in_array($old['mode'],['coupon','gift'],true) && $old['id']===null && $field==='code') {
             $code=$e['draft']['code'];
             if (achbotDiscountCodeConflict($connection,$code))

@@ -6,11 +6,11 @@ not a message/router, financial state, or content migration.
 
 ## Default and authority
 
-With all presentation switches disabled, the shared **transport** is
-an identity transform: payloads, JSON keyboards, callback data, ReplyKeyboard
-press text, outgoing method, recipient, timeout and return contracts remain
-unchanged. This guarantee is about the optional transport decoration layer;
-it does not change the canonical HTML message format. The optional decoration
+With no presentation policy, ordinary wire payloads pass through unchanged.
+Internal icon hints are always consumed before serialization. A configured
+owner or catalog policy selects ordinary alternatives for managed content
+when Premium is disabled. The outgoing method, recipient, callback data,
+ReplyKeyboard press text, timeout and return contracts remain unchanged. The optional decoration
 requires no additional runtime database fields.
 
 The optional configuration belongs in the instance's private `baseInfo.php`,
@@ -103,8 +103,39 @@ restores the pack automatically. A cached positive may briefly outlive the
 subscription. Silent provider stripping during that interval can leave an
 inline label without its icon. Never replay a successful send or overwrite
 a potentially retired keyboard. No retroactive changes to message history.
-Only optional decoration is covered. Preserve independently authored custom
-entities and the separate broadcast content recovery contract.
+When an owner is configured, the same check covers explicit custom emoji in saved HTML
+and captions. An ordinary delivery strips only canonical emoji wrappers and
+keeps their original alternatives and surrounding formatting. The stored
+message stays intact. Native forwards and copies retain Telegram semantics.
+
+### Operator choices and delayed delivery
+
+- Send the desired custom emoji in the existing editor. Text, captions,
+  start copy and formatted answers keep Telegram entities. For literal
+  labels, the existing parent mutation transaction owns the separate
+  `setting` entries named `emoji:<kind>:<id>:<field>`. A SHA-256 of the
+  exact literal binds each byte-offset map to its source. A missing or
+  mismatched map displays the literal. Identical labels can use different IDs.
+  This includes server and plan labels, categories, plan descriptions,
+  custom menu entries and customer-facing offer copy. Ticket history keeps
+  the chosen category and staff reply icons bound to their original records.
+  Reports, URL destinations, provider identifiers and financial matching
+  still use the original values. Editing plain text clears its selection.
+- A Rich label can carry multiple explicit choices. A new Inline control
+  supports one leading custom icon with a non-empty remaining label.
+  Otherwise it keeps the original Unicode text. An explicit choice takes
+  priority over automatic Outline mapping. No internal marker crosses the
+  Bot API boundary. An already acknowledged keyboard remains authoritative.
+- Compose catalog fragments with `CatalogOffsets::join`, substitute literal
+  values with `replace`, and use `appendLiteral` for untrusted tails.
+  Pagination translates byte positions across reopened HTML. Follow-ups
+  and subscription text parts can carry an optional `catalog_offsets`
+  map inside their original authenticated envelope. Only positions survive
+  queueing. Pack IDs for automatic decoration and owner eligibility are
+  resolved on delivery. Older packets without positions keep literal copy.
+  Scope the map to one dispatch and restore it even after an exception.
+  Explicitly rejected decoration can fall back once. Ambiguous delivery
+  never authorizes replay. No migration or queue rewrite is required.
 
 ## Rendering contract
 

@@ -4,6 +4,8 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     http_response_code(404);
     exit;
 }
+use AchBot\Telegram\Presentation\Authored;
+
 require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
 
 
@@ -23,7 +25,7 @@ if(preg_match('/\AselectServer(?<serverId>[1-9][0-9]*)_(?<buyType>none|one|much)
         ksort($categories);
         $keyboard=[];
         foreach ($categories as $id=>$name)
-            $keyboard[]=['text'=>"$name",'callback_data'=>"selectCategory{$id}_{$sid}_{$match['buyType']}"];
+            $keyboard[]=Authored::label('category',(int)$id,$name)+['callback_data'=>"selectCategory{$id}_{$sid}_{$match['buyType']}"];
         alert(\achbotMessage('legacy_messages.receive_categories'));
 
         $keyboard[] = ['text' => \achbotMessage('legacy_buttons.back_to_main'), 'callback_data' =>
@@ -55,7 +57,7 @@ if(preg_match('/\AselectCategory(?<categoryId>[1-9][0-9]*)_(?<serverId>[1-9][0-9
             $callback=$view['pages'] ?
                 "catalogueDetail{$id}_{$call_id}_{$match['buyType']}_standard_0" :
                 "selectPlan{$id}_{$call_id}_{$match['buyType']}";
-            $keyboard[]=[['text'=>$view['label'],'callback_data'=>$callback]];
+            $keyboard[]=[Authored::label('plan',(int)$id,$file['title'],$view['prefix'],$view['suffix'])+['callback_data'=>$callback]];
         }
         if($custom){
 	        $keyboard[] = [['text' => \achbotMessage('legacy_messages.buy_custom_plan'), 'callback_data' => "selectCustomPlan{$call_id}_{$sid}_{$match['buyType']}"]];
@@ -86,7 +88,7 @@ if(preg_match('/\AselectCustomPlan(?<categoryId>[1-9][0-9]*)_(?<serverId>[1-9][0
         $callback=$view['pages'] ?
             "catalogueDetail{$id}_{$call_id}_{$match['buyType']}_custom_0" :
             "selectCustomePlan{$id}_{$call_id}_{$match['buyType']}";
-        $keyboard[]=[['text'=>$view['label'],'callback_data'=>$callback]];
+        $keyboard[]=[Authored::label('plan',(int)$id,$file['title'],$view['prefix'],$view['suffix'])+['callback_data'=>$callback]];
     }
     $keyboard[] = [['text' => \achbotMessage('legacy_buttons.back_to_main'), 'callback_data' => "selectServer{$sid}_{$match['buyType']}"]];
     editText($message_id, \achbotMessage('legacy_messages.select_one_plan_to_edit'), json_encode(['inline_keyboard'=>$keyboard]));

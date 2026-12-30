@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
+use AchBot\Telegram\Presentation\CatalogOffsets;
+
 require_once __DIR__.'/FollowupOutbox.php';
 require_once __DIR__.'/../Panel/ProviderStorage.php';
 
@@ -111,8 +113,8 @@ function achbotDeletionReportStageLocked(mysqli $db,array $order,string $mode,in
         $text=achbotMessageHtml('subscription.order_management.show_order_management_panel.admin_message.c7c4748cee',[
             'userid'=>$uid,'remark'=>$remark,'from_id'=>$actor]);
     } elseif ($mode==='admin') {
-        $text=achbotMessageHtml('subscription.account_deletion.no_dont_delete.admin_message.53224aee55',[
-            'userId'=>$uid,'remark'=>$remark])."\n".achbotMessageHtml('operational_reports.actor',['actor'=>$actor]);
+        $text=CatalogOffsets::join("\n",[achbotMessageHtml('subscription.account_deletion.no_dont_delete.admin_message.53224aee55',[
+            'userId'=>$uid,'remark'=>$remark]),achbotMessageHtml('operational_reports.actor',['actor'=>$actor])]);
     } elseif ($mode==='expired') {
         $text=achbotMessageHtml('notifications.warnings.channel_message.5e59a4a33e',[
             'from_id'=>$uid,'remark'=>$remark]);
@@ -136,7 +138,7 @@ function achbotDeletionReportStageLocked(mysqli $db,array $order,string $mode,in
             'from_id'=>$uid,'first_name'=>$user['name']??'---','username'=>$user['username']??'',
             'remark'=>$remark,'volumeDisplay'=>$volume,'daysDisplay'=>$days]);
     }
-    $text.="\n".achbotMessageHtml('operational_reports.service_order',['order'=>$id]);
+    $text=CatalogOffsets::join("\n",[$text,achbotMessageHtml('operational_reports.service_order',['order'=>$id])]);
     achbotOperationalReportStageLocked($db,$reference,$uid,$actor,'orders',$text);
 }
 

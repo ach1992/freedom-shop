@@ -4,6 +4,8 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     http_response_code(404);
     exit;
 }
+use AchBot\Telegram\Presentation\Authored;
+
 require_once __DIR__.'/../../messages/loader.php';
 require_once __DIR__.'/../Admin/ManagementFlow.php';
 require_once __DIR__.'/../Telegram/Conversation.php';
@@ -38,6 +40,7 @@ function achbotCategoryMutation(mysqli $db,int $actor,int $primary,$update,strin
             $s=achbotManagementSql($db,'DELETE FROM server_categories WHERE id=? AND parent=0 AND active=1','i',[$categoryId]);
             $changed=$s->affected_rows;$s->close();
             if ($changed!==1) throw new RuntimeException('management_stale');
+            Authored::store($db,'category',$categoryId,'title',[]);
             $next=$step;
         } else {
             if ($data!=='' || $step!==$expectedStep || $text===null || trim($text)==='' ||
@@ -45,6 +48,7 @@ function achbotCategoryMutation(mysqli $db,int $actor,int $primary,$update,strin
                 throw new RuntimeException('management_input');
             if ($action==='create') {
                 $s=achbotManagementSql($db,'INSERT INTO server_categories(title,parent,active) VALUES (?,0,1)','s',[$text]);
+                $categoryId=(int)$s->insert_id;
                 $changed=$s->affected_rows;$s->close();
                 if ($changed!==1) throw new RuntimeException('management_storage');
             } elseif ($action==='rename') {
@@ -55,6 +59,7 @@ function achbotCategoryMutation(mysqli $db,int $actor,int $primary,$update,strin
             } else {
                 throw new LogicException('category_action_unknown');
             }
+            Authored::store($db,'category',$categoryId,'title',Authored::capture($update->message,$text));
             $next='none';
         }
         if ($next!==$step) {

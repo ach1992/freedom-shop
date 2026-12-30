@@ -5,7 +5,10 @@
  * No merchant, wallet or native-provider effect belongs to this module.
  */
 if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '')===__FILE__) {http_response_code(404);exit;}
+use AchBot\Telegram\Presentation\CatalogOffsets;
+
 require_once __DIR__.'/PaymentEvidence.php';
+require_once __DIR__.'/../Telegram/Presentation.php';
 require_once __DIR__.'/../Panel/ProviderStorage.php';
 require_once __DIR__.'/../Admin/Access.php';
 
@@ -154,6 +157,7 @@ function achbotFollowupStoreLocked(mysqli $db,?int $payId,?int $serviceId,string
             !is_string($content['photo']) || $content['photo']==='')))
         throw new RuntimeException('followup_source_packet_invalid');
     $key=achbotFollowupIntentKey($stage,$role,$kind,$recipient,$messageId);
+    $content=CatalogOffsets::freeze($content);
     $body=achbotFollowupLegacyBody($payId,$serviceId,$walletId,$event,$stage,$role,$kind,
         $recipient,$messageId,$fingerprint,$content);
     $purpose=achbotFollowupLegacyPurpose($payId,$serviceId,$walletId,$ref,$stage,$key);
@@ -396,6 +400,7 @@ function achbotFollowupDecodePacket(mysqli $db,?array $pay,array $r,?string $sou
     }
     $packet=$body['content']??null;
     return is_array($packet) && is_string($packet['text']??null) &&
+        (!array_key_exists('catalog_offsets',$packet) || CatalogOffsets::validSnapshot($packet['catalog_offsets'])) &&
         ($packet['text']??'')!=='' &&
         in_array($packet['mode']??null,['HTML','plain',null],true) &&
         (is_null($packet['keys']??null) || is_string($packet['keys'])) &&
@@ -731,13 +736,13 @@ function achbotFollowupDispatchOne(mysqli $db,int $id,int $actor=0,?string $conf
         if ((int)($lock['owned']??0)!==1) throw new RuntimeException('followup_ownership_lost');
         $target=str_starts_with($wire['recipient'],'@')?$wire['recipient']:(int)$wire['recipient'];
         $mode=($packet['mode']??null)==='plain'?null:$packet['mode'];
-        $result=match($wire['action']) {
+        $result=CatalogOffsets::duringDelivery($packet,static fn()=>match($wire['action']) {
             'edit_keys'=>editKeys((string)$packet['text'],$wire['message'],$target),
             'edit_text'=>editText($wire['message'],(string)$packet['text'],$packet['keys']??null,$mode,$target),
             'send'=>isset($packet['photo'])
                 ?sendPhoto($packet['photo'],(string)$packet['text'],$packet['keys']??null,$mode,$target)
                 :sendMessage((string)$packet['text'],$packet['keys']??null,$mode,$target)
-        };
+        });
         $outcome=\AchBot\Telegram\Response\messageDeliveryOutcome($result,$wire['recipient'],$wire['message']);
     } catch(Throwable $error) {
         error_log('achbot_followup_telegram_uncertain id='.$id.' class='.get_class($error));

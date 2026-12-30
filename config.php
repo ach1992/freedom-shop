@@ -902,7 +902,7 @@ function getServerListKeys($offset = 0){
             $stmt->close(); 
             $serverType = achbotSupportsPanel($serverTypeInfo['type'] ?? null)
                 ? achbotProviderLabel($serverTypeInfo['type']??'') : \achbotMessage('admin_settings.config.get_server_list_keys.text.3d978ef5e3');
-            $keys[] = [['text'=>$state,'callback_data'=>'toggleServerState' . $id . "_" . $offset],['text'=>\achbotMessage('admin_settings.config.get_agents_list.button.bee87e34d1'),'callback_data'=>"showServerSettings" . $id . "_" . $offset],['text'=>$serverType??" ",'callback_data'=>"wizwizch"],['text'=>$cname,'callback_data'=>"showServerSettings" . $id . "_" . $offset]];
+            $keys[] = [['text'=>$state,'callback_data'=>'toggleServerState' . $id . "_" . $offset],['text'=>\achbotMessage('admin_settings.config.get_agents_list.button.bee87e34d1'),'callback_data'=>"showServerSettings" . $id . "_" . $offset],['text'=>$serverType??" ",'callback_data'=>"wizwizch"],\AchBot\Telegram\Presentation\Authored::label('server',(int)$id,$cname)+['callback_data'=>"showServerSettings" . $id . "_" . $offset]];
         } 
     }
     if($offset == 0 && $cats->num_rows >= $limit){
@@ -940,7 +940,7 @@ function getCategoriesKeys($offset = 0){
         while($cty = $cats->fetch_assoc()){
             $id = $cty['id'];
             $cname = $cty['title'];
-            $keys[] = [['text'=>\achbotMessage('admin_settings.config.get_agents_list.button.2b2966a54e'),'callback_data'=>"wizwizcategorydelete$id" . "_" . $offset],['text'=>$cname,'callback_data'=>"wizwizcategoryedit$id" . "_" . $offset]];
+            $keys[] = [['text'=>\achbotMessage('admin_settings.config.get_agents_list.button.2b2966a54e'),'callback_data'=>"wizwizcategorydelete$id" . "_" . $offset],\AchBot\Telegram\Presentation\Authored::label('category',(int)$id,$cname)+['callback_data'=>"wizwizcategoryedit$id" . "_" . $offset]];
         }
     }
     
@@ -2670,7 +2670,7 @@ function getMainMenuButtonsKeys(){
             $answer = $row['value'];
             $keys[] = [
                         ['text'=>\achbotMessage('admin_settings.config.get_agents_list.button.2b2966a54e'),'callback_data'=>"delMainButton" . $rowId],
-                        ['text'=>$title??" " ,'callback_data'=>"wizwizch"]];
+                        \AchBot\Telegram\Presentation\Authored::label('main',(int)$rowId,$title)+['callback_data'=>"wizwizch"]];
         }
     }else{
         $keys[] = [['text'=>\achbotMessage('admin_settings.config.get_main_menu_buttons_keys.button.e8debfae48'),'callback_data'=>"wizwizch"]];
@@ -2707,7 +2707,7 @@ function getPlanDetailsKeys($planId){
     };
     $revision=achbotAdminPlanStateRevision($connection,$planId);
     $keys=[
-        [['text'=>$plan['title'],'callback_data'=>'wizwizplanname'.$planId],
+        [\AchBot\Telegram\Presentation\Authored::label('plan',(int)$planId,$plan['title'])+['callback_data'=>'wizwizplanname'.$planId],
          ['text'=>\achbotMessage('admin_settings.config.get_plan_details_keys.button.e1615aff08'),'callback_data'=>'wizwizch']],
         [['text'=>number_format($plan['price']).\achbotMessage('labels.currency_toman_suffix'),'callback_data'=>'wizwizplanrial'.$planId],
          ['text'=>\achbotMessage('admin_settings.config.get_plan_details_keys.button.433f647c69'),'callback_data'=>'wizwizch']],

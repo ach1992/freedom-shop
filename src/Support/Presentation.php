@@ -70,17 +70,19 @@ function achbotTicketSendPackets(int $actor,array $packets): void {
     }
 }
 function achbotTicketMessageBody(array $ticket,array $input,array $profile,bool $staff,bool $new): string {
-    if ($staff) return '['.achbotTicketEscape($ticket['title']).'] <i>'.achbotTicketEscape($ticket['category'])."</i>\n\n".$input['html'];
+    $id=(int)($ticket['id']??0);
+    $category=\AchBot\Telegram\Presentation\Authored::get('chat'.$id,$id,'category');
+    if ($staff) return '['.achbotTicketEscape($ticket['title']).'] <i>'.\AchBot\Telegram\Presentation\Authored::html($ticket['category'],$category)."</i>\n\n".$input['html'];
     $actor=(int)$ticket['user_id'];
     $values=['from_id'=>$actor,'first_name'=>$profile['name']??'','username'=>$profile['username']??'','from_id_2'=>$actor,'ticketCat'=>$ticket['category']];
     if ($new) {
-        $body=achbotMessageHtml('support.create_ticket.txt.e819afcdf4',$values);
+        $body=achbotMessage('support.create_ticket.txt.e819afcdf4',\AchBot\Telegram\Presentation\Authored::fields($values,['ticketCat'=>$category]));
         return \AchBot\Telegram\Presentation\CatalogOffsets::appendLiteral($body,achbotTicketEscape($ticket['title']).
             ($input['kind']==='text'?achbotMessage('support.create_ticket.text.fe45cc8381',['text'=>$input['html']]):
             achbotMessage('support.create_ticket.text.4479736037',['caption'=>$input['html']])));
     }
     $values['ticketTitle']=$ticket['title'];
-    $body=achbotMessageHtml('support.customer_conversation.user_all_tickets.txt.54b5fecc08',$values);
+    $body=achbotMessage('support.customer_conversation.user_all_tickets.txt.54b5fecc08',\AchBot\Telegram\Presentation\Authored::fields($values,['ticketCat'=>$category]));
     return \AchBot\Telegram\Presentation\CatalogOffsets::appendLiteral($body,
         $input['kind']==='text'?achbotMessage('support.customer_conversation.user_all_tickets.text.a79a2fa69e',['text'=>$input['html']]):
         achbotMessage('support.customer_conversation.user_all_tickets.text.46d8580795',['caption'=>$input['html']]));

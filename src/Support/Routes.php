@@ -54,7 +54,7 @@ function achbotSupportRoute(mysqli $db,int $actor,$update,array $cached,string $
                 $categories=achbotTicketCategories($db);
                 if (!$categories) {alert(achbotMessage('support.entry.users_new_ticket.alert.46a8c85d10'));return true;}
                 $buttons=[];
-                foreach ($categories as $category) $buttons[]=['text'=>$category['value'],'callback_data'=>'supportCat'.$category['id']];
+                foreach ($categories as $category) $buttons[]=\AchBot\Telegram\Presentation\Authored::label('ticket',(int)$category['id'],$category['value'])+['callback_data'=>'supportCat'.$category['id']];
                 $rows=array_chunk($buttons,2);$rows[]=[['text'=>achbotMessage('legacy_buttons.back_button'),'callback_data'=>'navHome']];
                 \AchBot\Telegram\Conversation\replaceTransient($actor,$cid,achbotMessage('support.entry.users_new_ticket.message.adca0ba3c2'),achbotTicketKeys($rows));
             } elseif (preg_match('/^supportCat([1-9][0-9]*)$/D',$data,$m)) {

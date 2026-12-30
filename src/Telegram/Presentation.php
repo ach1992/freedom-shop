@@ -10,6 +10,7 @@ namespace AchBot\Telegram\Presentation;
 
 require_once __DIR__.'/../Presentation/Text.php';
 require_once __DIR__.'/Response.php';
+require_once __DIR__.'/Authored.php';
 
 /** Telegram entities use UTF-16 offsets; literal input is always escaped. */
 function inputHtml(string $text,array $entities=[]): ?string {
@@ -212,9 +213,34 @@ function ownedInlineAction(mixed $action): bool {
  * an older composition undecorated. The original strings never change. */
 final class CatalogOffsets {
     private static array $positions=[];
+    private static ?array $queued=null;
+
+    public static function duringDelivery(array $packet,callable $send): mixed {
+        $previous=self::$queued;
+        self::$queued=$packet['catalog_offsets']??[];
+        try {return $send();}
+        finally {self::$queued=$previous;}
+    }
+
+    public static function freeze(array $packet): array {
+        unset($packet['catalog_offsets']);
+        if ($map=self::snapshot($packet)) $packet['catalog_offsets']=$map;
+        return $packet;
+    }
+
+    public static function validSnapshot(mixed $map): bool {
+        if (!is_array($map)) return false;
+        foreach ($map as $key=>$list) {
+            if (!is_string($key) || !preg_match('/^[a-f0-9]{64}$/D',$key) || !is_array($list) || !array_is_list($list)) return false;
+            foreach ($list as $at) if (!is_int($at) || $at<0) return false;
+        }
+        return true;
+    }
 
     public static function read(string $text): array {
-        return self::$positions[hash('sha256',$text)]??[];
+        $key=hash('sha256',$text);
+        if (self::$queued!==null) return array_fill_keys(self::$queued[$key]??[],true);
+        return self::$positions[$key]??[];
     }
 
     /** Operator-authored text takes precedence over a same-request label. */
@@ -238,6 +264,67 @@ final class CatalogOffsets {
         foreach ($tokens[0] as [$glyph,$at])
             if (isset($GLOBALS['achbotTelegramPresentation']['premium_emoji_ids'][$glyph])) $offsets[$at]=true;
         if ($offsets) self::remember($result,$offsets);
+    }
+
+    /** Only the recorded portions of each fragment belong to the catalog. */
+    public static function join(string $separator,array $parts): string {
+        $text='';$positions=[];$first=true;
+        foreach ($parts as $part) {
+            if (!$first) $text.=$separator;
+            $first=false;
+            foreach (self::read((string)$part) as $at=>$_) $positions[strlen($text)+$at]=true;
+            $text.=$part;
+        }
+        if ($positions) self::remember($text,$positions);
+        return $text;
+    }
+
+    /** Carry existing byte positions across non-recursive template substitutions.
+     * Replacement values stay literal even if identical to another label. */
+    public static function replace(string $template,array $values): string {
+        $result=strtr($template,$values);
+        $source=self::read($template);
+        if (!$source || $result===$template) return $result;
+        $keys=array_keys($values);
+        usort($keys,static fn($a,$b)=>strlen($b)<=>strlen($a));
+        $pattern='~'.implode('|',array_map(static fn($key)=>preg_quote($key,'~'),$keys)).'~';
+        preg_match_all($pattern,$template,$matches,PREG_OFFSET_CAPTURE);
+        $positions=[];
+        foreach ($source as $at=>$_) {
+            $shift=0;
+            foreach ($matches[0] as [$key,$offset]) {
+                if ($offset>$at) break;
+                if ($at<$offset+strlen($key)) continue 2;
+                $shift+=strlen((string)$values[$key])-strlen($key);
+            }
+            $positions[$at+$shift]=true;
+        }
+        self::remember($result,$positions);
+        return $result;
+    }
+
+    public static function page(string $source,int $from,int $until,string $prefix,string $page): string {
+        $positions=[];
+        foreach (self::read($source) as $at=>$_)
+            if ($at>=$from && $at<$until) $positions[$at-$from+strlen($prefix)]=true;
+        if ($positions) self::remember($page,$positions);
+        return $page;
+    }
+
+    /** Snapshot provenance, never a recipient's eligibility or a pack ID. */
+    public static function snapshot(array $packet): array {
+        $texts=[$packet['text']];
+        $raw=$packet['keys']??$packet['text'];
+        $markup=str_starts_with(ltrim($raw),'{')?json_decode($raw,true):null;
+        foreach (['inline_keyboard','keyboard'] as $kind) {
+            if (!is_array($markup[$kind]??null)) continue;
+            foreach ($markup[$kind] as $row) if (is_array($row))
+                foreach ($row as $button) if (is_string($button['text']??null)) $texts[]=$button['text'];
+        }
+        $map=[];
+        foreach ($texts as $text)
+            if ($positions=self::read($text)) $map[hash('sha256',$text)]=array_keys($positions);
+        return $map;
     }
 
     public static function appendLiteral(string $header,string $literal): string {
@@ -370,8 +457,8 @@ final readonly class RichLabel implements \JsonSerializable {
     /** Decorate every mapped grapheme, including paired button icons.
      * Telegram validates each pack alternative. Plain serialization always
      * returns the complete original label. */
-    public function decorated(array $ids): string|array {
-        if (!$ids || !preg_match_all(DISPLAY_TOKEN,$this->text,$matches,PREG_OFFSET_CAPTURE)) return $this->text;
+    public function decorated(array $ids,bool $explicit=false): string|array {
+        if ((!$ids && !($explicit && $this->customId!==null)) || !preg_match_all(DISPLAY_TOKEN,$this->text,$matches,PREG_OFFSET_CAPTURE)) return $this->text;
         $parts=[];$start=0;
         foreach ($matches[0] as [$glyph,$offset]) {
             if ($this->home || is_array($ids[$glyph]??null)) {
@@ -421,7 +508,7 @@ function richButtonRows(array $rows): ?array {
 
 /** Only PHP label objects opt in. Never infer ownership from a string
  * matching a catalog value or from an arbitrary wire key. */
-function decoratedBlocks(array $node,array $ids,array $styles,int $depth=0,array $homeIcons=[]): array {
+function decoratedBlocks(array $node,array $ids,array $styles,int $depth=0,array $homeIcons=[],bool $explicit=false): array {
     // Native JSON has a finite encoding depth. Leave malformed documents
     // to the existing wire encoder. Never traverse code, links or metadata.
     if ($depth>=512 || in_array($node['type']??null,['pre','code','url','custom_emoji'],true)) return $node;
@@ -429,14 +516,14 @@ function decoratedBlocks(array $node,array $ids,array $styles,int $depth=0,array
     foreach ($node as $key=>$value) {
         if (!is_int($key) && !in_array($key,['text','summary','credit','caption','blocks','items','cells','button','buttons'],true)) continue;
         if ($value instanceof RichLabel) {
-            $text=$value->decorated($value->home?$homeIcons:$ids);
+            $text=$value->decorated($value->home?$homeIcons:$ids,$explicit);
             if (is_array($text)) $changes[$key]=$text;
             if (!$value->home && $key==='text' && !isset($node['style']) && is_string($node['callback_data']??null)) {
                 $style=validButtonStyle($styles[$node['callback_data']]??null);
                 if ($style!==null) $changes['style']=$style;
             }
         } elseif (is_array($value)) {
-            $child=decoratedBlocks($value,$ids,$styles,$depth+1,$homeIcons);
+            $child=decoratedBlocks($value,$ids,$styles,$depth+1,$homeIcons,$explicit);
             if ($child!==$value) $changes[$key]=$child;
         }
     }
@@ -446,6 +533,8 @@ function decoratedBlocks(array $node,array $ids,array $styles,int $depth=0,array
 /** Central capture for both form-encoded and multipart Bot API requests. */
 function prepare(string $method, array $payload, bool $useEmoji=true): array {
     $options = policy();
+    $payload=Authored::project($payload,$useEmoji && ($options['premium_emoji_enabled']??false)===true,
+        ($options['catalog_emoji_enabled']??false)===true || array_key_exists('premium_emoji_owner_id',$options));
     if (($options['catalog_emoji_enabled']??false)===true &&
         !empty($GLOBALS['achbotTelegramDiagnosticContext']['exact_markup'])) return $payload;
     $ids = $useEmoji ? emojiIds($options) : [];
@@ -455,7 +544,8 @@ function prepare(string $method, array $payload, bool $useEmoji=true): array {
         ($options['rich_home_enabled']??false)===true && is_array($options['home_icons']??null))
         $homeIcons=$options['home_icons'];
     $labels=$ids;
-    if ($useEmoji && isset($payload['rich_message']) && ($options['premium_emoji_enabled']??false)===true) {
+    $explicit=$useEmoji && isset($payload['rich_message']) && ($options['premium_emoji_enabled']??false)===true;
+    if ($explicit) {
         if (is_array($options['rich_label_icons']??null))
             $labels=array_filter($options['rich_label_icons'],'is_array')+$ids;
     }
@@ -463,7 +553,7 @@ function prepare(string $method, array $payload, bool $useEmoji=true): array {
     $inline=[];
     if ($useEmoji && isset($payload['reply_markup']) && ($options['premium_emoji_enabled']??false)===true)
         $inline=emojiIds(['premium_emoji_enabled'=>true,'premium_emoji_ids'=>$options['inline_emoji_ids']??[]]);
-    if (!$labels && !$inline && !$homeIcons && ($options['button_styles_enabled'] ?? false) !== true) return $payload;
+    if (!$explicit && !$labels && !$inline && !$homeIcons && ($options['button_styles_enabled'] ?? false) !== true) return $payload;
 
     $field = match ($method) {
         'sendMessage','editMessageText' => 'text',
@@ -479,7 +569,7 @@ function prepare(string $method, array $payload, bool $useEmoji=true): array {
         $styles=($options['button_styles_enabled']??false)===true
             ? ($options['button_styles']['callback_data']??[]) : [];
         $rich=$payload['rich_message'];
-        $blocks=decoratedBlocks($rich['blocks'],$labels,is_array($styles)?$styles:[],0,$homeIcons);
+        $blocks=decoratedBlocks($rich['blocks'],$labels,is_array($styles)?$styles:[],0,$homeIcons,$explicit);
         if ($blocks!==$rich['blocks'])
             $payload=array_replace($payload,['rich_message'=>array_replace($rich,['blocks'=>$blocks])]);
     }
@@ -516,11 +606,13 @@ function rejectedDecoration($result,bool $emojiApplied=true): bool {
 function dispatch(string $method, array $payload, callable $send, ?callable $ownerPremium=null) {
     $decorated = prepare($method, $payload);
     $options=policy();
+    $fallback=Authored::project($payload,false,($options['catalog_emoji_enabled']??false)===true ||
+        array_key_exists('premium_emoji_owner_id',$options));
     // Inline icons have no alternative_text. Check before removing a label's
     // Unicode prefix. Never edit an acknowledged keyboard to repair it later:
     // that could restore controls already revoked by another request.
     $plain=null;
-    if ($decorated!==$payload && array_key_exists('premium_emoji_owner_id',$options) && ($options['premium_emoji_enabled']??false)===true) {
+    if ($decorated!==$fallback && array_key_exists('premium_emoji_owner_id',$options) && ($options['premium_emoji_enabled']??false)===true) {
         $plain=prepare($method,$payload,false);
         if ($plain!==$decorated) {
             $owner=$options['premium_emoji_owner_id'];
@@ -532,10 +624,16 @@ function dispatch(string $method, array $payload, callable $send, ?callable $own
             if (!$eligible) $decorated=$plain;
         }
     }
+    $exact=!empty($GLOBALS['achbotTelegramDiagnosticContext']['exact_markup']);
+    if ($exact && $decorated===$fallback && $fallback!==$payload)
+        $GLOBALS['achbotTelegramDiagnosticContext']['ordinary_sent']=true;
     $result = $send($decorated);
-    if ($decorated!==$payload && \AchBot\Telegram\Response\deliveryOutcome($result)['result']==='rejected') {
+    if ($decorated!==$fallback && \AchBot\Telegram\Response\deliveryOutcome($result)['result']==='rejected') {
         $plain??=prepare($method,$payload,false);
-        if (rejectedDecoration($result,$decorated!==$plain)) return $send($payload);
+        if (rejectedDecoration($result,$decorated!==$plain)) {
+            if ($exact) $GLOBALS['achbotTelegramDiagnosticContext']['ordinary_sent']=true;
+            return $send($fallback);
+        }
     }
     return $result;
 }

@@ -286,7 +286,7 @@ if (($isStart??false) || (!isset($update->callback_query) && $text==='/start') |
             $reportKeys=json_encode(['inline_keyboard'=>[[[
                 'text'=>\achbotMessage('legacy_buttons.send_message_to_user'),
                 'callback_data'=>'sendMessageToUser'.$from_id]]]],JSON_THROW_ON_ERROR);
-            $report=strtr(\achbotCurrentMessage('new_member_joined'),[
+            $report=\AchBot\Telegram\Presentation\CatalogOffsets::replace(\achbotCurrentMessage('new_member_joined'),[
                 'FULLNAME'=>"<a href='tg://user?id=$from_id'>$first_name</a>",
                 'USERNAME'=>$username,'USERID'=>(string)$from_id]);
             $welcome=\achbotCurrentMessage('user_welcome_message');
@@ -332,7 +332,11 @@ if(preg_match('/^sendMessageToUser(\d+)/',$data,$match) && ($from_id == $admin |
 }
 if(isset($update->message) && !isset($update->callback_query) && preg_match('/^sendMessageToUser(\d+)$/D',$userInfo['step'],$match) && ($from_id == $admin || $userInfo['isAdmin'] == true) && $text != \achbotMessage('legacy_buttons.cancel')){
     if (!setUser()) return;
-    try {$response=sendMessage($text,null,null,$match[1]);}
+    try {
+        $entities=$update->message->entities??[];
+        $response=$entities?sendMessage(\AchBot\Telegram\Presentation\incomingHtml($text,$entities),null,'HTML',$match[1]):
+            sendMessage($text,null,null,$match[1]);
+    }
     catch (Throwable $ignored) {$response=null;}
     $result=\AchBot\Telegram\Response\messageDeliveryOutcome($response,(string)(int)$match[1])['result'];
     $feedback=match($result) {
@@ -965,7 +969,9 @@ if(isset($update->message->text) && !isset($update->callback_query) && $userInfo
         sendMessage(\achbotMessage('bot.bot.process_callback_query.message.0caee5986d'), null, 'HTML');
         exit();
     }
-    if (!setUser("setMainButtonAnswer" . $text)) return;
+    $icons=\AchBot\Telegram\Presentation\Authored::capture($update->message,trim($text));
+    if (!\AchBot\Telegram\Conversation\transitionEditor($connection,(int)$from_id,$userInfo,"setMainButtonAnswer" . $text,
+        $icons?json_encode($icons,JSON_THROW_ON_ERROR):null,update:$update)) return;
     sendMessage(\achbotMessage('bot.bot.process_callback_query.message.ea8c224138'), null, 'HTML');
     return;
 }
@@ -976,11 +982,16 @@ if (isset($update->message->text) && !isset($update->callback_query) && $text!==
         exit();
     }
     $btn = "MAIN_BUTTONS" . trim($match[1]);
-    $encoded = substr(json_encode($text,JSON_THROW_ON_ERROR),1,-1);
+    $answer=empty($update->message->entities)?$text:
+        \AchBot\Telegram\Presentation\incomingHtml($text,$update->message->entities);
+    $encoded = substr(json_encode($answer,JSON_THROW_ON_ERROR),1,-1);
     $closed=\AchBot\Telegram\Conversation\transitionEditor($connection,(int)$from_id,$userInfo,'none',null,
-        static function(mysqli $db) use($btn,$encoded,$from_id,$admin): void {
+        static function(mysqli $db,array $row) use($btn,$encoded,$from_id,$admin): void {
             if (!achbotAdminCanLocked($db,(int)$from_id,(int)$admin,'operations')) throw new DomainException('main_button_role_revoked');
-            $q=achbotProviderStatement($db,'INSERT INTO setting(type,value) VALUES (?,?)','ss',[$btn,$encoded]);$q->close();
+            $q=achbotProviderStatement($db,'INSERT INTO setting(type,value) VALUES (?,?)','ss',[$btn,$encoded]);
+            $id=(int)$q->insert_id;$q->close();
+            $meta=json_decode((string)$row['temp'],true);
+            if (is_array($meta) && !empty($meta['icons'])) \AchBot\Telegram\Presentation\Authored::store($db,'main',$id,'title',$meta);
         });
     if (!$closed) return;
     \AchBot\Telegram\Conversation\removeReplyKeyboard(achbotMessage('legacy_messages.saved_successfuly'));

@@ -60,6 +60,7 @@ $update->update_id=(int)($spec['update_id']??100001);
 if (isset($update->callback_query)) $update->callback_query->id=(string)($spec['callback_id']??('fixture-'.$from_id.'-'.$update->update_id));
 if (isset($update->message)) {
     $update->message->date=(int)($spec['message_date']??time());
+    if (isset($spec['entities'])) $update->message->entities=$spec['entities'];
     if (in_array($spec['op'],['discount_admin','promotion_admin'],true) && !isset($spec['message_id'])) $update->message->message_id=$update->update_id;
 }
 

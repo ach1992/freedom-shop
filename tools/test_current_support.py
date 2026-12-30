@@ -61,6 +61,7 @@ $update=isset($spec['callback'])?(object)['update_id'=>$spec['update']??$mid,'ca
 if (array_key_exists('text',$spec)) $update->message->text=$spec['text'];
 if (isset($spec['photo'])) {$update->message->photo=[(object)['file_id'=>$spec['photo']]];$update->message->caption=$spec['caption']??'';}
 if (isset($spec['entities'])) $update->message->entities=json_decode(json_encode($spec['entities']));
+if (isset($spec['caption_entities'])) $update->message->caption_entities=json_decode(json_encode($spec['caption_entities']));
 if (isset($spec['cancel'])) $update->message->text=achbotMessage('legacy_buttons.cancel');
 $status=null;
 if (isset($spec['dispatch'])) $status=achbotFollowupDispatchOne($connection,(int)$spec['dispatch']);
@@ -149,7 +150,8 @@ def main():
             assert step(9003)=='none'
             run(mode,actor=9002,callback=f'reply_{t}',mid=base+11)
             assert step(9002)==f'answer_{t}_{base+11}'
-            r=run(mode,actor=9002,photo='original-file-id',caption='Original <caption>',mid=base+12,
+            r=run(mode,actor=9002,photo='original-file-id',caption='✅ Original <caption>',mid=base+12,
+                  caption_entities=[{'type':'custom_emoji','custom_emoji_id':'1234567','offset':0,'length':1}],
                   response={'ok':False,'error_code':429,'description':'Too Many Requests','parameters':{'retry_after':60}})
             assert msgs(t)==2 and step(9002)=='none' and sql(f'SELECT state FROM chats WHERE id={t}')=='1'
             assert wire(r)[0]['photo']=='original-file-id' and wire(r)[0]['to']==1001
@@ -160,7 +162,9 @@ def main():
             sql(f'UPDATE payment_followup_intents SET next_attempt_at=NOW(6) WHERE id={photo_notice}')
             assert run(mode,dispatch=photo_notice)['status']=='acknowledged'
             assert not [x for x in run(mode,actor=1002,text=f'/dlPic{m}',mid=base+13)['events'] if x['kind']=='photo']
-            assert run(mode,text=f'/dlPic{m}',mid=base+14)['events'][0]['photo']=='original-file-id'
+            attachment=run(mode,text=f'/dlPic{m}',mid=base+14)['events'][0]
+            assert attachment['photo']=='original-file-id'
+            assert attachment['body']=='<tg-emoji emoji-id="1234567">✅</tg-emoji> Original &lt;caption&gt;',attachment
             case('staff_reply_photo_ownership_and_rate_aware_retry')
             # An open ticket with a new customer message is awaiting staff.
             r=run(mode,text='{"file_id":"not-a-photo","caption":"literal"}',mid=base+15)
