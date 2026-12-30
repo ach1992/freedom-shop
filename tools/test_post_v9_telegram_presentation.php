@@ -1198,6 +1198,22 @@ foreach ([
     requireSame($count===2,$pending===null,'accepted projection kind');
     if ($count===2) requireSame($body,$attempts[1],'original HTML fallback');
 }
+// Manage each stock prefix independently of a multi-line operator title.
+$achbotTelegramPresentation=$savedPolicy+['rich_label_icons'=>['🎁'=>['id'=>'71','emoji'=>'🎁']]];
+$promotion=achbotMessage('purchase.catalogue.detail_offer',['name'=>"🎁 literal\n".'<tg-emoji emoji-id="72">🎁</tg-emoji>']);
+[, $gifts]=achbotPurchaseCardUnits(['volume'=>40,'days'=>30],['volume'=>50,'days'=>35]);
+$giftPlan=Commerce\plan('plan',[],achbotMessageHtml('purchase.catalogue.detail_days',['total'=>'35']),[],
+    $promotion,$gifts,'','');
+foreach ([true,false] as $eligible) {
+    $observed=[];
+    dispatch('sendRichMessage',['rich_message'=>$giftPlan],static function($packet) use(&$observed,$wire) {
+        $observed[]=$wire($packet['rich_message']);
+        return (object)['ok'=>true];
+    },static fn()=>$eligible);
+    requireSame($eligible?3:0,substr_count($observed[0],'"custom_emoji_id":"71"'),'offer + both gifts');
+    requireSame($eligible?1:0,substr_count($observed[0],'"custom_emoji_id":"72"'),'operator gift');
+    requireSame(5,substr_count($observed[0],'🎁'),'literal gift unaffected');
+}
 $achbotTelegramPresentation['rich_customer_enabled']=false;
 requireSame([$html,$keys],achbotTrialOfferEntryView(array_replace($quote,['ends_at'=>2000000000]),42,rich:$disabled),'identical trial actions');
 requireSame(null,$disabled,'customer opt-out');

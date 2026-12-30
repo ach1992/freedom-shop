@@ -66,12 +66,13 @@ function units(string $lines): array {
     if ($lines==='') return [];
     return array_map(static fn($line)=>fact($line,numeric:true),explode("\n",$lines));
 }
-function plan(string $title,array $context,string $units,array $prices,string $benefits,string $condition,string $description): ?array {
-    return document(static function() use($title,$context,$units,$prices,$benefits,$condition,$description) {
+function plan(string $title,array $context,string $units,array $prices,string $offer,string $gifts,string $condition,string $description): ?array {
+    return document(static function() use($title,$context,$units,$prices,$offer,$gifts,$condition,$description) {
         $cells=[...array_map(__NAMESPACE__.'\\fact',$context),...units($units)];
         foreach ($prices as $i=>$price) $cells[]=fact($price,$i===array_key_last($prices),true);
         $blocks=[R\heading(marked($title)),table($cells)];
-        if ($benefits!=='') $blocks[]=R\paragraph(marked($benefits));
+        if ($offer!=='') $blocks[]=R\paragraph(marked($offer));
+        if ($gifts!=='') foreach (explode("\n",$gifts) as $gift) $blocks[]=R\paragraph(marked($gift));
         if ($condition!=='') $blocks[]=R\paragraph(marked($condition));
         if ($description!=='') $blocks[]=description($description);
         return $blocks;
@@ -134,9 +135,13 @@ function order(string $title,array $quote,array $context,string $plan,string $qu
             if (!$methods) throw new \UnexpectedValueException();
             $blocks[]=R\paragraph(content(\achbotMessage('payment.discounts.method_offer_heading')));
             $rows=[];
-            foreach ($methods as [$method,$amount,$tail]) {
-                $value=bold(content(number($amount)));
-                if ($tail!=='') $value=[$value,content($tail)];
+            foreach ($methods as [$method,$amount,$tail,$savings]) {
+                $value=[bold(content(number($amount)))];
+                if ($tail!=='') $value[]=content($tail);
+                foreach ($savings as $line) {
+                    [$label,$amountSaved]=pair($line);
+                    array_push($value,"\n",$label,': ',content(number($amountSaved)));
+                }
                 $rows[]=row(new RichLabel($method),$value);
             }
             $blocks[]=table($rows);

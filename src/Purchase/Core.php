@@ -534,7 +534,7 @@ function achbotCataloguePlanPresentation(array $plan,int $price,?array $offer,?a
     $pages=\AchBot\Subscription\Presentation\messageParts($body);
     $result=['prefix'=>$marker,'suffix'=>$suffix,'pages'=>$pages];
     if ($detail && count($pages)===1)
-        $result['rich']=Commerce\plan($title,$context,$units,$prices,$benefits,$condition,$description);
+        $result['rich']=Commerce\plan($title,$context,$units,$prices,$offerText,$gifts,$condition,$description);
     return $result;
 }
 

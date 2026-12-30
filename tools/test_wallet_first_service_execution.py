@@ -609,8 +609,17 @@ try {
         if (!$view) throw new RuntimeException('fixture_method_view_unavailable');
         $GLOBALS['achbotTelegramPresentation']=['rich_customer_enabled'=>true];
         $body=achbotCheckoutBenefitCard($view,false,false,null,$rich);
+        $labels=[];$single=[];
+        foreach (($view['service_payment_choices']??[]) as $tag=>$choice) {
+            $labels[$tag]=$choice['price']===0?achbotMessage('payment.discounts.confirm_free_method'):
+                (achbotCheckoutChoiceDefinition($tag)['label'])();
+            if (!empty($x['verify_selected'])) {
+                achbotCheckoutBenefitCard($view,false,false,$tag,$one);
+                $single[$tag]=array_slice($one['blocks'],-2,1)[0]['cells'];
+            }
+        }
         $r=['choices'=>$view['service_payment_choices']??null,'networks'=>$view['payment_networks'],
-            'context'=>$view['context'],'body'=>$body,'rich'=>$rich,
+            'context'=>$view['context'],'body'=>$body,'rich'=>$rich,'labels'=>$labels,'selected'=>$single,
             'historical'=>achbotCheckoutHistoricalContext($view['pay'])];
     }
     elseif ($x['op']==='checkout_discount') {
@@ -967,7 +976,8 @@ def catalogue_baseline(legacy):
 
 
 def run_fixture_php(work,env,driver,source_root,fixture_db,mysqli_mode,op,**kw):
-    return subprocess.run(['php','-n','-d','extension=mysqlnd','-d','extension=mysqli','-d','extension=curl','-d','extension=gd','-d','extension=mbstring','-d','extension=ctype',
+    dom=['-d','extension=dom'] if op=='checkout_method_view' else []
+    return subprocess.run(['php','-n',*dom,'-d','extension=mysqlnd','-d','extension=mysqli','-d','extension=curl','-d','extension=gd','-d','extension=mbstring','-d','extension=ctype',
         '-d','allow_url_fopen=0','-d','disable_functions=exec,shell_exec,system,passthru,popen,proc_open,mail',
         str(driver),str(source_root),str(work/'mysql.sock'),fixture_db,mysqli_mode,json.dumps(dict(op=op,**kw))],
         env=env,text=True,encoding="utf-8",capture_output=True,timeout=25)
@@ -1664,16 +1674,22 @@ def main():
                     assert pid>0,(suffix,last_diagnostics)
                     return pid,h
                 def check(pid,expected):
-                    before=finance();r=php(mode,'checkout_method_view',pay=pid)
+                    before=finance();r=php(mode,'checkout_method_view',pay=pid,verify_selected=True)
                     assert r['historical'] and finance()==before,r
                     assert {k:v['price'] for k,v in r['choices'].items()}==expected,r
                     amounts=r['rich']['blocks'][-2]['cells']
-                    def due(row):
-                        value=row[0]['text'][1]
-                        if isinstance(value,list): value=value[0]
-                        assert value['type']=='bold',value
-                        return int(value['text'].split('\u2069')[0].strip('\u2066').replace(',',''))
-                    assert sorted(map(due,amounts))==sorted(expected.values()),amounts
+                    by_label={row[1]['text'][1]:row[0]['text'][1] for row in amounts}
+                    assert len(by_label)==len(amounts)==len(expected)
+                    for tag,price in expected.items():
+                        value=by_label[r['labels'][tag]]
+                        assert r['selected'][tag]==[row for row in amounts if row[1]['text'][1]==r['labels'][tag]]
+                        assert value[0]['type']=='bold'
+                        assert value[0]['text']==(f'\u2066{price:,}\u2069 تومان' if price else 'رایگان'),value
+                        savings=[v.split('\u2069')[0][1:] for v in value[1:] if isinstance(v,str) and v.startswith('\u2066')]
+                        campaign={'B':20,'Z':10,'b':5,'c':30,'W':5 if price else 100}[tag]
+                        coupon=tag in ('B','c') and price==100-campaign-10
+                        assert savings==[str(campaign)]+(['10'] if coupon else []),value
+                        assert (code in json.dumps(value))==coupon,value
                     assert sql(f"SELECT COUNT(*) FROM discount_redemptions d JOIN service_operations o ON o.id=d.service_operation_id WHERE o.command_kind='checkout' AND o.command_ref='{pid}'")=='0'
                     return r
                 def original(pid,method,network,price,expected):
