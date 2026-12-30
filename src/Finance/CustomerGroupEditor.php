@@ -92,9 +92,6 @@ function achbotGroupPeriodLabel(array $leaf): string {
     return empty($leaf['days'])?achbotMessage('payment.customer_groups.all_history'):achbotMessage('payment.customer_groups.recent_days',['days'=>$leaf['days']]);
 }
 function achbotGroupNumber(int $n): string {return number_format($n,0,'.',',');}
-function achbotGroupPersianDigits(int $n): string {
-    return strtr((string)$n,array_combine(str_split('0123456789'),preg_split('//u',"\u{06F0}\u{06F1}\u{06F2}\u{06F3}\u{06F4}\u{06F5}\u{06F6}\u{06F7}\u{06F8}\u{06F9}",-1,PREG_SPLIT_NO_EMPTY)));
-}
 function achbotGroupLeafLabel(array $node): string {
     if (isset($node['negated'])) {
         $positive=$node;unset($positive['negated']);
@@ -691,7 +688,7 @@ function achbotGroupView(mysqli $db,array $e,int $actor,int $primary,int $now): 
     } elseif ($screen==='period') {
         $title=achbotMessage('payment.customer_groups.window');$lines[]=$f['metric']==='abandoned'?achbotMessage('payment.customer_groups.abandoned_help'):achbotGroupLeafLabel($f['leaf']);
         $add(achbotMessage('payment.customer_groups.all_history'),'all');
-        foreach ([7,30,90,180,365] as $days) $add(achbotMessage('payment.customer_groups.recent_days',['days'=>achbotGroupPersianDigits($days)]),'days_'.$days);
+        foreach ([7,30,90,180,365] as $days) $add(achbotMessage('payment.customer_groups.recent_days',['days'=>(string)$days]),'days_'.$days);
         $add(achbotMessage('payment.customer_groups.custom_days'),'custom');
     } elseif ($screen==='custom_days') $title=achbotMessage('payment.customer_groups.days_prompt');
     elseif ($screen==='referral') {

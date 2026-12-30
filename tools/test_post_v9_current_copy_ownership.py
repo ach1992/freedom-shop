@@ -454,6 +454,8 @@ def main() -> None:
     for file in AUDIENCES:
         assert_no_duplicate_source_keys(ROOT / file)
     groups = loaded_catalog()
+    check(not re.search(r"[\u0660-\u0669\u06f0-\u06f9]", json.dumps(groups, ensure_ascii=False)),
+          "catalog_uses_ascii_digits")
     all_keys = {topic + "." + key for topic, entries in groups.items()
                 for key in entries}
     sources = {
