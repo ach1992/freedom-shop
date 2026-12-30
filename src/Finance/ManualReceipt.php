@@ -63,21 +63,23 @@ function achbotManualReceiptIssue(mysqli $db,int $payId,int $userId,string $meth
     if (!achbotCreditMethodHas($method,'manual_quote')) throw new DomainException('manual_method_unavailable');
     $subject=achbotCheckoutSubjectObservation($db,$userId,$expectedHash,$method,$payId,$network);
     try {
-        if (!achbotAddonBeginRangeTransaction($db)) throw new RuntimeException('manual_issue_begin');
-        $pay=achbotCheckoutPayLocked($db,$payId,$userId);
-        if (!hash_equals($expectedHash,(string)$pay['hash_id'])) throw new DomainException('discount_quote_changed');
-        if ($expectedMode!==null && !achbotCheckoutModeMatchesRequest($pay,$expectedMode))
-            throw new DomainException('checkout_draft_unavailable');
-        $a=achbotProviderRow($db,'SELECT * FROM payment_attempts WHERE pay_row_id=? FOR UPDATE','i',[$payId]);
-        $operationId=$a===null?achbotCheckoutAdmitDraftLocked($db,$pay,$method,$subject,$network):
-            achbotCheckoutContinueAttemptLocked($db,$pay,$a,$method);
-        $pay=achbotCheckoutPayLocked($db,$payId,$userId);
-        $keys=$a===null?(achbotPayUxCurrentDocumentLocked($db,'PAYMENT_KEYS')??[]):[];
-        $states=$a===null?(achbotPayUxCurrentStatesLocked($db)??[]):[];
-        $result=achbotManualReceiptReserveLocked($db,$pay,$a,$method,$operationId,$network,$keys,$states);
-        if (!$db->commit()) throw new RuntimeException('manual_issue_commit');
-        return $result;
-    } catch (Throwable $e) {$db->rollback();throw $e;}
+        return achbotCheckoutAdmissionTransaction($db,'manual_issue_begin',static function()
+            use($db,$payId,$userId,$expectedHash,$expectedMode,$method,$subject,$network): array {
+            $pay=achbotCheckoutPayLocked($db,$payId,$userId);
+            if (!hash_equals($expectedHash,(string)$pay['hash_id'])) throw new DomainException('discount_quote_changed');
+            if ($expectedMode!==null && !achbotCheckoutModeMatchesRequest($pay,$expectedMode))
+                throw new DomainException('checkout_draft_unavailable');
+            $a=achbotProviderRow($db,'SELECT * FROM payment_attempts WHERE pay_row_id=? FOR UPDATE','i',[$payId]);
+            $operationId=$a===null?achbotCheckoutAdmitDraftLocked($db,$pay,$method,$subject,$network):
+                achbotCheckoutContinueAttemptLocked($db,$pay,$a,$method);
+            $pay=achbotCheckoutPayLocked($db,$payId,$userId);
+            $keys=$a===null?(achbotPayUxCurrentDocumentLocked($db,'PAYMENT_KEYS')??[]):[];
+            $states=$a===null?(achbotPayUxCurrentStatesLocked($db)??[]):[];
+            $result=achbotManualReceiptReserveLocked($db,$pay,$a,$method,$operationId,$network,$keys,$states);
+            if (!$db->commit()) throw new RuntimeException('manual_issue_commit');
+            return $result;
+        });
+    }
     finally {achbotServiceSubjectRelease($db,$subject);}
 }
 

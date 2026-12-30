@@ -169,7 +169,7 @@ function achbotPromotionAdminTargets(mysqli $db,array $config,bool $locked,bool 
  * An ordinary rule read before waiting on checkout would establish an
  * older InnoDB snapshot. MariaDB can then reject even a FOR UPDATE count
  * of the just-committed holds (1020). Lock the draft's selected targets
- * in checkout order, then read the rule under lock as the first rule read.
+ * before the rule, then make the first rule read a locking read.
  * The target scope is selected by the draft. Validate the proposed changes
  * against the locked original before reading optional campaign metadata.
  */

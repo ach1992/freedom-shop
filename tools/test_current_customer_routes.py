@@ -1497,12 +1497,8 @@ def main():
         pb,_,hb=applied(2002,'admin-overlap')
         assert issue(pa,2001,ha)==['issue','issued']
         approval=promo_actions(coupon_quota_preview(overlap,2))['confirm']
-        # Hold the second real admission just after its INSERT, before commit.
-        # Start confirmation only once the journal row exists. Release the
-        # admission when the editor is waiting on the same rule.
-        client=['mariadb','--no-defaults','--protocol=SOCKET','--socket='+str(w/'mysql.sock'),'-uroot',
-                '--batch','--skip-column-names','--unbuffered',DB]
-        gate=subprocess.Popen(client,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+        # Pause the first writer after the journal insert. Let the second
+        # reach the rule lock before the first commits, in both orders.
         def wait_for_query(job,*fragments):
             deadline=time.monotonic()+6
             while time.monotonic()<deadline:
@@ -1510,23 +1506,33 @@ def main():
                 if any(all(part in line for part in fragments) for line in sql('SHOW FULL PROCESSLIST').splitlines()): return
                 time.sleep(.02)
             raise AssertionError(('missing_overlap',fragments))
-        try:
-            gate.stdin.write("SELECT GET_LOCK('quota_gate',0);\n");gate.stdin.flush()
-            assert gate.stdout.readline().strip()=='1'
-            sql("CREATE TRIGGER quota_wait AFTER INSERT ON discount_redemptions FOR EACH ROW SET @held=GET_LOCK('quota_gate',12)")
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                try:
-                    hjob=pool.submit(issue,pb,2002,hb)
-                    wait_for_query(hjob,'User lock')
-                    ejob=pool.submit(run,'promotion_admin',actor=9001,callback=approval)
-                    wait_for_query(ejob,'FROM discounts WHERE id=','rule_mode=','FOR UPDATE')
-                finally:
-                    gate.stdin.write("SELECT RELEASE_LOCK('quota_gate');\n");gate.stdin.flush()
-                    assert gate.stdout.readline().strip()=='1'
-                held=hjob.result();ejob.result()
-        finally:
-            gate.stdin.close();gate.wait(timeout=5)
-            sql('DROP TRIGGER IF EXISTS quota_wait')
+
+        def overlap_writes(table,first,second):
+            client=['mariadb','--no-defaults','--protocol=SOCKET','--socket='+str(w/'mysql.sock'),'-uroot',
+                    '--batch','--skip-column-names','--unbuffered',DB]
+            gate=subprocess.Popen(client,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+            try:
+                gate.stdin.write("SELECT GET_LOCK('quota_gate',0);\n");gate.stdin.flush()
+                assert gate.stdout.readline().strip()=='1'
+                sql(f"CREATE TRIGGER quota_wait AFTER INSERT ON {table} FOR EACH ROW SET @held=GET_LOCK('quota_gate',15)")
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    try:
+                        writer=pool.submit(first)
+                        wait_for_query(writer,'User lock')
+                        reader=pool.submit(second)
+                        wait_for_query(reader,'FROM discounts WHERE id=','FOR UPDATE')
+                    finally:
+                        gate.stdin.write("SELECT RELEASE_LOCK('quota_gate');\n");gate.stdin.flush()
+                        assert gate.stdout.readline().strip()=='1'
+                    return writer.result(),reader.result()
+            finally:
+                gate.stdin.close();gate.wait(timeout=5)
+                sql('DROP TRIGGER IF EXISTS quota_wait')
+
+        def confirm_quota():
+            return run('promotion_admin',actor=9001,callback=approval)
+
+        held,_=overlap_writes('discount_redemptions',lambda:issue(pb,2002,hb),confirm_quota)
         assert held==['issue','issued'],held
         assert sql(f"SELECT expire_count FROM discounts WHERE id={overlap}")=='2'
         assert sql(f"SELECT COUNT(*) FROM discount_redemptions WHERE discount_id={overlap} AND state='held'")=='2'
@@ -1542,6 +1548,25 @@ def main():
             assert y.result()['events'][0][1]['funding']=='funded'
         assert sql(f"SELECT expire_count FROM discounts WHERE id={overlap}")=='1'
         assert sql(f"SELECT GROUP_CONCAT(state ORDER BY state) FROM discount_redemptions WHERE discount_id={overlap}")=='consumed,released'
+        # Editor commits first. A new snapshot must either authorize exactly
+        # one admission or reject the stale request against the reduced quota.
+        for remaining in (0,1):
+            code=f'quota-first-{remaining}'
+            sql(f"""INSERT INTO discounts(rule_config,hash_id,type,amount,expire_date,expire_count,can_use)
+                VALUES ('{{"routes":["standard"],"stack":false}}','{code}','percent',20,0,3,1)""")
+            rule=int(sql(f"SELECT id FROM discounts WHERE hash_id='{code}'"))
+            pid,_,h=applied(2001,code)
+            approval=promo_actions(coupon_quota_preview(rule,remaining))['confirm']
+            _,admission=overlap_writes('discount_allowance_adjustments',confirm_quota,lambda:issue(pid,2001,h))
+            assert admission==(['issue','issued'] if remaining else ['denied','discount_quote_changed']),admission
+            assert sql(f"SELECT expire_count FROM discounts WHERE id={rule}")==str(remaining)
+            assert sql(f"SELECT COUNT(*) FROM discount_allowance_adjustments WHERE discount_id={rule}")=='1'
+            assert sql(f"SELECT COUNT(*) FROM discount_redemptions WHERE discount_id={rule}")==str(remaining)
+            assert sql(f"SELECT COUNT(*) FROM payment_attempts WHERE pay_row_id={pid}")==str(remaining)
+            assert sql(f"SELECT COUNT(*) FROM service_operations WHERE command_kind='checkout' AND command_ref='{pid}'")==str(remaining)
+            if remaining:
+                clock=int(sql(f"SELECT invoice_expires_at FROM payment_attempts WHERE pay_row_id={pid}"))+3600
+                assert run('discount_expire_fixture',pay=pid,clock=clock)['events'][0]==['expire',True]
         cases.append('discount_admin_edit_overlaps_hold_then_concurrent_consume_release')
 
 
