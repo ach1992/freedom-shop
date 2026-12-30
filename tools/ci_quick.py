@@ -1097,6 +1097,7 @@ REQUIRED_SCENARIOS = {
         "actual_current_agency_discount_standard_bulk_custom_and_renewal",
         "actual_bulk_quantity_and_amount_fit_storage_without_coercion",
         "actual_capacity_entry_catalogue_share_current_native_saleability",
+        "stock_table_preserves_source_back_empty_catalogue_and_edit_outcomes",
         "actual_standard_agent_single_and_bulk_discount_to_wallet_admission",
         "actual_custom_discount_uses_original_plan_units_and_name",
         "actual_full_discount_zero_price_wallet_admission_and_no_replay",
