@@ -1522,7 +1522,7 @@ if($data == 'reciveApplications') {
     $keyboard = array_chunk($keyboard,1);
     if (($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true) {
         require_once __DIR__.'/src/Presentation/Customer.php';
-        $guideView=\AchBot\Presentation\Customer\guides($keyboard,(string)$supportID);
+        $guideView=\AchBot\Presentation\Customer\guides($keyboard,(string)$supportID,$helpChannelUrl!=='');
         if (\AchBot\Presentation\Customer\deliver($guideView,(int)$from_id,(int)$message_id)!==null) return;
     }
     editText($message_id, \achbotMessageHtml('bot.bot.recive_applications.message.ec86dead1a', ['supportID' => $supportID]), json_encode(['inline_keyboard'=>$keyboard]), "html");

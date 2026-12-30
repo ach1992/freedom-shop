@@ -788,6 +788,29 @@ foreach ([false,true] as $verified) {
     requireSame('••••0198 ('.$status.')',$test[1]['cells'][5][0]['text'],'masked phone status');
     requireSame(false,str_contains(json_encode($test),'1202555'),'no raw phone');
 }
+$channel=achbotMessage('instance_content.help_button');
+$links=[[['text'=>$channel,'url'=>'https://example.org/app']],[['text'=>$channel,'url'=>'https://example.org/help']],$back];
+$both=Customer\guides($links,'',true);
+requireSame($channel,$both[0][2]['buttons'][0]['text'],'configured guide title is literal even on exact match');
+requireSame(true,$both[0][3]['buttons'][0]['text'] instanceof RichLabel,'explicit help channel label');
+$achbotTelegramPresentation['inline_emoji_ids']+=['💰'=>'19','📚'=>'20'];
+$custom=[
+    ['text'=>'💰 guide','url'=>'https://example.org/guide'],
+    ['text'=>'💰 category','callback_data'=>'selectCategory1_1_none'],
+    ['text'=>'💰 ticket','callback_data'=>'wizwizch'],
+    ['text'=>$back[0]['text'],'callback_data'=>'showMainButtonAns77'],
+];
+$mixed=['reply_markup'=>json_encode(['inline_keyboard'=>[$custom,$back]])];
+$changed=json_decode(prepare('editMessageText',$mixed)['reply_markup'],true)['inline_keyboard'];
+requireSame($custom,$changed[0],'literal names and destinations');
+requireSame('mainMenu',$changed[1][0]['callback_data'],'back action preserved');
+requireSame('18',$changed[1][0]['icon_custom_emoji_id'],'only owned button decorated');
+$fallback=['reply_markup'=>json_encode(['inline_keyboard'=>$links])];
+requireSame($links[0],json_decode(prepare('sendMessage',$fallback)['reply_markup'],true)['inline_keyboard'][0],'ordinary fallback title preserved');
+dispatch('sendMessage',$mixed,static function($actual)use($mixed){
+    requireSame($mixed,$actual,'unknown Premium leaves mixed keyboard unchanged');
+    return (object)['ok'=>true];
+});
 $ordinary=['text'=>$back[0]['text'],'parse_mode'=>'HTML','reply_markup'=>$guide[1]];
 foreach (['sendMessage','editMessageText','editMessageReplyMarkup','sendPhoto'] as $method) {
     $out=prepare($method,$ordinary);

@@ -42,17 +42,17 @@ function account(int $actor,string $name,string $username,string $balance,int $o
 }
 
 /** Keep configured destinations in their original order. Only Back is a callback. */
-function guides(array $rows,string $support): ?array {
+function guides(array $rows,string $support,bool $hasChannel=false): ?array {
     $back=array_pop($rows);
     if (!$rows || ($back[0]['callback_data']??null)!=='mainMenu') return null;
     $blocks=[R\heading(new RichLabel(\achbotMessage('customer_views.guides'))),
         R\paragraph(\achbotMessage('customer_views.choose'))];
-    foreach ($rows as $row) {
+    foreach ($rows as $index=>$row) {
         $url=$row[0]['url']??'';
         $title=$row[0]['text']??'';
         if (count($row)!==1 || !is_string($url) || $url==='' || Text\destinationUrl($url)!==$url ||
             !is_string($title) || trim($title)==='') return null;
-        $blocks[]=['type'=>'buttons','buttons'=>[['text'=>$title===\achbotMessage('instance_content.help_button')
+        $blocks[]=['type'=>'buttons','buttons'=>[['text'=>$hasChannel && $index===array_key_last($rows)
             ?new RichLabel($title):$title,'url'=>$url]]];
     }
     if ($support!=='') $blocks[]=R\paragraph([new RichLabel(\achbotMessage('customer_views.support')),$support]);

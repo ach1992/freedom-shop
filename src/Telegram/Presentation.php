@@ -178,14 +178,32 @@ function validButtonStyle($candidate): ?string {
         ? $candidate : null;
 }
 
+/** Only these routes use source-owned labels. Never infer ownership from
+ * a matching emoji or title. URL titles, catalogue selections, ticket
+ * metadata, custom Home buttons and arbitrary callbacks stay literal. */
+function ownedInlineAction(mixed $action): bool {
+    if (!is_string($action)) return false;
+    if (in_array($action,[
+        'mainMenu','navHome','evidenceHome','myInfo','mySubscriptions','increaseMyWallet',
+        'transferMyWallet','walletGift','mksettings','phone_profile','reciveApplications',
+        'trialOffer','getTestAccount','buySubscription','inviteFriends','supportSection',
+        'agencySettings','requestAgency','agentOneBuy','agentMuchBuy','agentConfigsList',
+        'showUUIDLeft','searchUsersConfig','managePanel','increaseWalletCustom'
+    ],true)) return true;
+    return preg_match('/\A(?:(?:toggleAutoRenew|renewAccountAsk|increaseAVolume|increaseADay|'.
+        'changAccountConnectionLink|updateConfigConnectionLink|changePlan_|showQrConfig|showQrSub|'.
+        'agentChangeUserConfigState|deleteMyConfig|changeAgentOrder|changeOrdersPage|increaseWallet_)[0-9]+'.
+        '|switchLocation[0-9]+_[0-9]+_0_0|toC_[0-9a-z]+_[0-9a-z]+_[0-9a-z]+_[0-9a-f]{32})\z/D',$action)===1;
+}
+
 /**
  * Only Inline keyboards can have their decorative emoji prefix removed
  * without changing the text returned by a ReplyKeyboard press. Reply buttons
  * retain their original text and can independently receive a color style.
  */
-function decoratedMarkup($markup, array $policy, array $ids) {
+function decoratedMarkup($markup, array $policy, array $ids,array $inline=[]) {
     $stylesEnabled = ($policy['button_styles_enabled'] ?? false) === true;
-    if ((!$ids && !$stylesEnabled) || (!is_array($markup) && !is_string($markup))) return $markup;
+    if ((!$ids && !$inline && !$stylesEnabled) || (!is_array($markup) && !is_string($markup))) return $markup;
     $data = is_string($markup) ? json_decode($markup, true) : $markup;
     if (!is_array($data)) return $markup;
     $kind = isset($data['inline_keyboard']) && is_array($data['inline_keyboard'])
@@ -207,14 +225,17 @@ function decoratedMarkup($markup, array $policy, array $ids) {
                     ? validButtonStyle($configured[$value] ?? null) : null;
                 if ($style !== null) { $button['style'] = $style; $changed = true; }
             }
-            if ($kind !== 'inline_keyboard' || !$ids || isset($button['icon_custom_emoji_id']) ||
-                preg_match('/\A\X/u', $button['text'], $found) !== 1 ||
-                !isset($ids[$found[0]])) continue;
+            if ($kind !== 'inline_keyboard' || (!$ids && !$inline) || isset($button['icon_custom_emoji_id']) ||
+                preg_match('/\A\X/u', $button['text'], $found) !== 1) continue;
+            $icon=$ids[$found[0]]??null;
+            if (isset($inline[$found[0]]) && ownedInlineAction($button['callback_data']??null))
+                $icon=$inline[$found[0]];
+            if ($icon===null) continue;
             $rest = ltrim(substr($button['text'], strlen($found[0])), ' ');
             // Never leave an empty label or change a callback/url/other action.
             if ($rest === '') continue;
             $button['text'] = $rest;
-            $button['icon_custom_emoji_id'] = $ids[$found[0]];
+            $button['icon_custom_emoji_id'] = $icon;
             $changed = true;
         }
         unset($button);
@@ -325,9 +346,9 @@ function prepare(string $method, array $payload, bool $useEmoji=true): array {
     }
     // Outline icons belong only to Inline buttons, independently of the
     // message format. Do not use them for user text or Reply keyboards.
-    $inline=$ids;
+    $inline=[];
     if ($useEmoji && isset($payload['reply_markup']) && ($options['premium_emoji_enabled']??false)===true)
-        $inline=emojiIds(['premium_emoji_enabled'=>true,'premium_emoji_ids'=>$options['inline_emoji_ids']??[]])+$ids;
+        $inline=emojiIds(['premium_emoji_enabled'=>true,'premium_emoji_ids'=>$options['inline_emoji_ids']??[]]);
     if (!$labels && !$inline && !$homeIcons && ($options['button_styles_enabled'] ?? false) !== true) return $payload;
 
     $field = match ($method) {
@@ -353,7 +374,7 @@ function prepare(string $method, array $payload, bool $useEmoji=true): array {
         'sendAudio','sendVoice','sendAnimation','editMessageCaption',
         'editMessageReplyMarkup'
     ], true)) {
-        $payload['reply_markup'] = decoratedMarkup($payload['reply_markup'], $options, $inline);
+        $payload['reply_markup'] = decoratedMarkup($payload['reply_markup'], $options, $ids, $inline);
     }
     return $payload;
 }

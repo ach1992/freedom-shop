@@ -225,9 +225,11 @@ For marked Rich labels, `rich_label_icons` maps an original grapheme to
 the verified Solar Line sticker's string `id` and `emoji` alternative.
 `inline_emoji_ids` maps each prefix to a verified Solar Outline string ID.
 Choose text-color stickers for contrast on both glass and colored controls.
-This optional Inline override takes precedence over `premium_emoji_ids` on
+For source-owned actions registered in `ownedInlineAction`, this optional
+Inline override takes precedence over `premium_emoji_ids` on
 ordinary messages, Rich messages, media and markup edits. It never decorates
-the surrounding text or Reply keyboards. Home-specific labels still
+the surrounding text or Reply keyboards. URL titles and dynamic or unknown
+callbacks are excluded. Register only actions whose captions are owned by the bot. Home-specific labels still
 use `home_icons`. Verify owner eligibility and returned button icons and
 test Unicode fallback before customer activation.
 
