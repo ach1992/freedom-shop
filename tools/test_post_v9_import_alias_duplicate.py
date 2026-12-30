@@ -32,6 +32,15 @@ $GLOBALS['achbotTelegramPresentation']=['rich_customer_enabled'=>!empty($spec['r
   return (object)['ok'=>false,'error_code'=>400,'description'=>'Bad Request: unsupported rich message'];
  }
  return(object)['ok'=>$GLOBALS['spec']['telegram_ok']??true,""").replace(" } else throw new RuntimeException('fixture_op_missing');", r"""
+ } elseif($op==='leave_preview'){
+  require_once $root.'/src/Telegram/Conversation.php';
+  if (!empty($spec['cancel'])) {
+   $update->message->text=achbotMessage('legacy_buttons.cancel');
+   if (!\AchBot\Telegram\Conversation\source($update,$from_id,false))
+    throw new RuntimeException('fixture_cancel_source');
+  } elseif (!\AchBot\Telegram\Conversation\homeRequested($update,$from_id))
+   throw new RuntimeException('fixture_home_source');
+  $out=\AchBot\Telegram\Conversation\transitionEditor($connection,$from_id,$userInfo,update:$update)!==null;
  } elseif($op==='storage_preview' || $op==='storage_execute'){
   require_once $root.'/src/Storage/Maintenance.php';
   if ($op==='storage_preview') {
@@ -113,10 +122,15 @@ def run() -> list[str]:
                 assert result.returncode==0, (provider,op,'php',result.returncode,result.stderr[-1200:])
                 output=json.loads(result.stdout)
                 assert 'fixture_error' not in output,(provider,op,output,result.stderr[-1200:])
+                lines=[re.sub(r'^\[[^\]]+\] ', '', item) for item in result.stderr.splitlines()]
+                if op=='external' and args.get('rich_failure')=='unknown':
+                    expected='achbot_customer_rich_unconfirmed result=unknown'
+                    assert lines.count(expected)==1,lines
+                    lines.remove(expected)
                 assert all(line.startswith(('achbot_existing_subscription_import_deferred reason=',
                     'achbot_existing_subscription_lookup_deferred',
                     '[AChBot] {"event":"achbot.finance.draft_creation_deferred"',
-                    'achbot_shared_transfer_committed','[AChBot] {"event":"achbot.delivery.followup_result"')) for line in (re.sub(r'^\[[^\]]+\] ', '', item) for item in result.stderr.splitlines())), (
+                    'achbot_shared_transfer_committed','[AChBot] {"event":"achbot.delivery.followup_result"')) for line in lines), (
                         provider,op,'unexpected_logs',result.stderr[-1400:])
                 return output, result.stderr
 
@@ -241,6 +255,12 @@ def run() -> list[str]:
             previous=actions[1001]
             call('external',actor=1001,data='showUUIDLeft')
             assert_stale_click(1001,previous)
+            for leave in [dict(data='mainMenu'),dict(cancel=True)]:
+                preview(1001,rich=True)
+                assert call('leave_preview',actor=1001,**leave)[0]['out'] is True
+                assert db("SELECT temp IS NULL FROM users WHERE userid=1001")=='1'
+                assert_stale_click(1001,actions[1001])
+            checks.append(provider+'_home_and_cancel_invalidate_preview')
             for failure,n in [('reject',2),('unknown',1)]:
                 received=preview(1001,rich=True,rich_failure=failure)
                 deliveries=[e for e in received['events'] if e['kind']=='send' and 'addToOrders' in (e['keyboard'] or '')]
