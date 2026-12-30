@@ -65,6 +65,9 @@ Merge the verified keys into the instance policy using
 `array_replace($achbotTelegramPresentation, json_decode(file_get_contents($mapPath), true, 512, JSON_THROW_ON_ERROR))`.
 Supply the verified owner and enable Premium separately. The map does not
 enable Rich screens, modify the Home palette or change transaction state.
+The shared map uses `heart-hand` for 🌹 and `world` for 🏳️‍🌈. Match the
+whole emoji sequence. Explicit choices still take priority and the original
+Unicode remains available for fallback without rewriting stored text.
 Retire pending Reply keyboards before disabling the catalog flag and restoring the previous map.
 
 Color ordinary bodies, captions, tagged Rich labels and the Cancel Reply

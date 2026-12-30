@@ -998,7 +998,8 @@ foreach ($line as $glyph=>$id) {
     requireSame($message,prepare('sendMessage',$message,false),'full fallback');
 }
 // Managed glyphs outside the stock catalogs, including selector variants.
-foreach (['☀️'=>'sun','☀'=>'sun','🔥'=>'fire','⚡️'=>'flash','⚡'=>'flash','📶'=>'signal'] as $token=>$icon) {
+foreach (['☀️'=>'sun','☀'=>'sun','🔥'=>'fire','⚡️'=>'flash','⚡'=>'flash','📶'=>'signal',
+          '🌹'=>'heart-hand','🏳️‍🌈'=>'world'] as $token=>$icon) {
     requireSame($icon,$map[$token]??null,'managed glyph equivalence');
     $service=$token.' sample 123';
     $control=Authored::label('server',0,$service)+['callback_data'=>'selectService_1'];
@@ -1007,7 +1008,11 @@ foreach (['☀️'=>'sun','☀'=>'sun','🔥'=>'fire','⚡️'=>'flash','⚡'=>'
         prepare('sendMessage',$request)['reply_markup']['inline_keyboard'][0][0],'managed service Outline');
     requireSame($service,prepare('sendMessage',$request,false)['reply_markup']['inline_keyboard'][0][0]['text'],'service fallback');
 }
-requireSame('0123456789 🌹 🏳️‍🌈',Authored::html('0123456789 🌹 🏳️‍🌈',[]),'keycaps and flags never consume shorter literals');
+$aliases='🌹🏳️‍🌈';
+requireSame('<tg-emoji emoji-id="'.$line['🌹'].'">🌹</tg-emoji><tg-emoji emoji-id="'.$line['🏳️‍🌈'].'">🏳️‍🌈</tg-emoji>',
+    Authored::html($aliases,[]),'managed aliases preserve the complete original graphemes');
+requireSame($aliases,Authored::html($aliases,[],automatic:false),'no alias outside managed fields');
+requireSame('0123456789 🏳️‍⚧️',Authored::html('0123456789 🏳️‍⚧️',[]),'keycaps and flags never consume shorter literals');
 // Fixed captions on mixed callbacks and hosted URLs must be marked at the
 // producer. An unmarked sibling with identical bytes is still literal.
 require_once __DIR__.'/../src/Purchase/CheckoutPresentation.php';
