@@ -174,3 +174,45 @@ function admitted(object $update,int $actor,int $message,callable $current): boo
         foreach ($row as $button) if (($button['callback_data']??null)===$action) return true;
     return false;
 }
+
+/** A second, retained Home can be tapped while a customer is still
+ * entering text. Only a proven top-level choice leaves these disposable
+ * inputs. Dedicated receipt, transfer, admin and contact flows keep their
+ * own transitions. Never cancel merely because a message was sent. */
+function leaveCustomerInput(\mysqli $db,int $actor,array &$user,$update): bool {
+    $action=$update->callback_query->data??null;
+    if (!in_array($action,['myInfo','increaseMyWallet','mySubscriptions','agentConfigsList',
+        'reciveApplications','supportSection','buySubscription','inviteFriends'],true)) return true;
+    $step=(string)($user['step']??'');
+    $amount=preg_match('/\AachbotWalletTopup:amount:([1-9][0-9]*):[1-9][0-9]*:([1-9][0-9]*)\z/D',$step,$opening);
+    if (!$amount && !preg_match('/\A(?:
+        (?:newTicket|sendTicket|sendMsg)_[1-9][0-9]*_[1-9][0-9]*|
+        (?:searchMyConfig|searchAgentConfig|discountCheckout)_[1-9][0-9]*|
+        (?:selectPlan|enterAccountName)[1-9][0-9]*_[1-9][0-9]*_(?:none|one|much)|
+        (?:selectCustomPlanGB|selectCustomPlanDay|enterCustomPlanName)[1-9][0-9]*(?:_[1-9][0-9]*){1,3}_(?:none|one)
+    )\z/Dx',$step)) return true;
+    $source=Conversation\source($update,$actor,true);
+    if (!$source || !Conversation\verifiedCallback($update,$actor,$source->message_id,true)) return true;
+    // Rich Home has already passed admitted() at webhook bootstrap.
+    if (!isset(bodyActions($source)[$action])) {
+        $actions=[];
+        foreach ($source->reply_markup->inline_keyboard??[] as $row)
+            foreach ($row as $button) if (is_string($button->callback_data??null)) $actions[$button->callback_data]=true;
+        if (!isset($actions['myInfo'],$actions['increaseMyWallet'],$actions[$action])) return true;
+        $current=json_decode(\getMainKeys(),true)['inline_keyboard']??[];
+        if (!in_array($action,array_column(array_merge(...$current),'callback_data'),true)) return true;
+    }
+    // Preserve the top-up route's sequence rule, including Telegram's
+    // update ID reset after an idle week.
+    if ($amount) {
+        $id=$update->update_id??null;
+        if (!is_int($id) || $id<=0 || $id===(int)$opening[1] ||
+            ($id<(int)$opening[1] && time()-(int)$opening[2]<7*86400)) return false;
+    }
+    $closed=Conversation\transitionEditor($db,$actor,$user,update:$update);
+    if ($closed===null) return false;
+    $user['step']='none';$user['temp']=null;
+    if (Conversation\abandonedEditorPresentation($closed,$actor)==='reply')
+        Conversation\removeReplyKeyboard(\achbotMessage('legacy_messages.operation_canceled'),$actor);
+    return true;
+}

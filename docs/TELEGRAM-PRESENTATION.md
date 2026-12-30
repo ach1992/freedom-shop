@@ -576,6 +576,14 @@ introduce a global history registry. Telegram reply-keyboard removal and
 inline markup are mutually exclusive; keep the necessary removal separate
 where used. Callback acknowledgements use the normal Bot API transport.
 
+When an older Home is still visible during customer text input, verified
+top-level navigation retires only the actor's current disposable input
+(amount, ticket, search, plan details or discount code). Check the actor,
+button, step and snapshot before sending the existing removal notice.
+A phone request uses its own admission and cleanup. Do not replay a
+financial action, remove an invoice or close an unrelated staff workflow.
+Inline-only errors must not introduce a new Reply keyboard.
+
 For ordinary typed editors, successful completion consumes the current
 actor's editor and removes its reply keyboard in the result message.
 Validation failures keep the real pending editor and its Cancel keyboard.

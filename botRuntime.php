@@ -317,6 +317,8 @@ if (($isStart??false) || (!isset($update->callback_query) && $text==='/start') |
     exit;
 }
 
+if (isset($update->callback_query) && is_array($userInfo) &&
+    !\AchBot\Presentation\Home\leaveCustomerInput($connection,(int)$from_id,$userInfo,$update)) return;
 if ((require __DIR__.'/src/Finance/Routes/PhoneAssurance.php') === null) return;
 if ((require __DIR__.'/src/Finance/Routes/ManualCheckout.php') === null) return;
 if ((require __DIR__.'/src/Finance/Routes/PaymentActions.php') === null) return;

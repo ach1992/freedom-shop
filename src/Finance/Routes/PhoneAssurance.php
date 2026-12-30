@@ -38,7 +38,8 @@ try {
     if ($phoneCallback && $phoneActive) {
         // A fresh alternative click abandons only the transient contact
         // request; the original selector or receipt keeps its own owner.
-        if (!\AchBot\Telegram\Conversation\verifiedCallback($update,$phoneActor,$phoneFrame->message_id)) return;
+        $fromHome=isset($phoneFrame->rich_message) && \AchBot\Presentation\Home\isMenuBody($phoneFrame);
+        if (!\AchBot\Telegram\Conversation\verifiedCallback($update,$phoneActor,$phoneFrame->message_id,$fromHome)) return;
         if (!\AchBot\Telegram\Conversation\transitionEditor($connection,$phoneActor,$userInfo,update:$update)) return;
         $userInfo['step']='none';$userInfo['temp']=null;
         \AchBot\Telegram\Conversation\removeReplyKeyboard(achbotMessage('legacy_messages.operation_canceled'),$phoneActor);

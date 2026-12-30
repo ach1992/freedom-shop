@@ -1708,6 +1708,27 @@ def main():
         if args.section=='all':
             cases.extend(check_plan_metadata_editors(sql,run))
             cases.extend(check_custom_rate_settings(sql,run))
+        menu_markup=json.dumps({'inline_keyboard':[[{'callback_data':'myInfo'},{'callback_data':'increaseMyWallet'}]]})
+        before=sql('SELECT COUNT(*) FROM pays')
+        amount=f'achbotWalletTopup:amount:100:98:{int(time.time())}'
+        for step in [amount,'newTicket_1_99','sendTicket_1_99','sendMsg_2_99','searchMyConfig_81',
+                     'enterAccountName1_2_none','selectCustomPlanGB1_2_one','discountCheckout_12']:
+            sql(f"UPDATE users SET step='{step}' WHERE userid=2001")
+            r=run('shortcut',actor=2001,callback='myInfo',callback_markup=menu_markup,record_delete=True)
+            assert removed(r) and r['user']['step']=='none',r
+            assert sum(e[0]=='send' and canceled in e[1] for e in r['events'])==1,r
+            assert [e for e in r['events'] if e[0]=='delete']==([['delete',98,2001]] if step==amount else []),r
+        for step,extra in [(amount,dict(source_bot_id=888)),(amount,dict(unproven_button=True)),
+                           (amount,dict(update_id=99)),(amount,dict(update_id=100)),
+                           (amount,dict(callback_markup='{"inline_keyboard":[[{"callback_data":"myInfo"}]]}')),
+                           ('none',{}),('achbotWalletTopup:committed:100:98:123',{}),('answer_1_99',{}),
+                           ('achbotTransferRecipient:1:2',{}),('paymentPolicyEdit',{})]:
+            sql(f"UPDATE users SET step='{step}' WHERE userid=2001")
+            r=run('shortcut',actor=2001,callback='myInfo',**({'callback_markup':menu_markup}|extra))
+            assert not removed(r) and r['user']['step']==step,r
+        assert sql('SELECT COUNT(*) FROM pays')==before
+        sql("UPDATE users SET step='none' WHERE userid=2001")
+        cases.append('verified_retained_home_retires_only_customer_reply_input')
         cases.append('terminal_reply_keyboard_removed_and_idle_cancel_not_false_success')
         cases.append('actual_shortcuts_and_callback_share_purchase_methods_and_entry_gates')
         # Trial-only category and server, with an explicit custom purpose.

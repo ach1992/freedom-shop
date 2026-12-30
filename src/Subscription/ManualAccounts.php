@@ -139,7 +139,9 @@ if ($userInfo['step'] == "awaiting_userid_input" && $text !== \achbotMessage('le
         $q->bind_param('i',$customUserId);$q->execute();$targets=$q->get_result()->fetch_all(MYSQLI_ASSOC);$q->close();
     }
     if (count($targets)!==1) {
-        sendMessage(\achbotMessage('subscription.manual_accounts.customer_not_found'),$cancelKey,'html');
+        // The original prompt has its own Inline Back action. An invalid
+        // ID must not create a Reply keyboard that survives the next choice.
+        sendMessage(\achbotMessage('subscription.manual_accounts.customer_not_found'),null,'html');
         return;
     }
     $tempData = json_decode((string)($userInfo['temp'] ?? ''), true) ?: [];
