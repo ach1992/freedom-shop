@@ -257,6 +257,28 @@ foreach ([(object)['ok'=>true],(object)['ok'=>true,'result'=>(object)['message_i
     verify(!AchBot\Subscription\AccountDetails\showMessage(['msg'=>'Exact','keyboard'=>'navigation'],77),'unknown_foreign_or_rate_limited_detail_not_acknowledged');
     equal(array_column($effects,'kind'),['edit'],'unknown_or_rate_limited_detail_not_replayed');
 }
+// A rejected Rich edit must preserve the detail caller's recovery, without
+// a second edit or an attempt to retire a non-owned source.
+$achbotTelegramPresentation=['rich_customer_enabled'=>true];
+$pair=[['text'=>'24','callback_data'=>'wizwizch'],['text'=>'label','callback_data'=>'wizwizch']];
+$detail=['msg'=>'Exact','keyboard'=>json_encode(['inline_keyboard'=>[$pair,$pair,[['text'=>'Back','callback_data'=>'mainMenu']]]]),
+    'customer'=>['status'=>'active','login'=>'qa','service'=>'service','category'=>'category','plan'=>'plan',
+        'plan_warning'=>false,'notice'=>'','primary'=>'','backups'=>[],'configs'=>[],'change_hint'=>false]];
+foreach (['message to edit not found','message can not be edited'] as $reason) {
+    $effects=[];$editReply=(object)['ok'=>false,'error_code'=>400,'description'=>$reason];
+    verify(AchBot\Subscription\AccountDetails\showMessage($detail,77,false),'rich_detail_recovered');
+    equal(array_column($effects,'kind'),['edit','send'],'one_replacement_no_retirement');
+    verify(isset($effects[0]['text']['blocks']),'real_rich_detail_edit');
+    equal($effects[1]['keys'],$detail['keyboard'],'replacement_preserves_navigation');
+}
+foreach ([(object)['ok'=>false,'error_code'=>400,'description'=>'message is not modified'],
+    (object)['ok'=>true],(object)['ok'=>true,'result'=>(object)['message_id'=>77,'chat'=>(object)['id'=>9002]]],
+    (object)['ok'=>false,'error_code'=>429,'description'=>'Too Many Requests']] as $index=>$editReply) {
+    $effects=[];
+    equal(AchBot\Subscription\AccountDetails\showMessage($detail,77,false),$index===0,'rich_detail_outcome');
+    equal(array_column($effects,'kind'),['edit'],'rich_detail_no_replay');
+}
+unset($achbotTelegramPresentation);
 $editReply=null;$effects=[];$failAt=2;
 $large=$protected.$protected;
 verify(count(messageParts($large))>2,'failure_fixture_contains_later_parts');

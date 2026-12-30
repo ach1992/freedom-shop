@@ -153,7 +153,8 @@ function subscription(array $view,array $rows): ?array {
 
 /** null permits the original presentation. An unknown result is final.
  * Only the existing owned-transient path may retire navigation controls. */
-function deliver(?array $view,int $actor,?int $target,bool $owned=false): ?bool {
+function deliver(?array $view,int $actor,?int $target,bool $owned=false,?bool &$targetUnavailable=null): ?bool {
+    $targetUnavailable=false;
     if ($view===null || $actor<=0) return null;
     [$blocks,$keys]=$view;
     if (!R\fits(...R\cost($blocks))) return null;
@@ -174,9 +175,12 @@ function deliver(?array $view,int $actor,?int $target,bool $owned=false): ?bool 
         return false;
     }
     if ($outcome['result']==='acknowledged') return true;
-    // A missing or uneditable target cannot be repaired by changing formats.
-    if ($outcome['result']==='rejected' && !isset($outcome['reason']) &&
-        in_array($outcome['code'],[400,404],true)) return null;
+    // Only the caller can decide whether a non-owned view may be sent anew.
+    if (!$owned && $target!==null && Response\editTargetFailure($result)!==null) {
+        $targetUnavailable=true;
+        return false;
+    }
+    if ($outcome['result']==='rejected' && in_array($outcome['code'],[400,404],true)) return null;
     error_log('achbot_customer_rich_unconfirmed result='.$outcome['result']);
     return false;
 }
