@@ -105,6 +105,23 @@ def main() -> None:
                 assert result.returncode==0 and not result.stderr,(spec,result.stderr,result.stdout)
                 response=json.loads(result.stdout)
                 rows=json.loads(response['out']['keyboard'])['inline_keyboard']
+                # Exercise the real customer projection without recreating the keyboard.
+                rich_cmd=[*result.args[:-1],json.dumps(dict(spec,rich=True))]
+                rich_result=json.loads(subprocess.check_output(rich_cmd,timeout=25))
+                assert rich_result['reads']==response['reads'] and rich_result['presentations']==response['presentations']
+                if audience=='admin':
+                    assert 'customer' not in rich_result['out'] and 'rich' not in rich_result['out']
+                else:
+                    blocks,markup=rich_result['out']['rich']
+                    projected=json.loads(markup)['inline_keyboard']
+                    for row in projected:
+                        for button in row:
+                            button.pop('style',None)
+                    assert projected==rows[2:],spec
+                    assert len(blocks[0]['cells'])==7
+                    assert sum(b['type']=='details' for b in blocks)==int(remote_status=='active')
+                    if remote_status=='unknown':
+                        assert 'fixture-config' not in str(blocks) and 'sub.example' not in str(blocks)
                 body=response['out']['msg']
                 labels=['plan_name','buy_date','expire_date','volume_left'] if audience=='admin' else ['plan_name']
                 for label in labels:

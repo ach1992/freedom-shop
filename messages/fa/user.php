@@ -9,6 +9,14 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) { http_response_co
 
 return [
     'customer_views' => [
+        'status' => '📋 وضعیت اشتراک',
+        'login' => '🔄 نام کاربری اشتراک:',
+        'service' => '🌐 سرویس:',
+        'category' => '🗂 دسته‌بندی:',
+        'primary' => 'لینک اصلی',
+        'auxiliary' => 'لینک کمکی',
+        'primary_heading' => '🌐 لینک اصلی اشتراک:',
+        'links' => '🔗 نمایش لینک‌ها و کانفیگ‌ها',
         'balance' => '💰 موجودی کیف پول',
         'identity' => '🎫 شناسه عددی',
         'orders' => '🌐 تعداد اشتراک‌ها',

@@ -870,15 +870,55 @@ foreach ([true,false] as $eligible) {
 $meta=static fn($v,$k)=>[['text'=>$v,'callback_data'=>'wizwizch'],['text'=>$k,'callback_data'=>'wizwizch']];
 $rows=[$meta('3h','time'),$meta('1 GB','left'),$back];
 $uri='vless://fixture?id=1&x=2#💰';
-$testHtml='<b>fixture</b>'."\n\n".'<code>'.htmlspecialchars($uri,ENT_QUOTES,'UTF-8').'</code>';
-$sub=Customer\subscription($testHtml,$rows);
-requireSame('3h',$sub[0][0]['cells'][0][0]['text']->text,'remaining time');
-requireSame('1 GB',$sub[0][0]['cells'][1][0]['text']->text,'remaining volume');
-requireSame(['type'=>'code','text'=>$uri],$sub[0][2]['text'],'native bytes');
+$view=['status'=>'active','login'=>'a_1','service'=>'A <&','category'=>'B','plan'=>'C',
+    'primary'=>'https://example.org/main?a=1&b=2','backups'=>['https://example.org/b'],
+    'configs'=>[$uri],'notice'=>'','plan_warning'=>false,'change_hint'=>false];
+$sub=Customer\subscription($view,$rows);
+requireSame('3h',$sub[0][0]['cells'][3][0]['text'][1]->text,'remaining time');
+requireSame('1 GB',$sub[0][0]['cells'][2][0]['text'][1]->text,'remaining volume');
+requireSame('a_1',$sub[0][0]['cells'][1][0]['text'][1]['button']['copy_text']['text'],'login copy');
+requireSame('A <&',$sub[0][0]['cells'][4][0]['text'][1],'literal service');
 requireSame([$back],json_decode($sub[1],true)['inline_keyboard'],'only real actions');
-requireSame(null,Customer\subscription($testHtml,[$back]),'staff unchanged');
-requireSame(null,Customer\subscription('<pre>unsupported</pre>',$rows),'unsupported HTML');
-requireSame(null,Customer\subscription("<code>a\n\nb</code>",$rows),'opaque multiline');
+requireSame(null,Customer\subscription($view,[$back]),'staff unchanged');
+foreach ([0,1,2,10,17] as $n) foreach (['',$view['primary']] as $main) foreach ([[],$view['backups'],['one','two']] as $aux) {
+    $configs=[];
+    for ($j=0;$j<$n;$j++) $configs[]=$uri.$j;
+    $blocks=Customer\credentialBlocks($main,$aux,$configs);
+    $quick=$blocks[0]['buttons']??[];
+    $values=array_merge($main!==''?[$main]:[],$aux,$configs);
+    requireSame((int)($main!=='')+(int)(count($aux)===1),count($quick),'only direct subscription copies');
+    requireSame((int)(bool)$values+(int)(bool)$quick,count($blocks),'only one details section');
+    if (!$values) continue;
+    $details=end($blocks);
+    requireSame('details',$details['type'],'single disclosure');
+    $copied=[];
+    foreach ($details['blocks'] as $part) {
+        $value=$part['text'][1]['button']['copy_text']['text']??null;
+        if ($value!==null) $copied[]=$value;
+    }
+    requireSame($values,$copied,'copy exact content in source order');
+}
+$long=str_repeat('a',257);
+$overflow=Customer\credentialBlocks($long,[],[substr($long,1)]);
+requireSame(['details'],array_column($overflow,'type'),'no truncated shortcut');
+requireSame(['type'=>'code','text'=>$long],$overflow[0]['blocks'][1]['text'][1],'long code intact');
+requireSame(substr($long,1),$overflow[0]['blocks'][3]['text'][1]['button']['copy_text']['text'],'256 copy');
+foreach (['toggleAutoRenew1'=>'primary','renewAccountAsk1'=>'success','deleteMyConfig1'=>'danger'] as $action=>$color) {
+    $row=['text'=>'original','callback_data'=>$action];
+    $styled=Customer\subscription($view,array_merge($rows,[[$row]]));
+    requireSame($row+['style'=>$color],json_decode($styled[1],true)['inline_keyboard'][1][0],'preserve callback and title');
+}
+// Rich must preserve the actual eligible pairing, including when an
+// optional action disappears and the producer repacks all following rows.
+foreach (['changePlan_1','showQrSub1','increaseADay1',null] as $omit) {
+    $flat=[];
+    foreach (['increaseAVolume1','increaseADay1','changAccountConnectionLink1','updateConfigConnectionLink1',
+        'changePlan_1','showQrConfig1','showQrSub1','agentChangeUserConfigState1'] as $action)
+        if ($action!==$omit) $flat[]=['text'=>'original '.$action,'callback_data'=>$action];
+    $eligible=array_merge(array_chunk($flat,2),[$back]);
+    $copy=Customer\subscription($view,array_merge(array_slice($rows,0,2),$eligible));
+    requireSame($eligible,json_decode($copy[1],true)['inline_keyboard'],'exact original pairings');
+}
 function editText(...$args) { $GLOBALS['customerCalls']++;return $GLOBALS['customerResponse']; }
 foreach ([400,404,403,429,500,null] as $code) {
     $customerCalls=0;

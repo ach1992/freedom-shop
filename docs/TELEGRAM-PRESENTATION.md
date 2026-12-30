@@ -219,12 +219,17 @@ status, including the unregistered state. Guides keep configured link labels, or
 URL buttons in the body. Back remains an Inline action. Empty or unsupported
 link sets keep the original keyboard.
 
-Customer subscription details reuse the existing authorized rendering and
-provider observation. The two informational time and volume rows move to a
-compact table. The remaining Inline actions retain their order and callback
-data. Staff, multipart and unsupported detail views keep their ordinary
-presentation. Preserve the native code spans, hidden-link policy, and status
-when the observation is uncertain. A definitive 400 or 404 can fall back
+Customer subscription details reuse one authorized provider observation.
+Only the two informational time and volume rows move into the facts table.
+Use the remaining Inline rows verbatim, including eligibility, pairings,
+labels and callbacks. Apply color only to renewal, automatic renewal and
+deletion. Keep document RTL off to preserve the approved row order.
+Use only policy-visible credentials before the ordinary text budget.
+The primary and single auxiliary link can each have a copy shortcut.
+One closed disclosure groups all visible links and individual configs.
+Keep exact bytes in copy buttons, using intact code spans for values over
+256 characters. Never use independent QR data to fill hidden sections.
+Staff, multipart and unsupported views keep ordinary presentation. A definitive 400 or 404 can fall back
 to the ordinary route. Never replay an unknown outcome.
 
 For marked Rich labels, `rich_label_icons` maps an original grapheme to

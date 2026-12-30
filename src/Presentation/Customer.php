@@ -61,46 +61,65 @@ function guides(array $rows,string $support,bool $hasChannel=false): ?array {
     return [$blocks,json_encode(['inline_keyboard'=>[$back]],JSON_THROW_ON_ERROR)];
 }
 
-/** Keep the existing projection, including all display policies and copyable
- * credential bytes. Only tag the catalogue prefixes preceding bold labels. */
-function subscription(string $html,array $rows): ?array {
-    $pairs=[];
-    foreach ([0,1] as $i) {
-        if (count($rows[$i]??[])!==2 || array_column($rows[$i],'callback_data')!==['wizwizch','wizwizch']) return null;
-        $pairs[]=[$rows[$i][1]['text'],new RichLabel($rows[$i][0]['text'])];
-    }
-    $parsed=HomeIntro\compile($html);
-    if (!$parsed || count($rows)<3) return null;
-    $rowsInfo=[];
-    foreach ($pairs as [$label,$value]) $rowsInfo[]=[R\cell($value),R\cell(new RichLabel($label),true)];
-    $blocks=[['type'=>'table','cells'=>$rowsInfo,'is_compact'=>true,'is_bordered'=>true]];
-    // A double newline inside a credential must never become a block break.
-    // The ordinary multipart path already preserves such opaque values.
-    if (preg_match('~<code>[^<]*\n\n~u',$html)) return null;
-    foreach (HomeIntro\splitText($parsed[0]['text'],"\n\n") as $text) {
-        if ($text==='') continue;
-        if (is_array($text) && array_is_list($text)) {
-            $marked=[];
-            foreach ($text as $i=>$part) {
-                if (($part['type']??null)==='bold' && is_string($part['text'])) {
-                    $part['text']=new RichLabel($part['text']);
-                } elseif (is_string($part) && count($blocks)===1) {
-                    // The first section contains only status copy and the
-                    // code-formatted remark. The latter remains a literal.
-                    $part=new RichLabel($part);
-                } elseif (is_string($part) && ($text[$i+1]['type']??null)==='bold' &&
-                    preg_match('/(?:^|\n)(\X +)\z/u',$part,$tail)) {
-                    $before=substr($part,0,-strlen($tail[1]));
-                    if ($before!=='') $marked[]=$before;
-                    $part=new RichLabel($tail[1]);
-                }
-                $marked[]=$part;
-            }
-            $text=$marked;
+/** Clipboard payloads are limited to 256 characters. Leave longer
+ * credentials intact as code, never split or abbreviate a credential. */
+function copyable(string $value): bool {
+    return $value!=='' && mb_strlen($value,'UTF-8')<=256;
+}
+
+function credentialBlocks(string $primary,array $backups,array $configs): array {
+    $blocks=$quick=$inside=[];
+    if (copyable($primary))
+        $quick[]=R\copyValue($primary,\achbotMessage('customer_views.primary'))['button']+['style'=>'primary'];
+    if (count($backups)===1 && copyable($backups[0]))
+        $quick[]=R\copyValue($backups[0],\achbotMessage('customer_views.auxiliary'))['button'];
+    if ($quick) $blocks[]=['type'=>'buttons','buttons'=>$quick];
+    foreach ([
+        [\achbotMessage('customer_views.primary_heading'),$primary!==''?[$primary]:[]],
+        [trim(strip_tags(\achbotMessage('subscription.presentation.view_backup_heading'))),$backups],
+        [trim(\achbotMessage('subscription.buy_helpers.build_links_and_send_qr.acc_text.2f530a8e37')),$configs]
+    ] as [$label,$values]) {
+        if (!$values) continue;
+        $inside[]=R\paragraph(['type'=>'bold','text'=>new RichLabel($label)]);
+        foreach ($values as $value) {
+            $inside[]=R\paragraph(copyable($value)
+                ?["\u{200E}",R\copyValue($value)]
+                :["\u{2066}",['type'=>'code','text'=>$value],"\u{2069}"]);
         }
-        $blocks[]=R\paragraph($text);
     }
-    return [$blocks,json_encode(['inline_keyboard'=>array_slice($rows,2)],JSON_THROW_ON_ERROR),true];
+    if ($inside) $blocks[]=['type'=>'details','summary'=>new RichLabel(\achbotMessage('customer_views.links')),
+        'blocks'=>$inside];
+    return $blocks;
+}
+
+function subscription(array $view,array $rows): ?array {
+    foreach ([0,1] as $i)
+        if (count($rows[$i]??[])!==2 || array_column($rows[$i],'callback_data')!==['wizwizch','wizwizch']) return null;
+    if (count($rows)<3) return null;
+    $blocks=[facts([
+        [\achbotMessage('customer_views.status'),new RichLabel($view['status'])],
+        [\achbotMessage('customer_views.login'),copyable($view['login'])?R\copyValue($view['login']):$view['login']],
+        [$rows[1][1]['text'],new RichLabel($rows[1][0]['text'])],
+        [$rows[0][1]['text'],new RichLabel($rows[0][0]['text'])],
+        [\achbotMessage('customer_views.service'),$view['service']],
+        [\achbotMessage('customer_views.category'),$view['category']],
+        [\achbotMessage('legacy_buttons.plan_name'),$view['plan']],
+    ])];
+    if ($view['plan_warning'])
+        $blocks[]=R\paragraph(new RichLabel(\achbotMessage('subscription.account_details.get_order_status_text.label.ff02acf7a2')));
+    if ($view['notice']!=='') $blocks[]=R\paragraph(new RichLabel(literal($view['notice'])));
+    array_push($blocks,...credentialBlocks($view['primary'],$view['backups'],$view['configs']));
+    if ($view['change_hint'])
+        $blocks[]=R\paragraph(new RichLabel(literal(\achbotMessage('subscription.presentation.config_message.text.359fef2e2b'))));
+    $actions=array_slice($rows,2);
+    foreach ($actions as &$row) foreach ($row as &$button) {
+        $action=$button['callback_data']??'';
+        if (str_starts_with($action,'renewAccountAsk')) $button['style']='success';
+        elseif (str_starts_with($action,'toggleAutoRenew')) $button['style']='primary';
+        elseif (str_starts_with($action,'deleteMyConfig')) $button['style']='danger';
+    }
+    unset($row,$button);
+    return [$blocks,json_encode(['inline_keyboard'=>$actions],JSON_THROW_ON_ERROR)];
 }
 
 /** null permits the original presentation. An unknown result is final.
@@ -109,7 +128,7 @@ function deliver(?array $view,int $actor,?int $target,bool $owned=false): ?bool 
     if ($view===null || $actor<=0) return null;
     [$blocks,$keys]=$view;
     if (!R\fits(...R\cost($blocks))) return null;
-    $doc=['blocks'=>$blocks,'is_rtl'=>$view[2]??false];
+    $doc=['blocks'=>$blocks,'is_rtl'=>false];
     try {
         if ($owned && $target!==null) {
             $report=Conversation\replaceTransientResult($actor,$target,$doc,$keys);
