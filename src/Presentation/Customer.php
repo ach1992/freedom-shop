@@ -35,9 +35,8 @@ function account(int $actor,string $name,string $username,string $balance,int $o
             [\achbotMessage('customer_views.orders'),(string)$orders],
             [\achbotMessage('customer_views.name'),literal($name)],
             [\achbotMessage('customer_views.username'),$handle],
+            [\achbotMessage('customer_views.phone'),literal($phone)],
         ]),
-        R\paragraph($phone===\achbotMessage('phone_assurance.status_none')
-            ?\achbotMessage('customer_views.no_phone'):literal($phone)),
         R\paragraph(new RichLabel(\achbotMessage('customer_views.balance_tip'))),
     ];
 }

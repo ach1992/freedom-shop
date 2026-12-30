@@ -322,9 +322,13 @@ function prepare(string $method, array $payload, bool $useEmoji=true): array {
     if ($useEmoji && isset($payload['rich_message']) && ($options['premium_emoji_enabled']??false)===true) {
         if (is_array($options['rich_label_icons']??null))
             $labels=array_filter($options['rich_label_icons'],'is_array')+$ids;
-        $ids=emojiIds(['premium_emoji_enabled'=>true,'premium_emoji_ids'=>$options['rich_inline_emoji_ids']??[]])+$ids;
     }
-    if (!$labels && !$ids && !$homeIcons && ($options['button_styles_enabled'] ?? false) !== true) return $payload;
+    // Outline icons belong only to Inline buttons, independently of the
+    // message format. Do not use them for user text or Reply keyboards.
+    $inline=$ids;
+    if ($useEmoji && isset($payload['reply_markup']) && ($options['premium_emoji_enabled']??false)===true)
+        $inline=emojiIds(['premium_emoji_enabled'=>true,'premium_emoji_ids'=>$options['inline_emoji_ids']??[]])+$ids;
+    if (!$labels && !$inline && !$homeIcons && ($options['button_styles_enabled'] ?? false) !== true) return $payload;
 
     $field = match ($method) {
         'sendMessage','editMessageText' => 'text',
@@ -349,7 +353,7 @@ function prepare(string $method, array $payload, bool $useEmoji=true): array {
         'sendAudio','sendVoice','sendAnimation','editMessageCaption',
         'editMessageReplyMarkup'
     ], true)) {
-        $payload['reply_markup'] = decoratedMarkup($payload['reply_markup'], $options, $ids);
+        $payload['reply_markup'] = decoratedMarkup($payload['reply_markup'], $options, $inline);
     }
     return $payload;
 }

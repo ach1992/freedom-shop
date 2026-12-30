@@ -175,9 +175,9 @@ function achbotPhoneConsumeCheckout(mysqli $db,int $actor,array $cached,array $e
     });
 }
 
-function achbotPhoneProfileLine(array $row): string {
+function achbotPhoneProfileLine(array $row,bool $valueOnly=false): string {
     $number=achbotPhoneMasked(is_string($row['phone']??null)?$row['phone']:null);
     if ($number===null) return achbotMessage('phone_assurance.status_none');
-    return achbotMessageHtml('phone_assurance.profile_number',['number'=>$number,'status'=>
+    return achbotMessageHtml($valueOnly?'phone_assurance.profile_value':'phone_assurance.profile_number',['number'=>$number,'status'=>
         achbotMessage(achbotPhoneIdentitySatisfies($row,'mobile')?'phone_assurance.status_verified':'phone_assurance.status_unknown')]);
 }

@@ -208,8 +208,8 @@ uses a different alternative. See [subscription expiry](#subscription-expiry-and
 ### Customer account, guides and subscription details
 
 Enable `rich_customer_enabled` separately from Home in the private bot policy.
-Account shows balance, a copyable numeric ID, counts, identity and the existing
-phone status. Guides keep configured link labels, order and destinations as
+Account shows balance, a copyable numeric ID, counts, identity and a phone row in the same table. Preserve masking and verification
+status, including the unregistered state. Guides keep configured link labels, order and destinations as
 URL buttons in the body. Back remains an Inline action. Empty or unsupported
 link sets keep the original keyboard.
 
@@ -223,9 +223,11 @@ to the ordinary route. Never replay an unknown outcome.
 
 For marked Rich labels, `rich_label_icons` maps an original grapheme to
 the verified Solar Line sticker's string `id` and `emoji` alternative.
-`rich_inline_emoji_ids` maps a button prefix to a Solar Fill string ID for
-Inline keyboards attached to Rich messages. Both maps are optional and
-apply to Rich messages across the installation. Home-specific labels still
+`inline_emoji_ids` maps each prefix to a verified Solar Outline string ID.
+Choose text-color stickers for contrast on both glass and colored controls.
+This optional Inline override takes precedence over `premium_emoji_ids` on
+ordinary messages, Rich messages, media and markup edits. It never decorates
+the surrounding text or Reply keyboards. Home-specific labels still
 use `home_icons`. Verify owner eligibility and returned button icons and
 test Unicode fallback before customer activation.
 

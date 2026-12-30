@@ -784,25 +784,27 @@ if($data=="myInfo"){
 
     $myWallet = number_format($userInfo['wallet']) . \achbotMessage('labels.currency_toman_suffix');
 
+    $richAccount=($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true;
+    $phoneAction=achbotMessage('phone_assurance.profile_button');
+    if ($richAccount) $phoneAction=achbotMessage('customer_views.phone_action',['label'=>$phoneAction]);
     $keys = json_encode(['inline_keyboard'=>[
         [
-            ['text'=>\achbotMessage('bot.bot.my_info.button.3d0ddff816'),'callback_data'=>"increaseMyWallet"],
+            ['text'=>\achbotMessage('bot.bot.my_info.button.3d0ddff816'),'callback_data'=>"increaseMyWallet"]+($richAccount?['style'=>'primary']:[]),
             ['text'=>\achbotMessage('bot.bot.my_info.button.2aa445c2af'),'callback_data'=>"transferMyWallet"]
         ],
         [['text'=>achbotMessage('wallet_promotion.gift_menu'),'callback_data'=>'walletGift']],
         [['text'=>achbotMessage('customer_marketing.menu'),'callback_data'=>'mksettings']],
-        [['text'=>achbotMessage('phone_assurance.profile_button'),'callback_data'=>'phone_profile']],
+        [['text'=>$phoneAction,'callback_data'=>'phone_profile']],
         [
             ['text'=>\achbotMessage('legacy_buttons.back_button'),'callback_data'=>"mainMenu"]
             ]
         ]]);
-    $phoneLine=achbotPhoneProfileLine($userInfo);
-    if (($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true) {
+    if ($richAccount) {
         require_once __DIR__.'/src/Presentation/Customer.php';
-        $accountBlocks=\AchBot\Presentation\Customer\account((int)$from_id,(string)$first_name,(string)$username,$myWallet,$totalBuys,$phoneLine);
+        $accountBlocks=\AchBot\Presentation\Customer\account((int)$from_id,(string)$first_name,(string)$username,$myWallet,$totalBuys,achbotPhoneProfileLine($userInfo,true));
         if (\AchBot\Presentation\Customer\deliver([$accountBlocks,$keys],(int)$from_id,(int)$message_id)!==null) return;
     }
-    editText($message_id, \achbotMessage('bot.bot.my_info.message.4fb6af58ae', ['from_id' => $from_id, 'username' => $username, 'first_name' => $first_name, 'myWallet' => $myWallet, 'totalBuys' => $totalBuys])."\n".$phoneLine,
+    editText($message_id, \achbotMessage('bot.bot.my_info.message.4fb6af58ae', ['from_id' => $from_id, 'username' => $username, 'first_name' => $first_name, 'myWallet' => $myWallet, 'totalBuys' => $totalBuys])."\n".achbotPhoneProfileLine($userInfo),
             $keys,"html");
 }
 if (($achbotV8Result = require __DIR__ . '/src/Finance/Routes/WalletTransfer.php') === null) return;

@@ -767,7 +767,7 @@ require_once __DIR__.'/../src/Presentation/Customer.php';
 use AchBot\Presentation\Customer;
 $achbotTelegramPresentation=['rich_customer_enabled'=>true,'premium_emoji_enabled'=>true,
     'premium_emoji_owner_id'=>9001,'rich_label_icons'=>['💰'=>['id'=>'17','emoji'=>'💳']],
-    'rich_inline_emoji_ids'=>['↪️'=>'18']];
+    'inline_emoji_ids'=>['↪️'=>'18']];
 $back=[['text'=>achbotMessage('legacy_buttons.back_button'),'callback_data'=>'mainMenu']];
 $guideRows=[[['text'=>'A & B','url'=>'https://example.org/guide?a=1&b=2']],$back];
 $guide=Customer\guides($guideRows,'@support');
@@ -776,6 +776,27 @@ requireSame([$back],json_decode($guide[1],true)['inline_keyboard'],'guide back')
 requireSame(null,Customer\guides([$back],''),'no links preserve ordinary guidance');
 requireSame(null,Customer\guides([[['text'=>'broken','url'=>'javascript:bad']],$back],''),'unsupported guide');
 $account=Customer\account(1024,'💰 &lt;A&gt;','name','-1,000',3,achbotMessage('phone_assurance.status_none'));
+requireSame(3,count($account),'no separate phone paragraph');
+requireSame(achbotMessage('phone_assurance.status_none'),$account[1]['cells'][5][0]['text'],'phone row missing');
+require_once __DIR__.'/../src/Finance/PhoneCheckout.php';
+require_once __DIR__.'/../src/Customers/PhoneIdentity.php';
+foreach ([false,true] as $verified) {
+    $row=['phone'=>'+12025550198'];
+    if ($verified) $row+=['phone_verification_source'=>'telegram_contact','phone_verified_at'=>'2026-01-01 00:00:00'];
+    $status=achbotMessage($verified?'phone_assurance.status_verified':'phone_assurance.status_unknown');
+    $test=Customer\account(1024,'x','user','0',0,achbotPhoneProfileLine($row,true));
+    requireSame('••••0198 ('.$status.')',$test[1]['cells'][5][0]['text'],'masked phone status');
+    requireSame(false,str_contains(json_encode($test),'1202555'),'no raw phone');
+}
+$ordinary=['text'=>$back[0]['text'],'parse_mode'=>'HTML','reply_markup'=>$guide[1]];
+foreach (['sendMessage','editMessageText','editMessageReplyMarkup','sendPhoto'] as $method) {
+    $out=prepare($method,$ordinary);
+    requireSame($ordinary['text'],$out['text'],'inline override never decorates body');
+    requireSame('18',json_decode($out['reply_markup'],true)['inline_keyboard'][0][0]['icon_custom_emoji_id'],'outline for inline');
+    requireSame($ordinary,prepare($method,$ordinary,false),'inline Unicode fallback');
+}
+$reply=['reply_markup'=>json_encode(['keyboard'=>[$back]])];
+requireSame($reply,prepare('sendMessage',$reply),'reply text stays intact');
 $packet=['rich_message'=>['is_rtl'=>true,'blocks'=>$account],'reply_markup'=>$guide[1]];
 $plain=json_encode($packet,JSON_THROW_ON_ERROR);
 foreach ([true,false] as $eligible) {
