@@ -118,7 +118,7 @@ final class Authored {
             $meta=self::clip($value,$meta,$visible,strlen($end));
         }
         $rich=self::rich($visible,$meta);
-        if (is_string($rich)) return $prefix.$rich.$suffix;
+        if (is_string($rich)) return CatalogOffsets::appendLiteral($prefix,$rich.$suffix);
         if ($prefix!=='') array_unshift($rich,RichLabel::catalog($prefix));
         if ($suffix!=='') $rich[]=$suffix;
         return $rich;

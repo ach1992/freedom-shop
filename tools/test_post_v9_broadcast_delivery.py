@@ -51,6 +51,16 @@ function achbotNotifyAdmins($method,$payload,$options) {
 }
 require_once $root.'/src/Broadcast/Storage.php';
 function bot($method,$payload) {
+    if (str_starts_with($GLOBALS['mode'],'frozen_')) {
+        // Map changes after admission must not affect the delivered edit.
+        $GLOBALS['achbotTelegramPresentation']=['catalog_emoji_enabled'=>true,'premium_emoji_enabled'=>true,
+            'premium_emoji_owner_id'=>9001,'premium_emoji_ids'=>['💳'=>'888'],'inline_emoji_ids'=>['🛍'=>'999']];
+        return \AchBot\Telegram\Presentation\dispatch($method,$payload,
+            static fn($sent)=>fixtureWire($method,$sent),static fn()=>$GLOBALS['mode']!=='frozen_plain');
+    }
+    return fixtureWire($method,$payload);
+}
+function fixtureWire($method,$payload) {
     $uid=(int)$payload['chat_id'];
     $event=['method'=>$method,'uid'=>$uid,'payload'=>$payload];
     if ($GLOBALS['actionMode']) {
@@ -104,7 +114,7 @@ function bot($method,$payload) {
         return (object)['ok'=>false,'error_code'=>403,'description'=>'Forbidden: bot was blocked by the user'];
     if ($mode==='mixed' && $uid===9001)
         return (object)['ok'=>false,'error_code'=>400,'description'=>'Bad Request: chat not found'];
-    if ($mode==='edit_noop' && $uid===1001)
+    if (in_array($mode,['edit_noop','frozen_noop','frozen_plain'],true) && $uid===1001)
         return (object)['ok'=>false,'error_code'=>400,'description'=>'Bad Request: message is not modified'];
     if ($mode==='all_rejected')
         return (object)['ok'=>false,'error_code'=>400,'description'=>'Bad Request: fixture rejection'];
@@ -179,6 +189,11 @@ if (str_starts_with($mode,'admit:')) {
     }
     $body=$spec['body']??'fixture & edited';
     $html=htmlspecialchars($body,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
+    if (isset($spec['entities'])) {
+        $achbotTelegramPresentation=['catalog_emoji_enabled'=>true,'premium_emoji_enabled'=>true,
+            'premium_emoji_ids'=>['🎁'=>'111','💳'=>'222','✅'=>'333'],'inline_emoji_ids'=>['🛍'=>'444']];
+        $html=\AchBot\Telegram\Presentation\incomingHtml($body,$spec['entities']);
+    }
     $result=match($op) {
         'domain_preview'=>fixtureBroadcastPrepare($connection,$actor,9001,(int)$spec['id'],$spec['purpose']??null),
         'domain_confirm'=>fixtureBroadcastAdmit($connection,$actor,9001,(int)$spec['id'],$spec['token']??null),
@@ -1018,6 +1033,28 @@ def main():
             assert sql('SELECT reply_markup FROM bc_messages WHERE userid=1001')==known
             assert sql('SELECT reply_markup FROM bc_messages WHERE userid=9001')==(replacement if explicit else 'NULL')
         cases.append('historical_content_edit_preserves_known_markup_and_requires_explicit_unknown_replacement')
+        for kind,delivery in [('text','frozen_ack'),('photo','frozen_noop'),('text','frozen_plain')]:
+            seed_admission(kind)
+            sql("UPDATE users SET step='bc_edit_8_buy' WHERE userid=9001;"
+                f"INSERT INTO bc_messages(broadcast_id,userid,message_id,reply_markup) VALUES (8,1001,11001,NULL),(8,9001,19001,'{known}')")
+            edited='🎁 💳 ✅'
+            admission=admit(body=edited,entities=[dict(type='custom_emoji',offset=0,length=2,custom_emoji_id='555'),
+                                                 dict(type='code',offset=6,length=1)])
+            assert admission['status']=='created',admission
+            html='<tg-emoji emoji-id="555">🎁</tg-emoji> <tg-emoji emoji-id="222">💳</tg-emoji> <code>✅</code>'
+            assert sql('SELECT new_html FROM bc_jobs WHERE broadcast_id=8')==html
+            assert sql('SELECT text_html FROM send_list WHERE id=8')==html
+            run('action:'+delivery)
+            wire={e['uid']:e['payload'] for e in events()}
+            assert wire[9001]['reply_markup']==known
+            key='text' if kind=='text' else 'caption'
+            plain=delivery=='frozen_plain'
+            assert wire[1001][key]==('🎁 💳 <code>✅</code>' if plain else html)
+            saved=json.loads(sql('SELECT reply_markup FROM bc_messages WHERE userid=1001'))
+            assert saved==json.loads(wire[1001]['reply_markup'])
+            button=saved['inline_keyboard'][0][0]
+            assert button['url']=='https://t.me/fixture?start=buy' and '_ach_icon' not in button
+            assert (button['text'].startswith('🛍'),button.get('icon_custom_emoji_id'))==(plain,None if plain else '444')
 
         seed_action('pin')
         # Neither a missing/uncompleted broadcast nor a forward-only edit

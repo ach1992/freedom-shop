@@ -1812,6 +1812,22 @@ requireSame(['104','901'],array_column($shownParts,'custom_emoji_id'),'bound tit
 requireSame(['☑️','✅'],array_column($shownParts,'alternative_text'),'automatic pack alternative and operator original');
 unset($achbotTelegramPresentation['rich_label_icons']);
 require_once __DIR__.'/../src/Broadcast/ComposerRoutes.php';
+$draftTitle=['screen'=>'title','draft'=>[]];
+foreach ([' ',"  ","\n","\t\u{00a0}"] as $space) {
+    $draftTitle['screen']='title';
+    $text="  🎁".$space."🎁  🎁 \n";
+    $unit=4+mb_strlen($space);
+    achbotBroadcastWorkingInput($draftTitle,(object)['text'=>$text,'entities'=>[
+        (object)['type'=>'custom_emoji','offset'=>$unit,'length'=>2,'custom_emoji_id'=>'401'],
+        (object)['type'=>'custom_emoji','offset'=>$unit+4,'length'=>2,'custom_emoji_id'=>'402']]]);
+    requireSame('🎁 🎁 🎁',$draftTitle['draft']['title'],'single line title');
+    requireSame([5=>'401',10=>'402'],$draftTitle['draft']['title_emoji']['icons'],'distinct repeated emoji after normalization');
+    requireSame('🎁 <tg-emoji emoji-id="401">🎁</tg-emoji> <tg-emoji emoji-id="402">🎁</tg-emoji>',
+        Authored::html($draftTitle['draft']['title'],$draftTitle['draft']['title_emoji'],automatic:false),'title hash bound after folding');
+}
+$draftTitle['screen']='title';
+achbotBroadcastWorkingInput($draftTitle,(object)['text'=>'🎁 🎁 🎁']);
+requireSame(false,isset($draftTitle['draft']['title_emoji']),'new plain edit clears title selection');
 $s1=['key'=>str_repeat('a',32),'message'=>['title'=>$mixed,'title_emoji'=>$selected],'conditions'=>null];
 $s2=['key'=>str_repeat('b',32),'message'=>['title'=>$mixed,'title_emoji'=>$selected],
     'conditions'=>['kind'=>'stage_ack','stage'=>$s1['key']]];
@@ -1821,6 +1837,32 @@ $referenceLines=AdminRich\joinText("\n",[...$referenced,...$dependents]);
 $summary=achbotPromotionSummaryTitle(['id'=>0,'title'=>'✅ '.str_repeat('a',150)],' — 120 ✅');
 $hashTitle=achbotPromotionSummaryTitle(['id'=>0,'hash_id'=>'✅ hash'],' — 120 ✅');
 requireSame('✅ hash — 120 ✅',$hashTitle,'missing title has only literal code');
+$staffPolicy=$achbotTelegramPresentation;
+$achbotTelegramPresentation['premium_emoji_ids']+=['💳'=>'601','🧲'=>'602','⚠️'=>'603','📦'=>'604','♻️'=>'605','📨'=>'606'];
+$staffButtons=[];
+foreach (['wallet','referral','trial'] as $key)
+    $staffButtons[]=['kind'=>$key,'text'=>achbotMessage(achbotBroadcastButtonRegistry()[$key]['label'])];
+$staffButtons[]=['kind'=>'wallet','text'=>$mixed,'emoji'=>$selected];
+$staffButtons[]=['kind'=>'url','text'=>'link','url'=>'https://example.org/💳'];
+$pages=achbotBroadcastWorkingButtonPages(new mysqli(),$staffButtons,time(),[]);
+$rendered=prepare('sendRichMessage',['rich_message'=>AdminRich\document($pages[0])])['rich_message']['blocks'];
+foreach (['601','602','702'] as $i=>$docId)
+    requireSame([$docId],array_column($rendered[0]['cells'][$i+1][1]['text'],'custom_emoji_id'),'staff button comparison uses body palette');
+requireSame(['104','901'],array_column($rendered[0]['cells'][4][1]['text'],'custom_emoji_id'),'staff alternate selection');
+requireSame('https://example.org/💳',$rendered[1]['cells'][1][0]['text'],'destination never marked');
+$report=achbotBroadcastOutcomeBlocks(['total'=>3,'downgraded'=>1,'counts'=>[
+    'acknowledged'=>3,'pending'=>0,'sending'=>0,'deferred'=>0,'rejected'=>0,'unknown'=>0,'skipped'=>0,'cancelled'=>0]]);
+$staffBlocks=[end($report),AdminRich\catalogParagraph(achbotCampaignStageDependencyReview($s1['key'],[$s1,$s2],false)[0])];
+foreach (['archive','restore'] as $choice) {
+    $prefix=achbotCompose(achbotMessage('payment.customer_groups.'.$choice),' — ');
+    $staffBlocks[]=AdminRich\heading(Authored::display('plain',[],$prefix));
+}
+$staffBlocks[]=AdminRich\paragraph(RichLabel::catalog(CatalogOffsets::appendLiteral(
+    achbotMessage('automatic_gateway_review.redrive_action'),' | 📨 literal')));
+$rendered=prepare('sendRichMessage',['rich_message'=>AdminRich\document($staffBlocks)])['rich_message']['blocks'];
+foreach (['603','603','604','605','606'] as $i=>$docId)
+    requireSame([$docId],array_column($rendered[$i]['text'],'custom_emoji_id'),'only structured staff labels are eligible');
+$achbotTelegramPresentation=$staffPolicy;
 $refs=['rich_message'=>AdminRich\document([AdminRich\paragraph($referenceLines),AdminRich\paragraph($summary),
     AdminRich\paragraph($hashTitle)])];
 $blocks=prepare('sendRichMessage',$refs)['rich_message']['blocks'];

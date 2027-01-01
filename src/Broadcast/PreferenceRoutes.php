@@ -80,7 +80,7 @@ function achbotBroadcastPreferenceHandle(mysqli $db,int $actor,int $primary,$upd
         $scope=filter_var($m[1],FILTER_VALIDATE_INT,['options'=>['min_range'=>0,'max_range'=>2147483647]]);
         if ($scope===false) return true;
         $r=achbotMarketingGroupRestore($db,$actor,$primary,$scope,$m[2]);
-        $blocks[]=Rich\paragraph($r['status']==='restored'?achbotMessage('broadcast.preference.done',['count'=>number_format($r['count'])]):
+        $blocks[]=Rich\catalogParagraph($r['status']==='restored'?achbotMessage('broadcast.preference.done',['count'=>number_format($r['count'])]):
             achbotMessage($r['status']==='stale'?'broadcast.preference.stale':'broadcast.preference.unavailable'));
         $rows[]=achbotBroadcastCleanupButton(achbotMessage('broadcast.routes.refresh_preview'),'broadcastMarketingPreview_'.$scope);
         $nav=achbotBroadcastNavigationFor($db,$actor);

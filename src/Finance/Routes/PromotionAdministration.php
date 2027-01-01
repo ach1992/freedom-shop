@@ -208,7 +208,7 @@ function achbotPromotionGroupStateView(mysqli $db,int $id,bool $restore,int $now
     if (!$s || $s['archived']!==$restore || ($revision!==null && !hash_equals(substr($s['revision'],0,24),$revision)))
         throw new DomainException('promotion_editor_stale');
     $deps=achbotPromotionSegmentDependencies($db,$id,$now);
-    $title=\AchBot\Telegram\Presentation\Authored::display($s['title'],[],achbotMessage($restore?'payment.customer_groups.restore':'payment.customer_groups.archive').' — ');
+    $title=\AchBot\Telegram\Presentation\Authored::display($s['title'],[],achbotCompose(achbotMessage($restore?'payment.customer_groups.restore':'payment.customer_groups.archive'),' — '));
     $lines=achbotPromotionDependencyLines($deps);
     $lines[]=achbotMessage($restore?'payment.promotions.restore_group_note':'payment.promotions.archive_group_note');
     $sections=[['heading'=>$title,'lines'=>$lines]];

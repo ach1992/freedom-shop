@@ -65,7 +65,7 @@ function achbotBroadcastWorkingButtonPages(mysqli $db,array $buttons,int $now,ar
     foreach ($buttons as $index=>$button) {
         $position=$index+1;
         $kind=$button['kind'];
-        $label=Authored::rich($button['text'],$button['emoji']??[],automatic:false);
+        $label=Authored::rich($button['text'],$button['emoji']??[]);
         $target=match($kind) {
             'trial'=>achbotMessage(isset($button['offer_id'])?'fsdisplay.cta_group':'broadcast.cta.trial_public'),
             'plan'=>achbotMessage('broadcast.cta.plan'),
@@ -502,7 +502,11 @@ function achbotBroadcastWorkingPreviewView(array $cached,array $e,int $now): voi
     if ($identity===null) throw new DomainException('broadcast_preview_content_unconfirmed');
     if (($identity['fidelity']??null)!==null)
         $body=Rich\notice($body,achbotMessage($identity['fidelity']==='emoji'?'broadcast.cta.preview_emoji':'broadcast.cta.preview_plain'),false);
-    [, $buttons]=achbotBroadcastWorkingButtonPositions($d);
+    // The comparison is body text. Keep the reviewed Inline palette
+    // on the recipient keyboard and explicit author choices on both.
+    $display=$d;
+    if (isset($e['preview_original']['broadcast'])) $display['buttons']=$e['preview_original']['broadcast'][1];
+    [, $buttons]=achbotBroadcastWorkingButtonPositions($display);
     $pages=achbotBroadcastWorkingAttachButtons($connection,$buttons,$now,$body,achbotBroadcastWorkingSendTime($d),count($summary)+1);
     achbotBroadcastWorkingSendPages($pages,$actor,$identity['message_id']);
     $label=$d['id']!==null?'broadcast.auto.apply_future':($d['schedule']===null?'broadcast.composer.send':
@@ -571,10 +575,9 @@ function achbotBroadcastWorkingInput(array &$e,object $message): void {
     }
     if (!is_string($text)) throw new DomainException('broadcast_content_invalid');
     if ($screen==='title') {
-        $e['draft']['title']=achbotBroadcastTitle($text);
+        $e['draft']['title']=achbotBroadcastTitle($text,$message,$meta);
         unset($e['draft']['title_emoji']);
-        if ($meta=\AchBot\Telegram\Presentation\Authored::capture($message,$e['draft']['title']))
-            $e['draft']['title_emoji']=$meta;
+        if ($meta) $e['draft']['title_emoji']=$meta;
         $e['screen']='home';
     }
     elseif (in_array($screen,['audience_search','button_plan_search'],true)) {

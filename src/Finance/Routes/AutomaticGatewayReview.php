@@ -12,6 +12,8 @@ require_once __DIR__.'/../../../messages/loader.php';
 require_once __DIR__.'/../AttentionMessages.php';
 require_once __DIR__.'/../../Presentation/AdminRich.php';
 use AchBot\Presentation\AdminRich as Rich;
+use AchBot\Telegram\Presentation\CatalogOffsets;
+use AchBot\Telegram\Presentation\RichLabel;
 
 // One current service operation and its immutable delivery/followup packets.
 require_once __DIR__.'/../CheckoutRoutes.php';
@@ -241,17 +243,17 @@ if (preg_match('/^attention(?:Inbox(?:_[1-9][0-9]{0,17})?|(?:Open)?Case_[1-9][0-
             $facts=[];
             foreach ($items as $item) {
                 if ($item['source']==='nonpaid_delivery') {
-                    $facts[]=['—',(string)$item['user_id'],achbotMessage('automatic_gateway_review.redrive_action').' | '.$item['provider'],'#'.$item['id']];
-                    $rows[]=[achbotInlineButton(achbotMessage('automatic_gateway_review.redrive_action').' | '.$item['provider'],'attentionDeliveryC_'.(int)$item['id'].'_'.(int)$item['price'])];
+                    $label=CatalogOffsets::appendLiteral(achbotMessage('automatic_gateway_review.redrive_action'),' | '.$item['provider']);
+                    $facts[]=['—',(string)$item['user_id'],RichLabel::catalog($label),'#'.$item['id']];
+                    $rows[]=[achbotInlineButton($label,'attentionDeliveryC_'.(int)$item['id'].'_'.(int)$item['price'])];
                     continue;
                 }
                 $service=$item['source']==='service';
                 if (in_array($item['source'],['operational_report','operational_customer'],true)) {
-                    $facts[]=['—','—',achbotMessage($item['source']==='operational_customer'?
-                        'automatic_gateway_review.redrive_action':'automatic_gateway_review.wallet_report_action').' | '.$item['provider'],'#'.$item['id']];
-                    $rows[]=[achbotInlineButton(($item['source']==='operational_customer'?
-                        achbotMessage('automatic_gateway_review.redrive_action'):
-                        achbotMessage('automatic_gateway_review.wallet_report_action')).' | '.$item['provider'],'attentionReportC_'.(int)$item['id'])];
+                    $label=CatalogOffsets::appendLiteral(achbotMessage($item['source']==='operational_customer'?
+                        'automatic_gateway_review.redrive_action':'automatic_gateway_review.wallet_report_action'),' | '.$item['provider']);
+                    $facts[]=['—','—',RichLabel::catalog($label),'#'.$item['id']];
+                    $rows[]=[achbotInlineButton($label,'attentionReportC_'.(int)$item['id'])];
                     continue;
                 }
                 $walletReport=$item['source']==='wallet_report';

@@ -450,7 +450,7 @@ function achbotBroadcastOutcomeBlocks(array $report): array {
         \AchBot\Presentation\AdminRich\facts($facts,'right'),
         \AchBot\Presentation\AdminRich\paragraph($label('delivery_note'))];
     if ($report['total']===null) $blocks[]=\AchBot\Presentation\AdminRich\catalogParagraph(achbotMessage('broadcast.routes.outcome_legacy_note'));
-    if (!empty($report['downgraded'])) $blocks[]=\AchBot\Presentation\AdminRich\paragraph(
+    if (!empty($report['downgraded'])) $blocks[]=\AchBot\Presentation\AdminRich\catalogParagraph(
         achbotMessage('broadcast.routes.outcome_downgraded',['count'=>number_format($report['downgraded'])]));
     return $blocks;
 }
@@ -611,7 +611,8 @@ function achbotBroadcastRequireOperationsLocked(mysqli $db,int $actor,int $prima
 function achbotBroadcastReadDraft(mysqli $db,int $id,bool $locked=false): ?array {
     return achbotProviderRow($db,'SELECT * FROM send_list WHERE id=? AND state=0'.($locked?' FOR UPDATE':''),'i',[$id]);
 }
-function achbotBroadcastTitle(string $title): string {
+function achbotBroadcastTitle(string $title,?object $message=null,?array &$icons=null): string {
+    $raw=$title;
     $title=trim(preg_replace('/\s+/u',' ',$title)??'');
     if (mb_strlen($title,'UTF-8')>255) throw new DomainException('broadcast_title_too_long');
     // Persian half-space, combining marks and joined emoji are ordinary
@@ -619,6 +620,18 @@ function achbotBroadcastTitle(string $title): string {
     if (!preg_match('/^[\p{L}\p{N}\p{P}\p{S}\p{M}\x{200C}\x{200D} ]+$/u',$title) ||
         !preg_match('/[\p{L}\p{N}\p{P}\p{S}]/u',$title))
         throw new DomainException('broadcast_title_invalid');
+    $icons=[];
+    // Rebase UTF-16 selections from the original frame through exactly
+    // the whitespace folding above, never through a matching duplicate.
+    if ($message!==null && ($message->text??null)===$raw && ($meta=Authored::capture($message,$raw))) {
+        $positions=[];
+        foreach ($meta['icons'] as $at=>$id) {
+            if (preg_match('/\G\s/u',$raw,$match,0,$at)) continue;
+            $prefix=preg_replace('/\s+/u',' ',substr($raw,0,$at));
+            $positions[strlen(ltrim($prefix))]=$id;
+        }
+        if ($positions) $icons=['hash'=>hash('sha256',$title),'icons'=>$positions];
+    }
     return $title;
 }
 function achbotBroadcastQueueActionLocked(mysqli $db,int $actor,int $primary,int $id,string $action,?string $input=null,?string $html=null,?string $replacement=null): array {
@@ -647,6 +660,8 @@ function achbotBroadcastQueueActionLocked(mysqli $db,int $actor,int $primary,int
             if ($existing) $status='active';
         }
         if ($status==='created') {
+            // Resolve fresh content only. Exact delivery never consults a later map.
+            if ($edit) $html=Authored::template($html);
             achbotBroadcastQuery($db,'INSERT INTO bc_jobs (broadcast_id,action,new_text,new_html,replacement_markup,`offset`,state,created_at,updated_at)
                 VALUES (?,?,?,?,?,0,1,NOW(),NOW())',[$id,$action,$edit?$input:null,$edit?$html:null,$replacement]);
             $job=(int)$db->insert_id;
@@ -686,7 +701,7 @@ function achbotBroadcastQueueAction(mysqli $db,int $actor,int $primary,int $id,s
         // Replacement is explicitly selected before the input editor opens.
         // Freeze its exact markup for unknown historical messages only.
         $replacement=$edit?match($editor['step']) {
-            'bc_edit_'.$id.'_buy'=>achbotBroadcastButtonMarkup(['type'=>'text'],(string)($GLOBALS['botUsername']??'')),
+            'bc_edit_'.$id.'_buy'=>achbotBroadcastButtonMarkup(['type'=>'text'],(string)($GLOBALS['botUsername']??''),fresh:true),
             'bc_edit_'.$id.'_none'=>'{"inline_keyboard":[]}',
             default=>null
         }:null;

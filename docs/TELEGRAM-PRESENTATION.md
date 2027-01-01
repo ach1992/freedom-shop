@@ -151,8 +151,12 @@ message stays intact. Native forwards and copies retain Telegram semantics.
   buttons before computing the approval token. Keep explicit staff title
   choices bound to each send_list title using the same setting sidecar.
   Template replacement moves this binding and an occurrence copies it.
-  Reset stale bindings on plain edits. Back restores the editable
-  original. Confirmation freezes the reviewed representation. Delivery
+  Normalize whitespace in a fresh broadcast title while carrying the
+  original entity positions. Reset stale bindings on plain edits. Back
+  restores the editable original. Confirmation freezes the reviewed
+  representation. A new management edit freezes its text or caption at
+  admission. Only an explicit replacement of an unknown keyboard can
+  acquire a new purchase icon. A known keyboard always wins. Delivery
   retains the original owner eligibility and rejection fallback checks.
   Do not reinterpret previously queued content, unchanged stages, forwards
   or copies against a later map.
