@@ -450,7 +450,11 @@ def ordinary_update(work,env,www,base,ctx,zipped,source,checks,predecessor=None)
                     with (storage/'operation.lock').open('rb') as lease:
                         try:
                             fcntl.flock(lease,fcntl.LOCK_EX|fcntl.LOCK_NB)
-                            return op
+                            # The worker may publish cleanup evidence after
+                            # the terminal phase. Read it under the lease.
+                            final=json.loads((storage/'operation.json').read_text())
+                            if final['phase'] in phases and not (storage/'activation.pending').exists():
+                                return final
                         except BlockingIOError:pass
                 if op['phase']=='recovery_required':raise AssertionError(op['error'])
             time.sleep(.05)
@@ -571,9 +575,12 @@ def ordinary_update(work,env,www,base,ctx,zipped,source,checks,predecessor=None)
         assert any(d['error']=='worker_php_cli_unavailable' for d in
             rollback['deferred_diagnostics'][displaced].values())
         if lifecycle:
-            # The first unresolved diagnostic may be the earlier corrupt
-            # download. It must be preserved alongside the launch failure.
-            assert rollback['cleanup_warning']=='artifact_member_unproven:download/runtime.zip'
+            # Retirement keeps the first warning in directory name order.
+            # The corrupt download has a random ID. Both it and the unsafe
+            # receipt must survive whichever operation was scanned first.
+            expected=('artifact_member_unproven:download/runtime.zip' if failed['id']<displaced
+                      else 'private_storage_file_unsafe')
+            assert rollback['cleanup_warning']==expected,rollback['cleanup_warning']
             assert (storage/('operation-'+failed['id'])/'download/runtime.zip').read_bytes()==corrupted.read_bytes()
         else:
             assert rollback['cleanup_warning']=='retirement_record_failed:'+displaced
