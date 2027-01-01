@@ -2915,8 +2915,13 @@ def main():
                 # A recovered UNKNOWN remains original even after a later ACK.
                 assert php(mode,'deliver',id=delivery_ids[0])=='acknowledged'
                 assert php(mode,'deliver',id=delivery_ids[1],responses={2:None})=='unknown'
+                # One fully confirmed service item, a second with only its
+                # first part confirmed, and a third awaiting its first send.
+                conversion=php(mode,'delivery_conversion',id=op)
+                assert (conversion['recorded'],conversion['acknowledged'])==(3,1),conversion
                 token=php(mode,'preview_delivery',id=delivery_ids[1],part=2,actor=9001)
                 assert php(mode,'deliver',id=delivery_ids[1],part=2,actor=9001,confirmation=token)=='acknowledged'
+                assert php(mode,'delivery_conversion',id=op)['acknowledged']==2
                 assert php(mode,'deliver',id=delivery_ids[2])=='acknowledged'
                 d=intent(op,'service_delivered')
                 assert php(mode,'followup',id=f)=='acknowledged'
@@ -4925,10 +4930,6 @@ DELIMITER ;
                 assert sql(f"SELECT SUM(attempt_count) FROM payment_followup_intents WHERE service_operation_id={op} AND stage='service_delivered'")=='0'
                 assert php(mode,'deliver',id=dids[0])=='acknowledged'
                 assert php(mode,'deliver',id=dids[1],responses={2:None})=='unknown'
-                # Campaign and advertising reports count fully confirmed service
-                # items. A single acknowledged part cannot complete the second.
-                conversion=php(mode,'delivery_conversion',id=op)
-                assert (conversion['recorded'],conversion['acknowledged'])==(2,1),conversion
                 assert php(mode,'followup',id=operator)=='not_ready'
                 assert php(mode,'maintain_followups',limit=1)==[]
                 # Neither a forged parent ACK nor a forged child projection
@@ -4941,7 +4942,6 @@ DELIMITER ;
                 token=php(mode,'preview_delivery',id=dids[1],part=2,actor=9001)
                 assert php(mode,'deliver',id=dids[1],part=2,actor=9001,confirmation=token)=='acknowledged'
                 assert wire_counts(dids[1])=={1:1,2:2}
-                assert php(mode,'delivery_conversion',id=op)['acknowledged']==2
                 # The original approving operator remains eligible here to
                 # verify their actual menu. Changed channel is terminal and
                 # never rerouted; revoked staff are exercised by the outbox suite.
