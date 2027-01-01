@@ -4,6 +4,7 @@ declare(strict_types=1);
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
 require_once __DIR__.'/PromotionGuidedEditor.php';
 require_once __DIR__.'/PromotionDrafts.php';
+use AchBot\Telegram\Presentation\Authored;
 
 /** Telegram-only working state. The only persisted business drafts are the
  * snapshots explicitly saved through PromotionDrafts. All effective writes
@@ -58,6 +59,7 @@ function achbotGroupHtml(string $text): string {
 function achbotGroupDraftTitleIcons(array $draft): ?array {
     if (isset($draft['code']) && $draft['code']===$draft['title']) return null;
     return match($draft['mode']) {
+        'segment'=>$draft['emoji']['title']??Authored::get('segment',(int)($draft['id']??0)),
         'broadcast'=>$draft['title_emoji']??[],
         'trial'=>$draft['name_emoji']??[],
         'coupon','campaign','gift','topup','reward'=>$draft['emoji']['title']??
@@ -156,15 +158,15 @@ function achbotGroupTreeLines(array $node,string $prefix=''): array {
         array_push($lines,...achbotGroupTreeLines($child,$coordinate));
     return $lines;
 }
-function achbotGroupDefinitionSections(mysqli $db,array $definition,string $heading,array $prefix=[],array $suffix=[]): array {
+function achbotGroupDefinitionSections(mysqli $db,array $definition,string $heading,array $prefix=[],array $suffix=[],bool $rich=true): array {
     $details=[];
     $lines=achbotAudienceProjectionLines($db,$definition,'',true,false,$details,
         static fn(array $node,string $path)=>$path===''&&$node===['kind'=>'everyone']?
-            achbotMessage('payment.customer_groups.default'):achbotGroupLeafLabel($node));
+            achbotMessage('payment.customer_groups.default'):achbotGroupLeafLabel($node),$rich);
     return array_merge([['heading'=>$heading,'lines'=>array_merge($prefix,$lines,$suffix)]],achbotAudienceIdDetailSections($details));
 }
 function achbotGroupProjectionHash(mysqli $db,array $definition): string {
-    return hash('sha256',achbotServiceJson(achbotGroupDefinitionSections($db,$definition,'')));
+    return hash('sha256',achbotServiceJson(achbotGroupDefinitionSections($db,$definition,'',rich:false)));
 }
 function achbotGroupVerifyProjection(mysqli $db,array $e): void {
     if (!isset($e['preview']['projection']) ||
@@ -444,12 +446,14 @@ function achbotGroupWorkingAction(mysqli $db,array &$e,string $action,int $now):
     } elseif ($screen==='check_result' && $action==='again') $e['screen']='check_input';
     else throw new DomainException('promotion_editor_stale');
 }
-function achbotGroupWorkingInput(array &$e,string $text,int $now): void {
+function achbotGroupWorkingInput(array &$e,string $text,int $now,?object $message=null): void {
     $screen=$e['screen'];$f=&$e['form'];$v=achbotPromoGuideDigits($text);
     if ($screen==='rich_fact_input') {
         achbotRichConditionInput($f['rich'],$text,$now);$e['screen']=achbotRichConditionInputStep($f['rich'])?'rich_fact_input':'rich_fact';
     } elseif ($screen==='name') {
-        $e['draft']=achbotPromotionEditorApply($e['draft'],'title',$text,$now);$e['screen']='home';
+        $e['draft']=achbotPromotionEditorApply($e['draft'],'title',$text,$now);
+        $e['draft']['emoji']['title']=Authored::capture($message,$e['draft']['title']);
+        $e['screen']='home';
     } elseif ($screen==='value') {
         $value=achbotPromotionInputInt($v,$f['metric']==='wallet'?-2147483648:0);
         if (($f['direct']??null)==='value') {
@@ -628,9 +632,16 @@ function achbotGroupView(mysqli $db,array $e,int $actor,int $primary,int $now): 
         $add(achbotMessage('payment.customer_groups.name_change'),'name');$add(achbotMessage('payment.customer_groups.conditions'),'conditions');$add(achbotMessage('payment.customer_groups.check'),'check');
         $add(achbotMessage($new?'payment.customer_groups.create_preview':'payment.customer_groups.edit_preview'),'preview');
         $add(achbotMessage('payment.customer_groups.save_draft'),'save');$rows[]=achbotGroupBack($e);
-        return achbotGroupRichView($e,achbotGroupDefinitionSections($db,$d['definition'],achbotMessage($new?'payment.customer_groups.new_title':'payment.customer_groups.edit_title'),[$d['title']]),$rows);
+        return achbotGroupRichView($e,achbotGroupDefinitionSections($db,$d['definition'],achbotMessage($new?'payment.customer_groups.new_title':'payment.customer_groups.edit_title'),
+            [Authored::rich($d['title'],achbotGroupDraftTitleIcons($d))]),$rows);
     } elseif ($screen==='name') {
-        $title=isset($e['similar_name'])?achbotMessage('payment.customer_groups.similar_prompt',['name'=>$e['similar_name']]):achbotMessage('payment.customer_groups.name_prompt');
+        if (isset($e['similar_name'])) {
+            $name=Authored::html($e['similar_name'],Authored::get('segment',(int)$e['similar_source']));
+            $title=achbotGroupHtml(achbotMessage('payment.customer_groups.similar_prompt',['name'=>'{name}']));
+            return [\AchBot\Telegram\Presentation\CatalogOffsets::replace($title,['{name}'=>$name]),
+                achbotPromotionKeyboard([achbotGroupBack($e)])];
+        }
+        $title=achbotMessage('payment.customer_groups.name_prompt');
     } elseif ($screen==='tree') {
         $node=achbotGroupTree($e);$nested=!empty($e['stages']);$children=$node['conditions'];
         $title=achbotMessage($nested?'payment.customer_groups.group_title':'payment.customer_groups.conditions');
@@ -768,7 +779,7 @@ function achbotGroupView(mysqli $db,array $e,int $actor,int $primary,int $now): 
     } elseif ($screen==='preview') {
         $new=$d['id']===null;$stats=$e['preview']['stats']??null;
         $title=achbotMessage($new?'payment.customer_groups.preview_new':'payment.customer_groups.preview_edit');
-        $lines=[\AchBot\Telegram\Presentation\Authored::rich($d['title'],[])];
+        $lines=[Authored::rich($d['title'],achbotGroupDraftTitleIcons($d))];
         if ($stats===null) $lines[]=achbotMessage('payment.customer_groups.count_unavailable');
         else {
             achbotGroupVerifyProjection($db,$e);
@@ -791,7 +802,7 @@ function achbotGroupView(mysqli $db,array $e,int $actor,int $primary,int $now): 
         return achbotGroupRichView($e,achbotGroupDefinitionSections($db,$d['definition'],$title,$lines),$rows);
     } elseif ($screen==='members') {
         $title=achbotMessage('payment.customer_groups.members');$page=achbotGroupMembersPage($db,$e,$now);
-        $managed=[0=>[]];
+        $managed=[0=>achbotGroupDraftTitleIcons($d)];
         $lines=[$d['title'],achbotMessage('payment.customer_groups.members_count',['count'=>achbotGroupNumber($page['count'])])];
         if (!$page['ids']) $lines[]=$page['count']===0 && empty($e['members']['query'])?achbotMessage('payment.customer_groups.members_empty'):achbotMessage('payment.customer_groups.no_customer');
         $found=array_map(static fn($id)=>['id'=>$id],$page['ids']);
@@ -832,7 +843,7 @@ function achbotGroupSavedDetailView(mysqli $db,int $id,int $page,?int $capturedC
             error_log('achbot_group_count_deferred class='.get_class($error));$count=null;
         }
     }
-    $lines=[\AchBot\Telegram\Presentation\Authored::rich($s['title'],[]),achbotMessage('payment.customer_groups.status',['status'=>achbotPromotionStatusLabel($s['archived']?'archived':'active')]),
+    $lines=[Authored::rich($s['title'],Authored::get('segment',$id)),achbotMessage('payment.customer_groups.status',['status'=>achbotPromotionStatusLabel($s['archived']?'archived':'active')]),
         $count===null?achbotMessage('payment.customer_groups.count_unknown'):
             achbotMessage('payment.customer_groups.members_count',['count'=>achbotGroupNumber($count)]),
         achbotMessage('payment.customer_groups.dynamic')];

@@ -173,6 +173,7 @@ function achbotPromotionDependencyRichLine(array $ref): string|array {
     $suffix=' — '.achbotPromotionDependencyReferenceStatus($ref);
     if (!empty($ref['literal_title']) || $ref['title']==='') return $label.$suffix;
     $meta=match($ref['kind']) {
+        'segment'=>\AchBot\Telegram\Presentation\Authored::get('segment',(int)$ref['id']),
         'automation'=>\AchBot\Telegram\Presentation\Authored::get('broadcast',(int)($ref['template_id']??0)),
         'coupon','campaign','gift','topup','reward'=>\AchBot\Telegram\Presentation\Authored::get('promotion',(int)$ref['id']),
         default=>[]
@@ -187,7 +188,8 @@ function achbotPromotionDependencyView(mysqli $db,int $id,int $page): array {
     $s=achbotSegmentAdminRecord($db,$id,time());
     if (!$s) throw new DomainException('promotion_missing');
     $deps=achbotPromotionSegmentDependencies($db,$id,time());$refs=$deps['references'];
-    $rows=[];$blocks=[\AchBot\Presentation\AdminRich\heading(\AchBot\Telegram\Presentation\Authored::display($s['title'],[],achbotMessage('payment.promotions.dependencies').' — '),1)];
+    $rows=[];$blocks=[\AchBot\Presentation\AdminRich\heading(\AchBot\Telegram\Presentation\Authored::display($s['title'],
+        \AchBot\Telegram\Presentation\Authored::get('segment',$id),achbotMessage('payment.promotions.dependencies').' — '),1)];
     foreach (achbotPromotionDependencyLines($deps) as $line) $blocks[]=\AchBot\Presentation\AdminRich\paragraph($line);
     foreach (array_slice($refs,$page*20,20) as $ref) {
         $label=achbotPromotionDependencyReferenceLabel($ref);
@@ -208,7 +210,8 @@ function achbotPromotionGroupStateView(mysqli $db,int $id,bool $restore,int $now
     if (!$s || $s['archived']!==$restore || ($revision!==null && !hash_equals(substr($s['revision'],0,24),$revision)))
         throw new DomainException('promotion_editor_stale');
     $deps=achbotPromotionSegmentDependencies($db,$id,$now);
-    $title=\AchBot\Telegram\Presentation\Authored::display($s['title'],[],achbotCompose(achbotMessage($restore?'payment.customer_groups.restore':'payment.customer_groups.archive'),' — '));
+    $title=\AchBot\Telegram\Presentation\Authored::display($s['title'],
+        \AchBot\Telegram\Presentation\Authored::get('segment',$id),achbotCompose(achbotMessage($restore?'payment.customer_groups.restore':'payment.customer_groups.archive'),' — '));
     $lines=achbotPromotionDependencyLines($deps);
     $lines[]=achbotMessage($restore?'payment.promotions.restore_group_note':'payment.promotions.archive_group_note');
     $sections=[['heading'=>$title,'lines'=>$lines]];

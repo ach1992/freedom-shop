@@ -1812,6 +1812,20 @@ requireSame(['104','901'],array_column($shownParts,'custom_emoji_id'),'bound tit
 requireSame(['☑️','✅'],array_column($shownParts,'alternative_text'),'automatic pack alternative and operator original');
 unset($achbotTelegramPresentation['rich_label_icons']);
 require_once __DIR__.'/../src/Broadcast/ComposerRoutes.php';
+$groupEditor=['screen'=>'name','draft'=>['mode'=>'segment','id'=>null]];
+$groupMessage=(object)['text'=>'  ✅ ✅  ','entities'=>[
+    (object)['type'=>'custom_emoji','offset'=>4,'length'=>1,'custom_emoji_id'=>'445']]];
+achbotGroupWorkingInput($groupEditor,$groupMessage->text,time(),$groupMessage);
+$groupDraft=$groupEditor['draft'];
+$groupLabel=Authored::rich($groupDraft['title'],achbotGroupDraftTitleIcons($groupDraft));
+$groupRef=achbotBroadcastWorkingAudience(['kind'=>'segment','id'=>42,'title'=>'✅ Group']);
+$groupFacts=achbotPromotionSavedFactSection('fixture',[['scope','current']],[$groupLabel,'literal ✅',$groupRef]);
+$pages=achbotPromotionRichPreviewPages([$groupFacts]);
+$blocks=prepare('sendRichMessage',['rich_message'=>AdminRich\document($pages[0])])['rich_message']['blocks'];
+requireSame(['104','445'],array_column($blocks[2]['text'],'custom_emoji_id'),'group editor keeps actual explicit slot');
+requireSame('literal ✅',$blocks[3]['text'],'unmanaged literal next to group');
+requireSame(['104'],array_column($blocks[4]['text'],'custom_emoji_id'),'live group reference allows mapped fallback');
+requireSame('#42 — ✅ Group',achbotBroadcastAudienceLabel(['kind'=>'segment','id'=>42,'title'=>'✅ Group']),'historical snapshot remains literal');
 $draftTitle=['screen'=>'title','draft'=>[]];
 foreach ([' ',"  ","\n","\t\u{00a0}"] as $space) {
     $draftTitle['screen']='title';

@@ -61,7 +61,7 @@ function achbotCampaignStageConditionLines(array $node,array $names,string $path
     // The editor shows the same compact numeric summary, never customer names.
     if ($db!==null) return achbotAudienceProjectionLines($db,$node,$path,true,false,$details,
         static fn(array $leaf)=>$leaf['kind']==='users'?
-            achbotConditionTreeNegationSummary(achbotMessage('payment.customer_groups.users'),$leaf):achbotGroupLeafLabel($leaf));
+            achbotConditionTreeNegationSummary(achbotMessage('payment.customer_groups.users'),$leaf):achbotGroupLeafLabel($leaf),rich:true);
     $lines=achbotGroupTreeLines($node,$path);
     if ($node['kind']==='users' && $node['ids']) {
         if (!$allIds) $lines[]=achbotPaymentSelectedUserSummary($node['ids'],false);
@@ -152,7 +152,7 @@ function achbotCampaignStageListView(mysqli $db,array $e,int $now): array {
         $terminal=in_array($state,['finished','ended','archived'],true);
         $blocks[]=Rich\heading(achbotCampaignStageHeading($s,$i));
         $blocks[]=Rich\paragraph(achbotCampaignStageTimingLabel($s['timing']));
-        $blocks[]=Rich\paragraph(Rich\label('audience').': '.achbotBroadcastWorkingGroup($db,$s['message']['group'],$now));
+        $blocks[]=Rich\paragraph(Rich\joinText(': ',[Rich\label('audience'),achbotBroadcastWorkingGroup($db,$s['message']['group'],$now)]));
         $at=count($blocks);
         if ($terminal) $blocks[]=Rich\catalogParagraph(achbotMessage('fsdisplay.stage_terminal'));
         if ($n['screen']==='campaign_stage_remove') {
@@ -383,7 +383,7 @@ function achbotCampaignStagePreviewSections(mysqli $db,array $plan,array $draft,
             ['date'=>achbotCampaignStageDate($time['start'])]);
         $lines[]=achbotMessage('payment.campaigns.stage_admission_window').': '.achbotAutomationGrace($s['timing']['grace_seconds']);
         $lines[]=achbotBroadcastWorkingPurpose($s['message']['purpose']);
-        $lines[]=Rich\label('audience').': '.achbotBroadcastWorkingGroup($db,$s['message']['group'],$now);
+        $lines[]=Rich\joinText(': ',[Rich\label('audience'),achbotBroadcastWorkingGroup($db,$s['message']['group'],$now)]);
         if ($item['terminal']) {
             $lines[]=achbotAutomationStatusLabel($item['record']['rule']['state']);
             $lines[]=achbotMessage('fsdisplay.stage_terminal');

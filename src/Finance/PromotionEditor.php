@@ -908,31 +908,31 @@ function achbotPromotionPreviewSections(mysqli $db,array $draft,?array $row,arra
                     $scalarFacts[]=[$label,achbotMessage($ids===null?'payment.promotions.all':'payment.promotions.guide_no_selection')];
                 else $lines[]=$label.($ids===null?': '.achbotMessage('payment.promotions.all'):($ids?':':': '.achbotMessage('payment.promotions.guide_no_selection')));
                 foreach ($facts['targets'][$field]??[] as $ref)
-                    $lines[]=achbotAudienceProjectionReferenceLine($ref['id'],$ref['title'],$ref['available'],true);
+                    $lines[]=achbotAudienceRichReference($field,$ref['id'],$ref['title'],$ref['available'],true);
             } elseif ($field==='campaignlink') {
                 $ref=$facts['targets']['campaignlink'][0]??null;
                 $lines[]=$label.': '.($ref===null?achbotPromoGuideValue($db,$d,$field):
                     achbotAudienceProjectionReferenceLine($ref['id'],$ref['title'],$ref['available'],true));
                 $lines[]=achbotMessage('payment.promotions.campaign_link_help');
             } elseif (in_array($field,['subject','transaction'],true)) {
-                array_push($lines,...achbotAudienceProjectionLines($db,$d['config'][$field.'_conditions']??['kind'=>'everyone'],'',true,true,$details));
+                array_push($lines,...achbotAudienceProjectionLines($db,$d['config'][$field.'_conditions']??['kind'=>'everyone'],'',true,true,$details,rich:true));
             } elseif ($field==='definition' || $field==='audience' || ($commercial && $field==='segments')) {
                 $lines[]=$label.':';
-                if ($mode==='segment') array_push($lines,...achbotAudienceProjectionLines($db,$d['definition'],'',true,true,$details));
+                if ($mode==='segment') array_push($lines,...achbotAudienceProjectionLines($db,$d['definition'],'',true,true,$details,rich:true));
                 else {
                     if (!$commercial || !$facts['groups'] || ($facts['required']['kind']??null)!=='everyone') {
                         if ($facts['groups']) $lines[]=achbotMessage('payment.promotions.commercial_scope_help');
                         $requiredDetails=[];
-                        array_push($lines,...achbotAudienceProjectionLines($db,$facts['required'],'',true,true,$requiredDetails));
+                        array_push($lines,...achbotAudienceProjectionLines($db,$facts['required'],'',true,true,$requiredDetails,rich:true));
                         foreach ($requiredDetails as $item) $details[]=['label'=>$label.' — '.$item['label'],'ids'=>$item['ids']];
                     }
                     if ($facts['groups']) {
                         $lines[]=achbotMessage('payment.promotions.preview_any_named_group');
                         foreach ($facts['groups'] as $group) {
-                            $lines[]=achbotAudienceProjectionReferenceLine($group['id'],$group['title'],$group['available'],true);
+                            $lines[]=achbotAudienceRichReference('segments',$group['id'],$group['title'],$group['available'],true);
                             if ($group['available']) {
                                 $groupDetails=[];
-                                array_push($lines,...achbotAudienceProjectionLines($db,$group['definition'],'',true,true,$groupDetails));
+                                array_push($lines,...achbotAudienceProjectionLines($db,$group['definition'],'',true,true,$groupDetails,rich:true));
                                 foreach ($groupDetails as $item) $details[]=['label'=>$group['title'].' (#'.$group['id'].') — '.$item['label'],'ids'=>$item['ids']];
                             }
                         }
@@ -1001,8 +1001,18 @@ function achbotPromotionPreviewSections(mysqli $db,array $draft,?array $row,arra
  * same lossless text paginator, not in an unbounded table cell. */
 function achbotPromotionSavedFactSection(string $heading,array $facts,array $lines=[]): array {
     $items=[['intro'=>[],'blocks'=>[\AchBot\Presentation\AdminRich\facts($facts,'right')]]];
-    if ($lines) $items[]=['intro'=>[],'lines'=>$lines];
+    if ($lines) array_push($items,...achbotPromotionRichItems($lines));
     return ['heading'=>$heading,'items'=>$items];
+}
+
+/** Only bounded managed fields become native paragraphs. Leave every
+ * unbounded literal line on the existing lossless text paginator. */
+function achbotPromotionRichItems(array $lines): array {
+    if (!array_filter($lines,'is_array')) return [['intro'=>[],'lines'=>$lines]];
+    $items=[];
+    foreach ($lines as $line) $items[]=['intro'=>[]]+(is_array($line)?
+        ['blocks'=>[\AchBot\Presentation\AdminRich\paragraph($line)]]:['lines'=>[$line]]);
+    return $items;
 }
 
 /** Preserve the complete approval projection and paginate only when the
@@ -1010,14 +1020,7 @@ function achbotPromotionSavedFactSection(string $heading,array $facts,array $lin
 function achbotPromotionRichPreviewPages(array $sections,array $displayReserve=[]): array {
     $groups=[];$details=[];
     foreach ($sections as $section) {
-        $items=$section['items']??[['intro'=>[],'lines'=>$section['lines']]];
-        if (!isset($section['items']) && array_filter($section['lines'],'is_array')) {
-            $items=[];
-            // Managed titles and descriptions fit one native paragraph.
-            // Keep unbounded reference lines on the ordinary text paginator.
-            foreach ($section['lines'] as $line) $items[]=['intro'=>[]]+(is_array($line)?
-                ['blocks'=>[\AchBot\Presentation\AdminRich\paragraph($line)]]:['lines'=>[$line]]);
-        }
+        $items=$section['items']??achbotPromotionRichItems($section['lines']);
         $group=['intro'=>[\AchBot\Presentation\AdminRich\heading($section['heading'])],'items'=>$items];
         if (!empty($section['id_details'])) $details[]=$group;else $groups[]=$group;
     }

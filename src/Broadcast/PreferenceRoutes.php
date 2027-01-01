@@ -8,7 +8,7 @@ use AchBot\Presentation\AdminRich as Rich;
 function achbotBroadcastPreferenceBlocks(?array $p,int $scope): array {
     if ($p===null) return [Rich\catalogParagraph(achbotMessage('broadcast.preference.unavailable'))];
     return [Rich\heading($scope===0?achbotMessage('labels.all_users_button'):
-        \AchBot\Presentation\Text\namedReference($scope,$p['title']??'')),
+        achbotAudienceRichReference('segments',$scope,$p['title']??'')),
         Rich\facts([
             [achbotMessage('broadcast.preference.enabled_effective'),number_format($p['enabled'])],
             [achbotMessage('broadcast.preference.disabled_effective'),number_format($p['disabled'])],

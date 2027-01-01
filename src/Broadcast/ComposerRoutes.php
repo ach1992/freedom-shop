@@ -25,11 +25,15 @@ function achbotBroadcastWorkingPurpose(?string $purpose): string {
 function achbotBroadcastWorkingMode(?array $c): string {
     return $c===null?achbotMessage('broadcast.auto.immediate'):achbotAutomationModeLabel($c);
 }
-function achbotBroadcastWorkingGroup(mysqli $db,?string $group,int $now): string {
+function achbotBroadcastWorkingAudience(array $snapshot): string|array {
+    return $snapshot['kind']==='segment'?achbotAudienceRichReference('segments',(int)$snapshot['id'],$snapshot['title']):
+        achbotBroadcastAudienceLabel($snapshot);
+}
+function achbotBroadcastWorkingGroup(mysqli $db,?string $group,int $now): string|array {
     if ($group==='campaign') return achbotMessage('payment.campaigns.stage_live_audience');
     if ($group===null) return achbotMessage('broadcast.auto.unset');
     $snapshot=achbotBroadcastSnapshot($db,$group,$now);
-    return $snapshot===null?achbotMessage('broadcast.auto.audience_unavailable').(str_starts_with($group,'seg_')?' — #'.substr($group,4):''):achbotBroadcastAudienceLabel($snapshot);
+    return $snapshot===null?achbotMessage('broadcast.auto.audience_unavailable').(str_starts_with($group,'seg_')?' — #'.substr($group,4):''):achbotBroadcastWorkingAudience($snapshot);
 }
 function achbotBroadcastWorkingTitle(array $d): string {
     return $d['title']!==''?$d['title']:achbotMessage('payment.promotions.draft_untitled');
@@ -151,9 +155,9 @@ function achbotBroadcastWorkingContentLabel(string $type): string {
     return $type==='draft'?achbotMessage('broadcast.auto.content_missing'):
         achbotMessage('fsdisplay.composer_input',['type'=>achbotMessage('broadcast.composer.type_'.$type)]);
 }
-function achbotBroadcastWorkingSelection(string $current,?string $proposed): array {
+function achbotBroadcastWorkingSelection(string|array $current,string|array|null $proposed): array {
     $label=achbotMessage('fsdisplay.composer_current');
-    return $proposed===null?Rich\paragraph($label.' — '.$current):
+    return $proposed===null?Rich\paragraph(Rich\joinText(' — ',[$label,$current])):
         Rich\facts([[$label,$current],[achbotMessage('fsdisplay.composer_proposed'),$proposed]],'right');
 }
 function achbotBroadcastWorkingDurationLabel(string $field): string {
@@ -170,7 +174,7 @@ function achbotBroadcastWorkingDurationPrompt(array $e): string {
 function achbotBroadcastWorkingSummary(mysqli $db,array $d,int $now,?array $facts=null,?string $modeLabel=null): array {
     $job=achbotBroadcastWorkingJob($d);$rows=[
         [achbotMessage('broadcast.composer.title'),Authored::rich(achbotBroadcastWorkingTitle($d),$d['title_emoji']??[])],
-        [Rich\label('audience'),$facts===null?achbotBroadcastWorkingGroup($db,$d['group'],$now):achbotBroadcastAudienceLabel($facts['snapshot'])],
+        [Rich\label('audience'),$facts===null?achbotBroadcastWorkingGroup($db,$d['group'],$now):achbotBroadcastWorkingAudience($facts['snapshot'])],
         [achbotMessage('broadcast.composer.purpose'),achbotBroadcastWorkingPurpose($d['purpose'])],
         [achbotMessage('admin_rich.broadcast_mode'),$modeLabel??(!empty($d['copy_schedule_unknown'])?achbotMessage('broadcast.auto.unset'):achbotBroadcastWorkingMode($d['schedule']))],
         [achbotMessage('broadcast.composer.content'),achbotBroadcastWorkingContentLabel($job['type'])]

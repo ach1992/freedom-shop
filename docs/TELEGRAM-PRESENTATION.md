@@ -130,7 +130,11 @@ message stays intact. Native forwards and copies retain Telegram semantics.
   choice first, then its verified Solar equivalent, then the original glyph.
   A label without an emoji never gains one. Identical labels can use different IDs.
   This includes server and plan labels, categories, plan descriptions,
-  custom menu entries and customer-facing offer copy. Trial drafts carry
+  custom menu entries, customer group names and customer-facing offer copy.
+  Group name choices stay in the working or saved draft until confirmation.
+  Apply or clear `emoji:segment:<id>:title` in the same transaction as the
+  group revision. Membership, search and historical audience snapshots
+  continue to use the existing literal values and definitions. Trial drafts carry
   name selections separately from their terms. Save them with the offer
   and resolve them for display only, outside the quote and its callback.
   When a trial name starts with 🎁, omit only the redundant template gift.
