@@ -1301,6 +1301,23 @@ $view=['plan'=>$plan,'mode'=>'standard','server_title'=>'سرویس نمونه',
 $body=achbotCheckoutBenefitCard($view,false,false,null,$order);
 
 $wire=static fn($doc)=>json_encode($doc,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE);
+// Rich checkout uses its own document budget, including full authored
+// descriptions even when the ordinary selector has to shorten them.
+$longCheckout=$view;
+$longCheckout['plan']['descr']=str_repeat('پ',1000);
+$longCheckout['context']['campaign']['terms']['config']['public_description']=str_repeat('ت',3999).' END-CAMPAIGN';
+$longCheckout['context']['discounts'][0]['terms']['config']['public_description']=str_repeat('ک',3999).' END-COUPON';
+$longFallback=achbotCheckoutBenefitCard($longCheckout,false,false,null,$longCard);
+requireSame(true,\AchBot\Subscription\Presentation\textLength($longFallback)<=4096 &&
+    !str_contains($longFallback,'END-COUPON'),'ordinary selector fits its own budget');
+requireSame(true,$longCard!==null && str_contains($wire($longCard),'END-CAMPAIGN') &&
+    str_contains($wire($longCard),'END-COUPON'),'Rich checkout keeps both long descriptions');
+[$chars,$blockCount]=AdminRich\cost($longCard['blocks']);
+requireSame(true,$chars>4096 && AdminRich\fits($chars,$blockCount),'native Rich bounds');
+$achbotTelegramPresentation['rich_customer_enabled']=false;
+requireSame($longFallback,achbotCheckoutBenefitCard($longCheckout,false,false,null,$disabledCard),'same standalone HTML');
+requireSame(null,$disabledCard,'never enable Rich on behalf of the operator');
+$achbotTelegramPresentation['rich_customer_enabled']=true;
 $rewardView=$view;
 $rewardView['context']['service_reward']=['id'=>23,'reward'=>1000,'terms'=>['config'=>['public_title'=>'هدیه 2026 تومان']]];
 $rewardHtml=achbotCheckoutBenefitCard($rewardView,false,false,null,$rewardCard);

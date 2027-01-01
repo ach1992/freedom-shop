@@ -425,7 +425,10 @@ the renewal warning and newly generated add-on results when verified.
 Do not rewrite stored delivery packets.
 
 A selector keeps its existing owner, lease, replacement and acknowledgement
-rules. Record the digest of the accepted presentation. Keep HTML available
+rules. Record the digest of the accepted presentation. Build checkout
+descriptions in full for Rich Messages under their native text and block
+budgets. Reserve space for all required facts before fitting optional
+descriptions independently in the ordinary HTML version. Keep HTML available
 for unsupported content, budget overflow or definite content rejection.
 Missing targets stay with the route owner. Never repeat an ambiguous send.
 

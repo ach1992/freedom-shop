@@ -269,7 +269,7 @@ function achbotServicePaymentLines(array $entries,bool $group): string {
 }
 
 function achbotServicePaymentOffersText(array $pay,array $available,?string $selected=null,?array $onlyTags=null,
-    ?array &$rewardDescriptions=null,?array &$rewardIcons=null,?array &$methodRows=null,int $budget=4096): string {
+    ?array &$rewardDescriptions=null,?array &$rewardIcons=null,?array &$methodRows=null,int $budget=4096,array &$fallbackTitles=[]): string {
     $offers=achbotServicePaymentDraftOffers($pay);
     if ($offers===null) return '';
     $context=json_decode((string)$pay['checkout_draft_context'],true,32,JSON_THROW_ON_ERROR);
@@ -340,7 +340,7 @@ function achbotServicePaymentOffersText(array $pay,array $available,?string $sel
     // Keep each gift, final allowance, saving, reward and payable visible.
     // Move optional reward titles into the existing description budget.
     if ($rewardDescriptions!==null) foreach ($titles as $reward)
-        [$rewardDescriptions[],$rewardIcons[]]=achbotRewardDescription($reward,'');
+        $fallbackTitles[]=achbotRewardDescription($reward,'');
     $notes=[achbotMessage('payment.discounts.method_currency')];
     if ($hasReward) $notes[]=achbotMessage('payment.discounts.method_reward_note');
     if ($hasItem) $notes[]=achbotMessage('payment.discounts.method_item_note');
@@ -388,7 +388,7 @@ function achbotCheckoutBenefitCard(array $view,bool $noMethod,bool $rejectionSho
     }
     $methodRows=$methodOffers && Commerce\enabled()?[]:null;
     if (!$methodOffers) $prices[]=achbotMessageHtml('payment.discounts.card_payable',['amount'=>achbotPurchaseCardMoney($amount)]);
-    $richOffers=$offers;
+    $richOffers=$offers;$fallbackTitles=[];
     if (isset($ctx['service_reward'])) {
         $c=$ctx['service_reward']['terms']['config'];$name=achbotCheckoutRewardTitle($c['public_title']??null);
         $line=achbotMessageHtml(($c['reward_delivery']??null)==='per_item'?
@@ -417,23 +417,33 @@ function achbotCheckoutBenefitCard(array $view,bool $noMethod,bool $rejectionSho
     if ($methodOffers) {
         $remaining=4096-\AchBot\Subscription\Presentation\textLength($msg."\n\n\n".$prompt);
         $methods=achbotServicePaymentOffersText($pay,$view['payment_networks'],$selected,null,
-            $rewardDescriptions,$rewardIcons,$methodRows,$remaining);
+            $rewardDescriptions,$rewardIcons,$methodRows,$remaining,$fallbackTitles);
         if ($methods!=='') {
             $prices[]=$methods;
             $msg=achbotCompose($msg,"\n",$methods);
         } else $methodRows=null;
     }
-    $description=achbotPurchaseCardDescription([
-        ...$rewardDescriptions,
+    // Method captions are already visible in the Rich rows. Their compact
+    // HTML replacements and 4096-character budget must not shorten Rich.
+    $details=[
         $buy?(string)$plan['descr']:'',
         $campaign['terms']['config']['public_description']??'',
         $coupon['terms']['config']['public_description']??'',
-    ],4096-\AchBot\Subscription\Presentation\textLength($msg."\n\n\n\n".$prompt),[
-        ...$rewardIcons,Authored::get('plan',$planId,'description'),
+    ];
+    $detailIcons=[
+        Authored::get('plan',$planId,'description'),
         Authored::get('promotion',(int)($campaign['id']??0),'public_description'),
         Authored::get('promotion',(int)($coupon['id']??0),'public_description')
-    ]);
-    $rich=Commerce\order($heading,$q,$context,$planLine,$quantity,$units,$richOffers,$prices,$methodRows,$description,$richPrompt,$comparison);
+    ];
+    $rich=null;
+    if (Commerce\enabled()) {
+        $full=achbotPurchaseCardDescription([...$rewardDescriptions,...$details],null,[...$rewardIcons,...$detailIcons]);
+        $rich=Commerce\order($heading,$q,$context,$planLine,$quantity,$units,$richOffers,$prices,$methodRows,$full,$richPrompt,$comparison);
+    }
+    $description=achbotPurchaseCardDescription(
+        [...$rewardDescriptions,...array_column($fallbackTitles,0),...$details],
+        4096-\AchBot\Subscription\Presentation\textLength($msg."\n\n\n\n".$prompt),
+        [...$rewardIcons,...array_column($fallbackTitles,1),...$detailIcons]);
     return achbotPurchaseCardSections([$msg,$description,$prompt]);
 }
 
