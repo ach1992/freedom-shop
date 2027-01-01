@@ -537,10 +537,18 @@ def ordinary_update(work,env,www,base,ctx,zipped,source,checks,predecessor=None)
     assert not (storage/'check.json').exists()
     checks.append('actual_completed_receipt_preserved_before_subsequent_check')
     if predecessor:
-        # The v0.18.2 worker removed its obsolete recovery directory; the
-        # separately verified evidence copy survives, without the redundant
-        # executable stage/backup. New recovery remains available.
-        assert preserved is not None and not rd.exists()
+        # Lifecycle-aware predecessors keep unique evidence in place.
+        # Older workers retired this whole directory after preservation.
+        lifecycle='src/Updater/ArtifactLifecycle.php' in prior['files']
+        assert preserved is not None
+        if lifecycle:
+            assert (rd/'worker.log').read_bytes()==b'predecessor diagnostic evidence'
+            assert (rd/'backup/operator-note.txt').read_bytes()==b'unmanaged predecessor evidence'
+            assert (rd/'stage/operator-note.txt').read_bytes()==b'unclassified local evidence'
+            assert (rd/dbdir/'database.sql').read_bytes()==dump
+            assert not (rd/'backup/update/cli.php').exists() and not (rd/'stage/update/cli.php').exists()
+        else:
+            assert not rd.exists()
         assert (evidence/'worker.log').read_bytes()==b'predecessor diagnostic evidence'
         assert (evidence/dbdir/'database.sql').read_bytes()==dump
         assert (evidence/'stage/operator-note.txt').read_bytes()==b'unclassified local evidence'
@@ -562,7 +570,13 @@ def ordinary_update(work,env,www,base,ctx,zipped,source,checks,predecessor=None)
         assert displaced in rollback['deferred_diagnostics']
         assert any(d['error']=='worker_php_cli_unavailable' for d in
             rollback['deferred_diagnostics'][displaced].values())
-        assert rollback['cleanup_warning']=='retirement_record_failed:'+displaced
+        if lifecycle:
+            # The first unresolved diagnostic may be the earlier corrupt
+            # download. It must be preserved alongside the launch failure.
+            assert rollback['cleanup_warning']=='artifact_member_unproven:download/runtime.zip'
+            assert (storage/('operation-'+failed['id'])/'download/runtime.zip').read_bytes()==corrupted.read_bytes()
+        else:
+            assert rollback['cleanup_warning']=='retirement_record_failed:'+displaced
         assert (displacedDir/'retirement.json').is_symlink()
         checks.append('actual_rollback_preserves_displaced_launch_error_when_receipt_write_fails')
         assert rollback['id']==done['id'] and installed()['manifest']['candidate']==prior['candidate']
@@ -579,7 +593,7 @@ def ordinary_update(work,env,www,base,ctx,zipped,source,checks,predecessor=None)
         assert 'Rollback completed' in rollback_card and 'Previous installation verified' in rollback_card
         assert 'Up to date' not in rollback_card and 'Update completed' not in rollback_card
         assert 'Artifact cleanup is incomplete' in rollback_card
-        assert 'retirement_record_failed:'+displaced in rollback_html
+        assert rollback['cleanup_warning'] in rollback_html
         assert 'value="update"' in rollback_html and 'value="9901"' in rollback_html
         assert current['id'] in rollback_html
         checks.append('rollback_receipt_and_cleanup_warning_survive_fresh_check')

@@ -13,13 +13,15 @@ function safeClose($stmt) {
 /** Use the DB clock for both the durable due time and the wait. A
  * transport-local failure is scoped to its dispatch. A Telegram flood
  * response pauses both bulk lanes, including when its source is cancelled.
+ * Future checkpoints survive history pruning or failed recipient
+ * resolution. Only a proven local failure exempts a future checkpoint.
  * Interactive traffic never takes this lease or sleeps on this query. */
 function achbotBulkCooldownUs(mysqli $db): int {
     $row=achbotProviderRow($db,"SELECT TIMESTAMPDIFF(MICROSECOND,NOW(6),MAX(due)) AS wait_us FROM (
         SELECT MAX(s.updated_at) AS due FROM send_list s
-        WHERE s.state IN (1,4) AND s.updated_at>NOW(6) AND EXISTS (
+        WHERE s.state IN (1,4) AND s.updated_at>NOW(6) AND NOT EXISTS (
             SELECT 1 FROM broadcast_recipients r WHERE r.broadcast_id=s.id
-            AND r.user_row_id=s.`offset` AND r.delivery_state='deferred' AND r.error_code=429)
+            AND r.user_row_id=s.`offset` AND r.delivery_state='deferred' AND r.error_code IS NULL)
         UNION ALL
         SELECT MAX(updated_at) FROM bc_jobs WHERE state IN (1,4) AND updated_at>NOW(6)
     ) cooldowns");
@@ -106,6 +108,12 @@ function markPaused(mysqli $db,string $table,int $id,int $delaySeconds=0): void 
     achbotBroadcastQuery($db,"UPDATE `$table` SET state=IF(state=4,4,1),
         updated_at=DATE_ADD(NOW(),INTERVAL (?+IF(?>0 AND MICROSECOND(NOW(6))>0,1,0)) SECOND)
         WHERE id=? AND (state=2 OR (state=4 AND ?>0))",[$delaySeconds,$delaySeconds,$id,$delaySeconds]);
+    if ($delaySeconds>0 && ($db->warning_count || $db->affected_rows!==1)) {
+        // A lost acknowledgement may mean the first guarded write committed.
+        $saved=achbotProviderRow($db,"SELECT id FROM `$table` WHERE id=? AND state IN (1,4)
+            AND updated_at>NOW(6)",'i',[$id]);
+        if (!$saved) throw new RuntimeException('job_cooldown_missing');
+    }
 }
 
 function isCancelled(mysqli $db,string $table,int $id): bool {
@@ -135,8 +143,19 @@ function achbotJobNotice(string $kind,int $id,string $phase,string $text): void 
  * fails, the running state is still recoverable under the next Cron lease. */
 function achbotJobPause(mysqli $db,string $table,string $kind,int $id,int|string $offset,int $delay): void {
     try {
-        markPaused($db,$table,$id,$delay);
+        try {
+            markPaused($db,$table,$id,$delay);
+        } catch (Throwable $failure) {
+            if ($delay<=0) throw $failure;
+            // Repeat only the guarded SQL, never the external action. An
+            // already committed state=1 keeps the original due time.
+            error_log('achbot_'.$kind.'_checkpoint_retry id='.$id);
+            markPaused($db,$table,$id,$delay);
+        }
     } catch (Throwable $error) {
+        // The coordinator continues with the other lane after a worker
+        // error. Keep admission closed if a known wait could not be saved.
+        if ($delay>0 && !defined('ACHBOT_BULK_CHECKPOINT_LOST')) define('ACHBOT_BULK_CHECKPOINT_LOST',true);
         error_log('achbot_'.$kind.'_checkpoint_deferred '.$kind.'_id='.$id.' offset='.$offset.
             ' class='.get_class($error).' code='.(int)$error->getCode());
         throw new RuntimeException($kind.'_checkpoint_deferred',(int)$error->getCode());
@@ -146,5 +165,6 @@ function achbotJobPause(mysqli $db,string $table,string $kind,int $id,int|string
 /** Only the coordinator supplies the cross-process monotonic deadline.
  * Direct domain calls still share one bounded turn. */
 function achbotBulkDeadline(): int {
+    if (defined('ACHBOT_BULK_CHECKPOINT_LOST')) return 0;
     return defined('ACHBOT_BULK_UNTIL_NS')?ACHBOT_BULK_UNTIL_NS:hrtime(true)+11_000_000_000;
 }

@@ -26,7 +26,7 @@ foreach ($batch as $order) {
     if ($policy['ended']) {
         $settings=achbotAutoDeleteRead($connection);
         if ($settings!==null)
-            $deadline=achbotAutoDeleteDeadline(achbotAutoDeletePolicy($settings)['days'],$time);
+            $deadline=achbotAutoDeleteDeadline(achbotAutoDeletePolicy($settings)['days'],time());
         if ($deadline===null) error_log('achbot_warning_deadline_unavailable order_id='.$id);
     }
     $next=(int)$order['notif'];

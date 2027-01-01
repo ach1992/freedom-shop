@@ -477,7 +477,7 @@ if(preg_match('/^jobCancel_(\d+)$/', $data, $m) && ($from_id == $admin || $userI
 
     $stmt = $connection->prepare("
         UPDATE `bc_jobs`
-        SET `state`=4, `updated_at`=NOW()
+        SET `state`=4, `updated_at`=IF(`updated_at`>NOW(),`updated_at`,NOW())
         WHERE `id`=? AND `state` IN (1,2)
     ");
     $stmt->bind_param("i",$jid);

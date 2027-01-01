@@ -482,7 +482,19 @@ echo json_encode([achbotAutoDeleteDue($order,1800000000),achbotAutoDeleteDue($or
             assert scan()==[] and deadline()==original_due
             if imported: continue
             sql('UPDATE orders_list SET notif=0 WHERE id=41')
-            observe(7,1)
+            # Time spent waiting for a confirmed observation cannot be
+            # subtracted from the newly configured grace.
+            original=api.DriftHandler.handle_request
+            observed=[]
+            def slow_observation(self):
+                if self.command=='GET' and '/api/user/' in self.path and not observed:
+                    time.sleep(1.05)
+                    observed.append(int(time.time()))
+                return original(self)
+            api.DriftHandler.handle_request=slow_observation
+            try: observe(7,1)
+            finally: api.DriftHandler.handle_request=original
+            assert observed and deadline()>=observed[0]+7*86400
             sql('UPDATE orders_list SET amount=0,notif=0 WHERE id=41')
             provider.user.update(status='limited',expire=None,used_traffic=provider.user['data_limit'])
             observe(7,0)  # Trial, quota exhaustion, no warning.

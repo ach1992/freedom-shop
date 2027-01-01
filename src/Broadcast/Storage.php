@@ -287,7 +287,12 @@ function achbotBroadcastCancelLocked(mysqli $db,int $actor,int $primary,int $id)
     $job=achbotProviderRow($db,'SELECT state FROM send_list WHERE id=? FOR UPDATE','i',[$id]);
     if (!$job) throw new DomainException('broadcast_cancel_missing');
     if (!in_array((int)$job['state'],[1,2],true)) return false;
-    achbotBroadcastQuery($db,'UPDATE send_list SET state=4,history_observed_at=NOW(6) WHERE id=? AND state IN (1,2)',[$id]);
+    // A cancelled pre-wire retry has no shared cooldown. Clear its due
+    // before terminal cleanup can remove the evidence distinguishing it.
+    achbotBroadcastQuery($db,"UPDATE send_list s SET state=4,history_observed_at=NOW(6),
+        updated_at=IF(updated_at>NOW() AND EXISTS (SELECT 1 FROM broadcast_recipients r
+            WHERE r.broadcast_id=s.id AND r.user_row_id=s.`offset` AND r.delivery_state='deferred'
+            AND r.error_code IS NULL),NOW(),updated_at) WHERE id=? AND state IN (1,2)",[$id]);
     if ($db->affected_rows!==1 || $db->warning_count!==0) throw new RuntimeException('broadcast_cancel_write');
     return true;
 }
