@@ -145,6 +145,8 @@ function editorOpeningGeneration(array $cached): ?array {
     $step=(string)($cached['step']??'');
     if (preg_match('/\AachbotWalletGift(?:Opening)?:([1-9][0-9]*):([1-9][0-9]*):([1-9][0-9]*)\z/D',$step,$gift))
         return ['update'=>(int)$gift[1],'opened_at'=>(int)$gift[2]];
+    if (preg_match('/\AachbotTransferConfirm:([1-9][0-9]*):([1-9][0-9]*):/D',$step,$review))
+        return ['update'=>(int)$review[1],'opened_at'=>(int)$review[2]];
     $receipt=receiptEditor($step);
     if ($receipt && $receipt['update']>0 && $receipt['opened_at']>0)
         return ['update'=>$receipt['update'],'opened_at'=>$receipt['opened_at']];

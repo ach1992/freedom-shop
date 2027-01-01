@@ -238,6 +238,7 @@ function leaveCustomerInput(\mysqli $db,int $actor,array &$user,$update): bool {
     $step=(string)($user['step']??'');
     $amount=preg_match('/\AachbotWalletTopup:amount:([1-9][0-9]*):[1-9][0-9]*:([1-9][0-9]*)\z/D',$step,$opening);
     if (!$amount && !preg_match('/\A(?:
+        achbotTransferConfirm:[^\s]+|
         (?:newTicket|sendTicket|sendMsg)_[1-9][0-9]*_[1-9][0-9]*|
         (?:searchMyConfig|searchAgentConfig|discountCheckout)_[1-9][0-9]*|
         (?:selectPlan|enterAccountName)[1-9][0-9]*_[1-9][0-9]*_(?:none|one|much)|
