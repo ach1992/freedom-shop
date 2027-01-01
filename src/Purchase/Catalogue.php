@@ -1,5 +1,5 @@
 <?php
-/** AChBot V7: immutable V6.1 purchase or plan route. */
+/** Customer catalogue navigation and custom plan input. */
 if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     http_response_code(404);
     exit;
@@ -32,7 +32,7 @@ if(preg_match('/\AselectServer(?<serverId>[1-9][0-9]*)_(?<buyType>none|one|much)
 
         $keyboard[] = \achbotInlineButton(\achbotMessage('legacy_buttons.back_to_main'),($match['buyType'] == "one"?"agentOneBuy":($match['buyType'] == "much"?"agentMuchBuy":"buySubscription")));
         $keyboard = array_chunk($keyboard,1);
-        editText($message_id,\achbotMessage('legacy_messages.buy_sub_select_category'), json_encode(['inline_keyboard'=>$keyboard]));
+        \AchBot\Telegram\Conversation\replaceTransient((int)$from_id,(int)$message_id,\achbotMessage('legacy_messages.buy_sub_select_category'), json_encode(['inline_keyboard'=>$keyboard]));
     }
 
 }
@@ -74,7 +74,7 @@ if(preg_match('/\AselectCategory(?<categoryId>[1-9][0-9]*)_(?<serverId>[1-9][0-9
         $keys=json_encode(['inline_keyboard'=>$keyboard]);
         $body=achbotMessage('legacy_messages.buy_sub_select_plan');
         if (!achbotPayUxNavigateBack($connection,(int)$from_id,(int)$message_id,$body,$keys))
-            editText($message_id,$body,$keys);
+            \AchBot\Telegram\Conversation\replaceTransient((int)$from_id,(int)$message_id,$body,$keys);
     }
 
 }
@@ -99,7 +99,7 @@ if(preg_match('/\AselectCustomPlan(?<categoryId>[1-9][0-9]*)_(?<serverId>[1-9][0
         $keyboard[]=[Authored::label('plan',(int)$id,$file['title'],$view['prefix'],$view['suffix'])+['callback_data'=>$callback]];
     }
     $keyboard[] = [\achbotInlineButton(\achbotMessage('legacy_buttons.back_to_main'),"selectServer{$sid}_{$match['buyType']}")];
-    editText($message_id, \achbotMessage('legacy_messages.select_one_plan_to_edit'), json_encode(['inline_keyboard'=>$keyboard]));
+    \AchBot\Telegram\Conversation\replaceTransient((int)$from_id,(int)$message_id, \achbotMessage('legacy_messages.select_one_plan_to_edit'), json_encode(['inline_keyboard'=>$keyboard]));
 
 }
 if (preg_match('/\AcatalogueDetail([1-9][0-9]*)_([1-9][0-9]*)_(none|one|much)_(standard|custom)_([0-9]+)\z/D',(string)$data,$detail)) {
@@ -126,9 +126,8 @@ if(preg_match('/\AselectCustomePlan(?<planId>[1-9][0-9]*)_(?<categoryId>[1-9][0-
         !\AchBot\Telegram\Conversation\transitionEditor($connection,(int)$from_id,$userInfo,
             "selectCustomPlanGB".$match[1]."_".$match[2]."_".$match['buyType'],update:$update)) return;
     [$price]=achbotAgencyPrice($userInfo,$botState,(int)$plan['id'],(int)$plan['server_id'],(int)$botState['gbPrice']);
-    $prompt=sendMessage(CatalogOffsets::replace(\achbotMessage('legacy_messages.customer_custome_plan_volume'),['VOLUME-PRICE'=>$price]),$cancelKey, 'HTML');
-    if (\AchBot\Telegram\Conversation\acknowledgedMessage($prompt,(int)$from_id)!==null)
-        try {delMessage();}catch(Throwable $ignored) {}
+    $promptReply=sendMessage(CatalogOffsets::replace(\achbotMessage('legacy_messages.customer_custome_plan_volume'),['VOLUME-PRICE'=>$price]),$cancelKey,'HTML');
+    \AchBot\Telegram\Conversation\retireTransientAfterSend($promptReply,(int)$from_id,(int)$message_id);
     return;
 }
 if(isset($update->message->text) && \AchBot\Telegram\Conversation\source($update,(int)$from_id,false)!==null &&
@@ -137,7 +136,10 @@ if(isset($update->message->text) && \AchBot\Telegram\Conversation\source($update
     achbotCustomerSaleAllowed($botState,(int)$from_id,(int)$admin) && $text != \achbotMessage('legacy_buttons.cancel')){
     $plan=achbotCustomerCustomPlan($connection,$userInfo,$botState,$match['buyType'],(int)$from_id,(int)$admin,
         (int)$match['categoryId'],(int)$match['planId']);
-    if (!$plan) return;
+    if (!$plan) {
+        sendMessage(achbotMessage('purchase.catalogue.alert.10fd7f4fa9'),null,'HTML');
+        return;
+    }
     require_once __DIR__.'/../Presentation/Text.php';
     $text=\AchBot\Presentation\Text\decimalDigits($text);
     if(!is_numeric($text)){
@@ -158,7 +160,10 @@ if(isset($update->message->text) && \AchBot\Telegram\Conversation\source($update
         exit();
     }
     $units=achbotWholeServiceUnits($text,$achbotCustomVolumeStep?achbotServiceVolumeMax():achbotServiceDaysMax());
-    if ($units===null || !preg_match('/^[1-9][0-9]*$/D',(string)$text)) return;
+    if ($units===null || !preg_match('/^[1-9][0-9]*$/D',(string)$text)) {
+        sendMessage(achbotMessage('legacy_messages.numeric_service_units'),null,'HTML');
+        return;
+    }
 
     if ($achbotCustomVolumeStep) {
         $id=(int)$plan['id'];
@@ -176,49 +181,32 @@ if(isset($update->message->text) && \AchBot\Telegram\Conversation\source($update
 
 if(isset($update->message->text) && \AchBot\Telegram\Conversation\source($update,(int)$from_id,false)!==null && preg_match('/\AenterCustomPlanName([1-9][0-9]*)_([1-9][0-9]*)_([1-9][0-9]*)_([1-9][0-9]*)_(?<buyType>none|one)\z/D',$userInfo['step'],$match) &&
     achbotCustomerSaleAllowed($botState,(int)$from_id,(int)$admin) && $text!=achbotMessage('legacy_buttons.cancel')){
-    if (!achbotSupportsPlan($connection,(int)$match[1])) {
-        alert(achbotMessage('purchase.catalogue.alert.10fd7f4fa9'),true);return;
+    $id=(int)$match[1];
+    $category=(int)$match[2];
+    $respd=achbotCustomerCustomPlan($connection,$userInfo,$botState,$match['buyType'],(int)$from_id,(int)$admin,$category,$id);
+    if (!$respd || !achbotSupportsPlan($connection,$id)) {
+        sendMessage(achbotMessage('purchase.catalogue.alert.10fd7f4fa9'),null,'HTML');
+        return;
     }
-        $id = $match[1]; 
-    	$call_id = $match[2]; 
-    	$volume = $match[3]; 
-        $days = $match[4]; 
-        // Single custom names become durable remote usernames; the
-        // final admission independently checks persisted data.
-        require_once __DIR__.'/../Finance/ServiceEffects.php';
-        if (!achbotEffectValidUsername((string)$text) ||
-            preg_match('/^[a-z]+[0-9]+$/D',(string)$text)!==1) {
-            sendMessage(\achbotMessage('legacy_messages.incorrect_config_name'), null, 'HTML');
-            exit();
-        }
-    $respd=achbotCustomerCustomPlan($connection,$userInfo,$botState,$match['buyType'],(int)$from_id,(int)$admin,(int)$call_id,(int)$id);
-    if (!$respd) {
-        alert(achbotMessage('purchase.catalogue.alert.10fd7f4fa9'),true);return;
+    // The name becomes a durable remote username. Admission also checks it.
+    require_once __DIR__.'/../Finance/ServiceEffects.php';
+    if (!achbotEffectValidUsername((string)$text) || preg_match('/^[a-z]+[0-9]+$/D',(string)$text)!==1) {
+        sendMessage(achbotMessage('legacy_messages.incorrect_config_name'),null,'HTML');
+        return;
     }
-    $sid=$respd['server_id'];
-    $volume=achbotWholeServiceUnits($volume,achbotServiceVolumeMax());
-    $days=achbotWholeServiceUnits($days,achbotServiceDaysMax());
-    $agentBought=$match['buyType']!=='none';
-    $price=$volume===null || $days===null?null:achbotCustomPurchasePrice($userInfo,$botState,(int)$id,(int)$sid,$volume,$days);
-    if ($price===null) {
-        alert(achbotMessage('purchase.catalogue.alert.201380d8bf'),true);return;
-    }
-        $hash_id = RandomString(); 
-
-         
-        $time = time(); 
-        $stmt = $connection->prepare("INSERT INTO `pays` (`hash_id`, `description`, `user_id`, `type`, `plan_id`, `server_id`, `volume`, `day`, `price`, `request_date`, `state`, `agent_bought`) 
-									VALUES (?, ?, ?, 'BUY_SUB', ?, ?, ?, ?, ?, ?, 'pending', ?)"); 
-		$stmt->bind_param("ssiiiiiiii", $hash_id, $text, $from_id, $id, $sid, $volume, $days, $price, $time, $agentBought); 
-        $rowId=achbotPayUxInsertDraft($connection,(int)$from_id,$stmt,achbotAgencyQuotePolicy($userInfo,$botState,(int)$id,(int)$sid),false,[],$botState,$userInfo);
-        $stmt->close();
-        if ($rowId<=0) {
-            alert(\achbotMessage('purchase.catalogue.alert.201380d8bf'),true);
-            return;
-        }
     require_once __DIR__.'/CheckoutPresentation.php';
-    \AchBot\Telegram\Conversation\removeReplyKeyboard(achbotMessage('legacy_messages.saved_successfuly'));
-    if (!achbotRenderNewCheckoutDraft($connection,$rowId,(int)$from_id,$botState,$botUrl))
-        sendMessage(achbotMessage('purchase.catalogue.alert.201380d8bf'),null,'HTML');
+    $sid=(int)$respd['server_id'];
+    $volume=achbotWholeServiceUnits($match[3],achbotServiceVolumeMax());
+    $days=achbotWholeServiceUnits($match[4],achbotServiceDaysMax());
+    $agentBought=$match['buyType']!=='none';
+    $price=$volume===null || $days===null?null:achbotCustomPurchasePrice($userInfo,$botState,$id,$sid,$volume,$days);
+    if ($price===null) {achbotPurchaseFailure(false);return;}
+    $hash_id=RandomString();$time=time();
+    $stmt=$connection->prepare("INSERT INTO pays(hash_id,description,user_id,type,plan_id,server_id,volume,day,price,request_date,state,agent_bought)
+        VALUES (?,?,?,'BUY_SUB',?,?,?,?,?,?,'pending',?)");
+    $stmt->bind_param("ssiiiiiiii",$hash_id,$text,$from_id,$id,$sid,$volume,$days,$price,$time,$agentBought);
+    $rowId=achbotPayUxInsertDraft($connection,(int)$from_id,$stmt,achbotAgencyQuotePolicy($userInfo,$botState,$id,$sid),false,[],$botState,$userInfo);
+    $stmt->close();
+    achbotPresentPurchaseDraft($connection,$rowId,(int)$from_id,$botState,$botUrl,null);
     return;
 }

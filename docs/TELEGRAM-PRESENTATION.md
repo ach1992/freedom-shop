@@ -855,6 +855,12 @@ introduce a global history registry. Telegram reply-keyboard removal and
 inline markup are mutually exclusive; keep the necessary removal separate
 where used. Callback acknowledgements use the normal Bot API transport.
 
+For an admitted editor that sends a new prompt, pass its reply to
+`retireTransientAfterSend`. Only a distinct message ID confirmed in the
+actor's chat permits cleanup of the disposable screen. Keep the source
+on a missing response, rejection, ambiguous result or mismatched ID.
+Checkout selectors have their own registration and retirement rules.
+
 When an older Home is still visible during customer text input, verified
 top-level navigation retires only the actor's current disposable input
 (amount, ticket, search, plan details or discount code). Check the actor,

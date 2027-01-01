@@ -68,6 +68,14 @@ function acknowledgedMessage($response,int $actor): ?int {
     return \AchBot\Telegram\Response\acknowledgedMessageIdentity($response,(string)$actor)['message_id']??null;
 }
 
+/** After admission, only retire a caller-classified disposable screen.
+ * A missing, ambiguous or foreign response must leave its source intact. */
+function retireTransientAfterSend(mixed $reply,int $actor,int $source): void {
+    $id=acknowledgedMessage($reply,$actor);
+    if ($id===null || $source<=0 || $id===$source) return;
+    try {\delMessage($source,$actor);} catch (\Throwable $ignored) {}
+}
+
 /** Edit the exact caller-classified transient text screen. Unknown outcome,
  * no-op and rate-limit responses do not trigger another send. */
 function replaceTransient(int $actor,int $message,string|array $text,string $keys,bool $retireRejectedControls=false): ?int {

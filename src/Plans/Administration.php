@@ -83,9 +83,9 @@ if(($data=="editCustomPlan" || (isset($update->message->text) && !isset($update-
 }
 if(preg_match('/^editCustom(gbPrice|dayPrice)/',$data,$match) && achbotAdminCanFor($connection,(int)$from_id,(int)$admin,'plans')){
     if (!setUser($data)) return;
-    try {delMessage();} catch(Throwable $ignored){}
     $title = $match[1] == "dayPrice"?\achbotMessage('plans.administration.edit_custom_plan.text.b641937e16'):\achbotMessage('plans.administration.edit_custom_plan.text.c84922eddf');
-    sendMessage(\achbotMessage('plans.administration.edit_custom_plan.message.207313a746') . $title . \achbotMessage('plans.administration.edit_custom_plan.message.ae9d133be8'),$cancelKey,'HTML');
+    $promptReply=sendMessage(\achbotMessage('plans.administration.edit_custom_plan.message.207313a746') . $title . \achbotMessage('plans.administration.edit_custom_plan.message.ae9d133be8'),$cancelKey,'HTML');
+    \AchBot\Telegram\Conversation\retireTransientAfterSend($promptReply,(int)$from_id,(int)$message_id);
     return;
 }
 if(preg_match('/plansList(\d+)/', $data,$match) && achbotAdminCanFor($connection,(int)$from_id,(int)$admin,'plans')){
@@ -237,12 +237,13 @@ if(preg_match('/^confirmDeletePlan([1-9][0-9]*)_([a-f0-9]{16})$/D',(string)$data
 if(preg_match('/^wizwizplan(name|editdes|rial)(\d+)/',$data,$planMetadataMatch) &&
     achbotAdminCanFor($connection,(int)$from_id,(int)$admin,'plans') && $text != \achbotMessage('legacy_buttons.cancel')){
     if (!setUser($data)) return;
-    try {delMessage();} catch(Throwable $ignored){}
-    match ($planMetadataMatch[1]) {
-        'name'=>sendMessage(\achbotMessage('plans.administration.edit_custom_plan.message.0253b1982e'),$cancelKey, 'HTML'),
-        'editdes'=>sendMessage(\achbotMessage('plans.administration.edit_custom_plan.message.090fe8ddfd'),$cancelKey, 'HTML'),
-        'rial'=>sendMessage(\achbotMessage('plans.administration.edit_custom_plan.message.031fdf541a'),$cancelKey, 'HTML'),
+    $prompt=match ($planMetadataMatch[1]) {
+        'name'=>\achbotMessage('plans.administration.edit_custom_plan.message.0253b1982e'),
+        'editdes'=>\achbotMessage('plans.administration.edit_custom_plan.message.090fe8ddfd'),
+        'rial'=>\achbotMessage('plans.administration.edit_custom_plan.message.031fdf541a'),
     };
+    $promptReply=sendMessage($prompt,$cancelKey,'HTML');
+    \AchBot\Telegram\Conversation\retireTransientAfterSend($promptReply,(int)$from_id,(int)$message_id);
     exit;
 }
 // All three typed metadata editors use the existing actor/target lock and

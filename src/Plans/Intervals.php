@@ -6,6 +6,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     exit;
 }
 require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
+require_once __DIR__.'/../Telegram/Conversation.php';
 
 require_once __DIR__ . '/../Admin/Access.php';
 require_once __DIR__ . '/Addons.php';
@@ -244,8 +245,8 @@ if(preg_match('/^deleteDayPlan([1-9][0-9]*)_[a-f0-9]{20}$/D',$data,$match) and (
 }
 if(preg_match('/^change(?:Day|Volume)PlanPrice([1-9][0-9]*)_[a-f0-9]{20}$/D',$data,$match) and ($from_id == $admin || $userInfo['isAdmin'] == true)){
     if (!achbotIntervalWrite($connection,'','',[],true,(string)$data)) {achbotIntervalWriteNotice();return;}
-    try {delMessage();} catch(Throwable $ignored){}
-    sendMessage(\achbotMessage('plans.intervals.add_new_day_plan.message.b9989bb7c2'), $cancelKey, 'HTML');
+    $promptReply=sendMessage(\achbotMessage('plans.intervals.add_new_day_plan.message.b9989bb7c2'), $cancelKey,'HTML');
+    \AchBot\Telegram\Conversation\retireTransientAfterSend($promptReply,(int)$from_id,(int)$message_id);
     exit;
 }
 if($achbotIntervalMessage && preg_match('/^change(?:Day|Volume)PlanPrice([1-9][0-9]*)_[a-f0-9]{20}$/D',$userInfo['step'],$match) and $text != \achbotMessage('legacy_buttons.cancel') && ($from_id == $admin || $userInfo['isAdmin'] == true)){
@@ -259,8 +260,8 @@ if($achbotIntervalMessage && preg_match('/^change(?:Day|Volume)PlanPrice([1-9][0
 }
 if(preg_match('/^changeDayPlanDay([1-9][0-9]*)_[a-f0-9]{20}$/D',$data,$match) and ($from_id == $admin || $userInfo['isAdmin'] == true)){
     if (!achbotIntervalWrite($connection,'','',[],true,(string)$data)) {achbotIntervalWriteNotice();return;}
-    try {delMessage();} catch(Throwable $ignored){}
-    sendMessage(\achbotMessage('plans.intervals.add_new_day_plan.message.395f467a7d'), $cancelKey, 'HTML');
+    $promptReply=sendMessage(\achbotMessage('plans.intervals.add_new_day_plan.message.395f467a7d'), $cancelKey,'HTML');
+    \AchBot\Telegram\Conversation\retireTransientAfterSend($promptReply,(int)$from_id,(int)$message_id);
     exit;
 }
 if($achbotIntervalMessage && preg_match('/^changeDayPlanDay([1-9][0-9]*)_[a-f0-9]{20}$/D',$userInfo['step'],$match) && ($from_id == $admin || $userInfo['isAdmin'] == true) and $text != \achbotMessage('legacy_buttons.cancel')) {
@@ -278,8 +279,8 @@ if(preg_match('/^deleteVolumePlan([1-9][0-9]*)_[a-f0-9]{20}$/D',$data,$match) an
 }
 if(preg_match('/^changeVolumePlanVolume([1-9][0-9]*)_[a-f0-9]{20}$/D',$data) and ($from_id == $admin || $userInfo['isAdmin'] == true)){
     if (!achbotIntervalWrite($connection,'','',[],true,(string)$data)) {achbotIntervalWriteNotice();return;}
-    try {delMessage();} catch(Throwable $ignored){}
-    sendMessage(\achbotMessage('plans.intervals.add_new_volume_plan.message.149e31d927'),$cancelKey, 'HTML');
+    $promptReply=sendMessage(\achbotMessage('plans.intervals.add_new_volume_plan.message.149e31d927'),$cancelKey,'HTML');
+    \AchBot\Telegram\Conversation\retireTransientAfterSend($promptReply,(int)$from_id,(int)$message_id);
     exit;
 }
 if($achbotIntervalMessage && preg_match('/^changeVolumePlanVolume([1-9][0-9]*)_[a-f0-9]{20}$/D',$userInfo['step'], $match) and $text != \achbotMessage('legacy_buttons.cancel') && ($from_id == $admin || $userInfo['isAdmin'] == true)) {

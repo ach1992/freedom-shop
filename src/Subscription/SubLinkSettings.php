@@ -5,6 +5,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     exit;
 }
 require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
+require_once __DIR__.'/../Telegram/Conversation.php';
 
 require_once __DIR__ . '/../Admin/Access.php';
 if (!achbotAdminRequestAllowed(is_string($data??null)?$data:null,is_string($text??null)?$text:null,(string)($userInfo['step']??''))) {achbotAdminDeny();return;}
@@ -12,15 +13,14 @@ if (!achbotAdminRequestAllowed(is_string($data??null)?$data:null,is_string($text
 
 if(preg_match('/^editSubLinks(\d+)/', $data, $match) && achbotAdminCanFor($connection,(int)$from_id,(int)$admin,'servers')) {
     if (!setUser("subLinksInput" . $match[1])) return;
-    delMessage();
-    sendMessage(\achbotMessage('subscription.sub_link_settings.message.9f2715dc7c'), $cancelKey, "HTML");
+    $promptReply=sendMessage(\achbotMessage('subscription.sub_link_settings.message.9f2715dc7c'), $cancelKey,'HTML');
+    \AchBot\Telegram\Conversation\retireTransientAfterSend($promptReply,(int)$from_id,(int)$message_id);
     exit();
 }
 if(isset($update->message->text) && !isset($update->callback_query) && preg_match('/^subLinksInput(\d+)/', $userInfo['step'], $match) && $text != \achbotMessage('legacy_buttons.cancel') && achbotAdminCanFor($connection,(int)$from_id,(int)$admin,'servers')) {
     $rowId = $match[1];
     $subLinks = trim($text);
 
-    require_once __DIR__.'/../Telegram/Conversation.php';
     $closed=\AchBot\Telegram\Conversation\transitionEditor($connection,(int)$from_id,$userInfo,'none',null,
         static function(mysqli $db) use($from_id,$admin,$rowId,$subLinks): void {
             if (!achbotAdminCanLocked($db,(int)$from_id,(int)$admin,'servers') ||

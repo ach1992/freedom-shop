@@ -405,11 +405,6 @@ function achbotCustomerCustomPlan(mysqli $db,array $user,array $states,string $m
     return null;
 }
 
-/** Discover eligible commercial offerings even with no monetary method:
- * a valid discount can make the final command free. Admission still owns
- * sales policy, identity, capacity, quote and actual funding. */
-/** The presentation consumes the same projected offer facts as checkout.
- * Inspection never creates/reserves a quote or mutates an entitlement. */
 /** Shared presentation helpers: consume observed amounts/units only. */
 function achbotPurchaseCardMoney(int $amount): string {
     return $amount===0?achbotMessage('labels.free_price'):
@@ -558,6 +553,9 @@ function achbotCataloguePlanPresentation(array $plan,int $price,?array $offer,?a
     return $result;
 }
 
+/** Discover eligible commercial offerings even with no monetary method:
+ * a valid discount can make the final command free. Admission still owns
+ * sales policy, identity, capacity, quote and actual funding. */
 function achbotCustomerPurchasePlans(mysqli $db,array $user,array $states,string $mode,int $actor,int $primary,?int $server=null,?int $category=null): array {
     if (!achbotCustomerSaleAllowed($states,$actor,$primary) || !achbotPurchaseModeAllowed($user,$states,$mode)) return [];
     return achbotSaleablePlans($db,$server,$category);

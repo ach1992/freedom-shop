@@ -6,6 +6,14 @@ checkout/message projection and the merchant configuration workflow.
 
 ## Customer journey and projection
 
+- Report purchase errors in the originating channel. Typed input has no
+  callback to answer. Invalid custom units or an unavailable plan use the
+  existing error message and retain the editor and Cancel until admission.
+  Never create a payment draft for rejected input.
+- Keep the disposable plan or renewal screen until a distinct checkout
+  selector is acknowledged for the buyer and registered. Payment evidence
+  and navigation from a tracked selector stay under the payment lifecycle.
+
 - All registered methods use the same original owned draft, current
   eligibility and immutable issued quote. Checkout, recharge and renewal
   do not depend on a second executor. The common keyboard preserves the

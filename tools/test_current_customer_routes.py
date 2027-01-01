@@ -198,7 +198,7 @@ def check_shared_commerce_operations(sql, run):
         callback=f'selectCustomePlan7_1_{mode}'
         r=run('catalogue',actor=actor,callback=callback,record_delete=True)
         expected=catalog_message('legacy_messages.customer_custome_plan_volume').replace('VOLUME-PRICE','10')
-        assert r['events']==[['send',expected,cancel_keys,'HTML'],['delete']] and r['user']['step']==f'selectCustomPlanGB7_1_{mode}',r
+        assert r['events']==[['send',expected,cancel_keys,'HTML'],['delete',81,actor]] and r['user']['step']==f'selectCustomPlanGB7_1_{mode}',r
         capture('custom_open_'+mode,r,actor)
         editor(actor,'none')
         r=run('catalogue',actor=actor,callback=callback,record_delete=True,send_result=None)
@@ -222,7 +222,8 @@ def check_shared_commerce_operations(sql, run):
             ('overflow','99999999999999999999999999999',None),('cancel',cancel,None)]:
             editor(2001,step)
             r=run('catalogue',text=value)
-            assert r['events']==([['send',catalog_message(prefix+message),None,'HTML']] if message else []) and r['user']['step']==step,(kind,label,r)
+            error=catalog_message(prefix+message if message else 'legacy_messages.numeric_service_units')
+            assert r['events']==([] if label=='cancel' else [['send',error,None,'HTML']]) and r['user']['step']==step,(kind,label,r)
             capture('custom_'+kind+'_'+label,r,2001)
         r=run('catalogue',callback='wizwizch',text='2')
         assert not r['events'] and r['user']['step']==step,r
@@ -232,12 +233,12 @@ def check_shared_commerce_operations(sql, run):
         capture('custom_'+kind+'_group',r,2001)
         sql('UPDATE server_plans SET active=0 WHERE id=7')
         r=run('catalogue',text='2')
-        assert not r['events'] and r['user']['step']==step,r
+        assert r['events']==[['send',catalog_message('purchase.catalogue.alert.10fd7f4fa9'),None,'HTML']] and r['user']['step']==step,r
         capture('custom_'+kind+'_inactive',r,2001)
         sql('UPDATE server_plans SET active=1 WHERE id=7')
         state(plandelkhahState='off')
         r=run('catalogue',text='2')
-        assert not r['events'] and r['user']['step']==step,r
+        assert r['events']==[['send',catalog_message('purchase.catalogue.alert.10fd7f4fa9'),None,'HTML']] and r['user']['step']==step,r
         capture('custom_'+kind+'_disabled',r,2001)
         state()
     editor(2001,gb)
@@ -252,8 +253,13 @@ def check_shared_commerce_operations(sql, run):
     capture('custom_invalid_name',r,2001)
     editor(2001,'enterCustomPlanName7_999_2_3_none')
     r=run('catalogue',text='valid123')
-    assert r['events']==[['alert',catalog_message('purchase.catalogue.alert.10fd7f4fa9'),True]] and r['user']['step']=='enterCustomPlanName7_999_2_3_none',r
+    assert r['events']==[['send',catalog_message('purchase.catalogue.alert.10fd7f4fa9'),None,'HTML']] and r['user']['step']=='enterCustomPlanName7_999_2_3_none',r
     capture('custom_name_wrong_category',r,2001)
+    for op,step,error in [('standard','enterAccountName7_999_none','purchase.select_plan.alert.789af84a82'),
+                          ('catalogue','enterCustomPlanName7_1_2147483647_3_none','purchase.catalogue.alert.201380d8bf')]:
+        editor(2001,step)
+        r=run(op,text='buyer123')
+        assert r['events']==[['send',catalog_message(error),None,'HTML']] and r['user']['step']==step,r
     assert commercial()==original,'custom route changed commercial state before name admission'
     editor(2001,'none')
     original_discounts=sql('SELECT * FROM discounts ORDER BY id')
@@ -289,7 +295,7 @@ def check_shared_commerce_operations(sql, run):
         k=next(b['callback_data'] for e in r['events'] if e[0] in ('send','edit') and e[2]
                for row in json.loads(e[2])['inline_keyboard'] for b in row if b['callback_data'].startswith('change'+kind+'PlanPrice51_'))
         r=run('addon_admin',actor=actor,callback=k,update_id=302,record_delete=True)
-        assert r['user']['step']==k and r['events']==[['delete'],['send',catalog_message('plans.intervals.add_new_day_plan.message.b9989bb7c2'),cancel_keys,'HTML']],r
+        assert r['user']['step']==k and r['events']==[['send',catalog_message('plans.intervals.add_new_day_plan.message.b9989bb7c2'),cancel_keys,'HTML'],['delete',81,actor]],r
         capture('interval_'+kind+'_open',r,actor)
         for j,value in enumerate(['invalid','1.5','2147483648']):
             r=run('addon_admin',actor=actor,text=value,update_id=303+j)
@@ -345,6 +351,51 @@ def check_shared_commerce_operations(sql, run):
                 assert p['unique']==0 and report_state()==before,r
                 report[f'capacity_{mode}_{remaining}_{label}']=p
     return report
+
+
+def check_purchase_navigation(sql,run):
+    rate=dict(ok=False,error_code=429,description='Too Many Requests',parameters=dict(retry_after=45))
+    missing=dict(ok=False,error_code=400,description='Bad Request: message to edit not found')
+    foreign=dict(ok=True,result=dict(chat=dict(id=2002),message_id=104))
+    same=dict(ok=True,result=dict(chat=dict(id=2001),message_id=81))
+    # Only a target-specific rejection permits one replacement of a
+    # disposable screen. No-op, uncertain and rate-limited edits never do.
+    for op,button in [('entry','buySubscription'),('catalogue','selectServer2_none'),
+                      ('catalogue','selectCategory1_2_none'),('catalogue','selectCustomPlan1_2_none')]:
+        for outcome in [missing,rate,None,dict(ok=False,error_code=400,description='Bad Request: message is not modified')]:
+            r=run(op,callback=button,record_delete=True,edit_result=outcome,sent_id=101)
+            events=[e for e in r['events'] if e[0]!='alert']
+            assert [e[0] for e in events]==(['edit','send','delete'] if outcome==missing else ['edit']),(button,r)
+            if outcome==missing:
+                assert events[0][1:4]==events[1][1:4] and events[2]==['delete',81,2001],r
+    # A sent prompt needs a distinct new ID in the right chat.
+    for outcome in (None,rate,foreign,same):
+        sql("UPDATE users SET step='none',temp=NULL WHERE userid=2001")
+        r=run('catalogue',callback='selectCustomePlan7_1_none',record_delete=True,send_result=outcome)
+        assert [e[0] for e in r['events']]==['send'] and r['user']['step']=='selectCustomPlanGB7_1_none',r
+    for op,button,actor in [('wallet_transfer','transferMyWallet',2001),
+                            ('entry','createAccPlan7',9001),('plan_admin','wizwizplanname7',9001)]:
+        accepted=dict(ok=True,result=dict(chat=dict(id=actor),message_id=123))
+        for idx,reply in enumerate([None,rate,accepted]):
+            sql(f"UPDATE users SET step='none',temp=NULL WHERE userid={actor}")
+            r=run(op,actor=actor,callback=button,record_delete=True,send_result=reply,update_id=4200+idx)
+            assert [e[0] for e in r['events']]==(['send','delete'] if reply==accepted else ['send']),r
+            if reply==accepted:
+                assert r['events'][-1]==['delete',81,actor],r
+        sql(f"UPDATE users SET step='none',temp=NULL WHERE userid={actor}")
+    oid=run('seed_order')['events'][0][1]
+    def effects():
+        return [sql('SELECT COUNT(*) FROM '+t) for t in ('service_operations','wallet_entries','payment_attempts','service_effects')]
+    before=effects()
+    for outcome in (None,rate,foreign,same,dict(ok=False,error_code=400,description='Bad Request: invalid markup')):
+        r=run('renew',callback=f'renewAccount{oid}',record_delete=True,send_result=outcome)
+        assert [e[0] for e in r['events']]==['send','alert'],r
+        assert r['events'][1]==['alert',catalog_message('purchase.catalogue.alert.201380d8bf'),True],r
+        assert sql("SELECT COUNT(*) FROM payment_message_refs WHERE pay_row_id=(SELECT MAX(id) FROM pays)")=='0'
+    r=run('renew',callback=f'renewAccount{oid}',record_delete=True,sent_id=109,rich_customer=True)
+    assert [e[0] for e in r['events']]==['send','delete'] and r['events'][1]==['delete',81,2001],r
+    assert sql("SELECT COUNT(*) FROM payment_message_refs WHERE pay_row_id=(SELECT MAX(id) FROM pays) AND message_id=109 AND chat_id=2001 AND purpose='selector'")=='1'
+    assert effects()==before
 
 
 def bind_icon(sql, kind, subject, title, icon):
@@ -552,6 +603,8 @@ def main():
                     ensure_ascii=False,separators=(',',':')))
                 return
             cases.append('shared_commerce_routes_exact_wire_and_global_capacity')
+            check_purchase_navigation(lambda q:sql(q,focused_db),lambda op,**kw:run(op,db_name=focused_db,**kw))
+            cases.append('purchase_input_navigation_and_renewal_acknowledgement')
             if args.section=='shared-commerce': return finish()
         def callbacks(r):
             out=[]

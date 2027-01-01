@@ -95,10 +95,10 @@ function achbotCheckoutPaymentKeyboard(string $mode,string $hash,int $amount,arr
 
 /** Publish a typed coupon replacement only after preserving its current
  * projection owner. Normal navigation still prefers an exact target edit. */
-function achbotCheckoutPublishSelector(mysqli $db,array $pay,string $body,string $keys,?int $preferred,bool $appendAfterInput=false,?array $rich=null): bool {
+function achbotCheckoutPublishSelector(mysqli $db,array $pay,string $body,string $keys,?int $preferred,bool $appendAfterInput=false,?array $rich=null,?int $source=null): bool {
     $id=(int)$pay['id'];$actor=(int)$pay['user_id'];$hash=(string)$pay['hash_id'];
     try {
-        return achbotPayUxWithLease($db,$id,static function() use ($db,$id,$actor,$hash,$body,$keys,$preferred,$appendAfterInput,$rich): bool {
+        return achbotPayUxWithLease($db,$id,static function() use ($db,$id,$actor,$hash,$body,$keys,$preferred,$appendAfterInput,$rich,$source): bool {
             $current=achbotProviderRow($db,'SELECT * FROM pays WHERE id=? AND user_id=?','ii',[$id,$actor]);
             if (!$current || !hash_equals((string)$current['hash_id'],$hash) ||
                 !achbotPayUxCurrentDraft($current) || !achbotPayUxUnclaimedDraftUsable($db,$current) ||
@@ -170,6 +170,8 @@ function achbotCheckoutPublishSelector(mysqli $db,array $pay,string $body,string
                     if ($outcome['result']==='rejected') achbotPayUxClearSelectorReplacement($db,$id,$actor);
                     return false;
                 }
+                // A new selector cannot reuse the callback screen it replaces.
+                if ($message===$source) return false;
                 if (!achbotPayUxRegister($db,$id,$actor,$message,'selector')) return false;
             }
             if (!achbotPayUxSelectorPublished($db,$id,$actor,$message,$body,$keys,$rich)) return false;
@@ -466,7 +468,7 @@ function achbotSimpleCheckoutCard(array $view,bool $noMethod,bool $rejectionShow
     return achbotPurchaseCardSections([$header,$renew?Commerce\subjectText($q):'',$renew && $q['volume']===0?$units:'',$prompt]);
 }
 
-function achbotRenderCheckoutDraft(mysqli $db,array $view,string $botUrl,bool $offerDiscount,bool $discountRejectionAlreadyShown=false,?int $preferredSelector=null,bool $appendAfterInput=false,?string $selected=null): bool {
+function achbotRenderCheckoutDraft(mysqli $db,array $view,string $botUrl,bool $offerDiscount,bool $discountRejectionAlreadyShown=false,?int $preferredSelector=null,bool $appendAfterInput=false,?string $selected=null,?int $source=null): bool {
     $pay=$view['pay'];$q=$view['quote'];$plan=$view['plan'];$mode=$view['mode'];
     if (achbotPayUxReceiptCancelled($db,(int)$pay['id'])) return false;
 
@@ -512,11 +514,34 @@ function achbotRenderCheckoutDraft(mysqli $db,array $view,string $botUrl,bool $o
         $msg=achbotCheckoutBenefitCard($view,$noMethod,$discountRejectionAlreadyShown,$selected,$rich);
     }
     else $msg=achbotSimpleCheckoutCard($view,$noMethod,$discountRejectionAlreadyShown,$rich);
-    return achbotCheckoutPublishSelector($db,$pay,$msg,json_encode(['inline_keyboard'=>$keyboard]),$preferredSelector,$appendAfterInput,$rich);
+    return achbotCheckoutPublishSelector($db,$pay,$msg,json_encode(['inline_keyboard'=>$keyboard]),$preferredSelector,$appendAfterInput,$rich,$source);
 }
 
-function achbotRenderNewCheckoutDraft(mysqli $db,int $id,int $actor,array $states,string $botUrl): bool {
+/** A disposable source may retire only once its replacement is registered. */
+function achbotRenderNewCheckoutDraft(mysqli $db,int $id,int $actor,array $states,string $botUrl,?int $source=null): bool {
     $view=achbotCheckoutDraftView($db,$id,$actor,$states);
-    if ($view===null) return false;
-    return achbotRenderCheckoutDraft($db,$view,$botUrl,true);
+    if ($view===null || !achbotRenderCheckoutDraft($db,$view,$botUrl,true,source:$source)) return false;
+    if ($source!==null && $source>0) {
+        try {delMessage($source,$actor);} catch (Throwable $ignored) {}
+    }
+    return true;
+}
+
+/** A typed message has no callback query to answer. */
+function achbotPurchaseFailure(bool $callback,?string $body=null): void {
+    $body??=achbotMessage('purchase.catalogue.alert.201380d8bf');
+    if ($callback) alert($body,true);
+    else sendMessage($body,null,'HTML');
+}
+
+/** Standard and custom purchases consume a typed editor at admission.
+ * Only a successful callback draft may retire the disposable plan screen. */
+function achbotPresentPurchaseDraft(mysqli $db,int $id,int $actor,array $states,string $botUrl,?int $source): void {
+    if ($id<=0) {achbotPurchaseFailure($source!==null);return;}
+    if ($source!==null) alert(achbotMessage('legacy_messages.receving_information'));
+    else \AchBot\Telegram\Conversation\removeReplyKeyboard(achbotMessage('legacy_messages.saved_successfuly'));
+    if (!achbotRenderNewCheckoutDraft($db,$id,$actor,$states,$botUrl,$source)) {
+        // A callback has already been answered. Report this separately.
+        achbotPurchaseFailure(false);
+    }
 }

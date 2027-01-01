@@ -9,6 +9,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     exit;
 }
 require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
+require_once __DIR__.'/../Telegram/Conversation.php';
 
 
 if ($data === "banUser") {
@@ -16,8 +17,8 @@ if ($data === "banUser") {
         $connection,$update,(int)$from_id,(int)$chat_id,(int)$message_id,
         $userInfo,(int)$admin,'startBan');
     if ($status==='started') {
-        try {delMessage();} catch(Throwable $ignored){}
-        sendMessage(\achbotMessage('admin.bans.ban_user.message.e2ecb94a9c'), $cancelKey, 'HTML');
+        $promptReply=sendMessage(\achbotMessage('admin.bans.ban_user.message.e2ecb94a9c'), $cancelKey,'HTML');
+        \AchBot\Telegram\Conversation\retireTransientAfterSend($promptReply,(int)$from_id,(int)$message_id);
     }
 }
 if ($data === "unbanUser") {
@@ -25,8 +26,8 @@ if ($data === "unbanUser") {
         $connection,$update,(int)$from_id,(int)$chat_id,(int)$message_id,
         $userInfo,(int)$admin,'startUnban');
     if ($status==='started') {
-        try {delMessage();} catch(Throwable $ignored){}
-        sendMessage(\achbotMessage('admin.bans.unban_user.message.450fb58659'), $cancelKey, 'HTML');
+        $promptReply=sendMessage(\achbotMessage('admin.bans.unban_user.message.450fb58659'), $cancelKey,'HTML');
+        \AchBot\Telegram\Conversation\retireTransientAfterSend($promptReply,(int)$from_id,(int)$message_id);
     }
 }
 if (($userInfo['step']??null)==='banUser' && $text!==\achbotMessage('legacy_buttons.cancel')) {

@@ -1,12 +1,12 @@
 <?php
 use AchBot\Telegram\Presentation\Authored;
 
-require_once __DIR__.'/../Presentation/Text.php';
-/** AChBot V7: immutable V6.1 purchase or plan route. */
 if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     http_response_code(404);
     exit;
 }
+require_once __DIR__.'/../Presentation/Text.php';
+require_once __DIR__.'/../Telegram/Conversation.php';
 require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
 
 require_once __DIR__ . '/../Admin/Access.php';
@@ -47,7 +47,7 @@ if(in_array($data,['agentOneBuy','buySubscription','agentMuchBuy'],true)){
     $keyboard[] = [['text'=>\achbotMessage('legacy_buttons.back_to_main'),'callback_data'=>"navHome"]];
     $markup=json_encode(['inline_keyboard'=>$keyboard]);
     if ($shortcut) sendMessage(\achbotMessage('legacy_messages.buy_sub_select_location'),$markup,'HTML');
-    else editText($message_id, \achbotMessage('legacy_messages.buy_sub_select_location'), $markup);
+    else \AchBot\Telegram\Conversation\replaceTransient((int)$from_id,(int)$message_id, \achbotMessage('legacy_messages.buy_sub_select_location'), $markup);
     return;
 }
 
@@ -113,8 +113,8 @@ if(preg_match('/\AcreateAccPlan([1-9][0-9]*)\z/D',$data,$match) && $text != \ach
         return;
     }
     if (!setUser('createAccDate' . $match[1])) return;
-    try {delMessage();} catch(Throwable $ignored){}
-    sendMessage(\achbotMessage('purchase.entry_and_bulk.create_multiple_accounts.message.c754e347bf'),$cancelKey, 'HTML');
+    $promptReply=sendMessage(\achbotMessage('purchase.entry_and_bulk.create_multiple_accounts.message.c754e347bf'),$cancelKey,'HTML');
+    \AchBot\Telegram\Conversation\retireTransientAfterSend($promptReply,(int)$from_id,(int)$message_id);
     return;
 }
 if(isset($update->message->text) && !isset($update->callback_query) && preg_match('/^createAccDate(\d+)$/D',$userInfo['step'],$match) && $text != \achbotMessage('legacy_buttons.cancel') && ($from_id == $admin || $userInfo['isAdmin'] == true)){

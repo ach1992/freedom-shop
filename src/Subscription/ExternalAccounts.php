@@ -72,8 +72,8 @@ if ($data==='showUUIDLeft') {
         try {$connection->rollback();} catch (Throwable $ignored) {}
         error_log('achbot_existing_subscription_entry_deferred');return;
     }
-    try {delMessage();} catch(Throwable $ignored){}
-    sendMessage(\achbotCurrentMessage('send_config_uuid'), $cancelKey,'HTML');
+    $promptReply=sendMessage(\achbotCurrentMessage('send_config_uuid'), $cancelKey,'HTML');
+    \AchBot\Telegram\Conversation\retireTransientAfterSend($promptReply,(int)$from_id,(int)$message_id);
     return;
 }
 

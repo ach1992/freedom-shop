@@ -1171,6 +1171,7 @@ REQUIRED_SCENARIOS = {
     ),
     "customer_route_shared_commerce": (
         'shared_commerce_routes_exact_wire_and_global_capacity',
+        'purchase_input_navigation_and_renewal_acknowledgement',
     ),
     "current_sales_discount": (
         'boundary:percent-cap',
