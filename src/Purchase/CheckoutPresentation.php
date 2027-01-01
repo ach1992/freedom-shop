@@ -274,6 +274,7 @@ function achbotServicePaymentOffersText(array $pay,array $available,?string $sel
     if ($offers===null) return '';
     $context=json_decode((string)$pay['checkout_draft_context'],true,32,JSON_THROW_ON_ERROR);
     $base=achbotPromotionDraftBase($pay,$context);$entries=$brief=$titles=[];
+    $hasReward=$hasItem=false;
     foreach (achbotCheckoutMenuMethods() as $method=>$def) {
         if (!isset($available[$method])) continue;
         foreach ($def['choices'] as $tag=>$meta) {
@@ -287,24 +288,32 @@ function achbotServicePaymentOffersText(array $pay,array $available,?string $sel
             $label=($meta['label'])();
             if ($method==='wallet'&&$price===0) $label=achbotMessage('payment.discounts.confirm_free_method');
             $amount=achbotPurchaseCardMoney($price);
-            $tail=$caption=$details=$bonus=$discount='';$comparison=[];
+            $tail=$caption=$details=$discount='';$comparison=$gifts=$totals=[];
             if ($units['days']!==$base['days'] || $units['volume']!==$base['volume'])
                 [,, $comparison]=achbotPurchaseCardUnits($base,$units+$base,true);
             foreach ($comparison as $field=>$values) {
                 if ($units[$field]===$base[$field]) continue;
                 $details.=achbotMessageHtml($field==='days'?'payment.discounts.method_offer_days':'payment.discounts.method_offer_volume',
                     ['total'=>achbotMessage('payment.discounts.units_comparison',$values)]);
-                $bonus.=achbotMessageHtml('payment.discounts.method_offer_gift',['gift'=>$values['gift'],'final'=>$values['final']]);
+                $gifts[]=achbotUnitLabel(achbotUnitWholeDelta($units[$field],$base[$field],$field),$field,true);
+                $totals[]=achbotUnitLabel($units[$field],$field,true);
             }
+            $bonus=$gifts?achbotMessageHtml('payment.discounts.method_offer_gift',[
+                'gift'=>implode(' + ',$gifts),'final'=>implode(' + ',$totals)]):'';
             if (($offer['campaign']['saving']??0)>0)
                 $discount.=achbotMessageHtml('payment.discounts.method_campaign_saving',['amount'=>number_format($offer['campaign']['saving'])]);
             if (($offer['coupon']['saving']??0)>0)
                 $discount.=achbotMessageHtml('payment.discounts.method_coupon_saving',['amount'=>number_format($offer['coupon']['saving'])]);
             elseif ($offer['coupon']!==null) $tail.=achbotMessage('payment.discounts.method_offer_coupon');
+            $shortTail=$tail;
             if (isset($offer['reward'])) {
                 $c=$offer['reward']['terms']['config'];$name=achbotCheckoutRewardTitle($c['public_title']??null);
-                $tail.=achbotMessageHtml(($c['reward_delivery']??null)==='per_item'?
-                    'wallet_promotion.service_reward_item_method':'payment.discounts.method_offer_reward',['bonus'=>number_format($offer['reward']['reward'])]);
+                $hasReward=true;
+                $item=($c['reward_delivery']??null)==='per_item';
+                $hasItem=$hasItem||$item;
+                $credit=['bonus'=>number_format($offer['reward']['reward'])];
+                $tail.=achbotMessageHtml($item?'wallet_promotion.service_reward_item_method':'payment.discounts.method_offer_reward',$credit);
+                $shortTail.=achbotMessageHtml($item?'payment.discounts.method_reward_max':'payment.discounts.method_reward_sum',$credit);
                 if ($name!=='') $caption=' ('.Authored::html($c['public_title'],
                     Authored::get('promotion',(int)($offer['reward']['id']??0),'public_title'),$name).')';
                 if ($rewardDescriptions!==null&&(!empty($c['public_description'])||($c['public_title']??'')!==$name))
@@ -316,7 +325,11 @@ function achbotServicePaymentOffersText(array $pay,array $available,?string $sel
                 $methodRows[]=[$label,$amount,Layout\generatedUnits($tail).$caption,$savings,$comparison];
             }
             $entries[]=[$label,$amount,$details.$discount.$tail.$caption];
-            $brief[]=[$label,$amount,$bonus.$discount.$tail];
+            $shortDiscount=($offer['campaign']['saving']??0)>0 && ($offer['coupon']['saving']??0)>0
+                ?achbotMessageHtml('payment.discounts.method_pair_saving',[
+                    'campaign'=>number_format($offer['campaign']['saving']),'coupon'=>number_format($offer['coupon']['saving'])])
+                :$discount;
+            $brief[]=[$label,$price===0?$amount:number_format($price),$bonus.$shortDiscount.$shortTail];
         }
     }
     foreach ([false,true] as $group) {
@@ -328,7 +341,10 @@ function achbotServicePaymentOffersText(array $pay,array $available,?string $sel
     // Move optional reward titles into the existing description budget.
     if ($rewardDescriptions!==null) foreach ($titles as $reward)
         [$rewardDescriptions[],$rewardIcons[]]=achbotRewardDescription($reward,'');
-    return achbotServicePaymentLines($brief,false);
+    $notes=[achbotMessage('payment.discounts.method_currency')];
+    if ($hasReward) $notes[]=achbotMessage('payment.discounts.method_reward_note');
+    if ($hasItem) $notes[]=achbotMessage('payment.discounts.method_item_note');
+    return achbotCompose(CatalogOffsets::join(' ',$notes),"\n",achbotServicePaymentLines($brief,false));
 }
 
 /** Render one commercial summary from the already checked original quote.

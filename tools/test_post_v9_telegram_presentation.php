@@ -1468,10 +1468,25 @@ $reward=['id'=>3,'base'=>100000,'saving'=>0,'reward'=>10000,'route'=>'standard',
 $priorState=$GLOBALS['botState']??null;
 $note=str_repeat('ن',1600);
 $GLOBALS['botState']=['instanceMessages'=>['purchase_note'=>$note]];
-foreach ([true,false] as $shared) {
+foreach ([[true,'whole'],[false,'whole'],[false,'per_item']] as [$shared,$delivery]) {
+    if ($delivery==='per_item') {
+        $reward['terms']['config']['reward_delivery']=$delivery;
+        $multi['server_title']=str_repeat('😀',200);
+        $multi['category']['title']=str_repeat('😁',50);
+        $multi['plan']['title']=str_repeat('😃',150);
+    }
     $offers=[];
     foreach (achbotPromotionPaymentChoices(false) as $tag=>$choice) {
-        $campaign['volume']=50+($shared?min(1,count($offers)):count($offers));
+        $i=count($offers);
+        $campaign['volume']=50+($shared?min(1,$i):$i);
+        if ($delivery==='per_item') {
+            $campaign['days']=35+$i;
+            $campaign['saving']=30000+$i;
+            $code['base']=120000-$i;
+            $code['saving']=20000+$i;
+            $reward['base']=100000-2*$i;
+            $reward['terms']['amount']=$reward['reward']=10000+$i;
+        }
         $offers[$tag]=['campaign'=>$campaign,'coupon'=>$code,'reward'=>$reward];
         $multi['payment_networks'][$choice['method']][]=$choice['network'];
     }
@@ -1479,9 +1494,15 @@ foreach ([true,false] as $shared) {
     $multi['pay']['checkout_draft_context']=json_encode($multi['context']);
     $full=achbotCheckoutBenefitCard($multi,false,false,null,$comparisonCard);
     requireSame(true,\AchBot\Subscription\Presentation\textLength($full)<=4096 && str_contains($full,$note),'method summary fits alongside note');
-    requireSame(true,str_contains($full,'50 گیگابایت') && str_contains($full,'51 گیگابایت'),'retain different method gifts');
+    requireSame(true,str_contains($full,'50 گیگ') && str_contains($full,'51 گیگ'),'retain different method gifts');
     foreach (['100,000','30,000','20,000','10,000'] as $money)
         requireSame(true,str_contains($full,$money) && str_contains($wire($comparisonCard),$money),'preserve payable, campaign, coupon and reward');
+    if ($delivery==='per_item') {
+        foreach ([$multi['server_title'],$multi['category']['title'],$multi['plan']['title']] as $literalLabel)
+            requireSame(true,str_contains($full,$literalLabel),'maximum label kept intact');
+        requireSame(true,str_contains($full,achbotMessage('payment.discounts.method_item_note')) &&
+            str_contains($full,achbotMessage('payment.discounts.method_reward_max',['bonus'=>'10,000'])),'per-item ceiling still explicit');
+    }
     $blocks=$comparisonCard['blocks'];
     requireSame(count($offers),count($blocks[count($blocks)-2]['cells']),'one rich price per eligible choice');
     requireSame($shared?2:count($offers),count(array_filter($blocks,static fn($b)=>count($b['cells'][0]??[])===3)),

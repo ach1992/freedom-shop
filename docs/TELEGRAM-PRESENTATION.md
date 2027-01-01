@@ -412,9 +412,10 @@ per subscription, in separate duration and volume columns with the row
 label on the right. Keep order quantity, initial price, campaign savings,
 code savings and the payable total distinct. Identify method-specific
 allowances and totals. When space is tight, the HTML fallback can share
-identical terms across adjacent method labels, state the base once and
-move optional reward titles to the description. Show a future Wallet reward
-as contingent on successful service, separate from checkout savings.
+identical terms across adjacent method labels or state the base, currency
+and reward conditions once. Put optional reward titles in the description
+when necessary. Show a future Wallet reward as contingent on successful
+service, separate from checkout savings.
 
 Keep the amount and coupon guidance when no method is available and
 omit the instruction to choose one. Keep free confirmation and use the
