@@ -142,6 +142,9 @@ if ($workerMode!==null) {
     // No LOCK_UN here or in a child finally block. Closing one inherited
     // reference must leave the coordinator (or an orphan child) holding it.
     if ($workerMode==='broadcast') {
+        // Separate from the immutable lease inode. Only the admitted
+        // worker can read or write this installation's emergency deadline.
+        define('ACHBOT_BULK_WAIT_FILE',$lockFile.'.bulk-wait');
         define('ACHBOT_BULK_UNTIL_NS',(int)getenv('ACHBOT_BULK_UNTIL_NS'));
 
 include_once __DIR__ . '/../baseInfo.php';

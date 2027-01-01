@@ -204,8 +204,8 @@ function achbotMessageActions(mysqli $connection): void {
                 // Persist the shared wait before optional counters or pin
                 // evidence. Keep the already committed action cursor.
                 $delay=$outcome['retry_after']??\AchBot\Telegram\Response\retryBackoff(1);
-                achbotJobPause($connection,'bc_jobs','message_action',$jobId,$offset,$delay);
                 $claimed=false;
+                achbotJobPause($connection,'bc_jobs','message_action',$jobId,$offset,$delay);
             }
             try {
                 $saved=$ok && $replacement!==null

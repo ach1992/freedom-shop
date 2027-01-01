@@ -12,6 +12,7 @@ import json
 import shutil
 import subprocess
 import threading
+import time
 from collections import Counter
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -168,6 +169,15 @@ def exercise(paused):
 
             server.after_commit = overlap
             for tick in range(8):
+                # Simulate the emergency barrier after the normal SQL
+                # deadline has elapsed. Renewal must still finalize.
+                if tick == 2:
+                    lock, = (work / 'locks').glob('achbot-cron-*.lock')
+                    marker = lock.with_suffix('.lock.bulk-wait')
+                    marker.touch(mode=0o600, exist_ok=False)
+                    marker.write_text(str(time.time_ns() // 1000 + 120000000))
+                elif tick == 3:
+                    marker.write_text(str(time.time_ns() // 1000 - 1))
                 result = subprocess.run(command, cwd=app, timeout=45, capture_output=True, text=True,
                                         env=dict(env, FIXTURE_TICK=str(first + 60 * tick)))
                 assert result.returncode == 0, (result.returncode, result.stdout, result.stderr)
@@ -196,6 +206,10 @@ def exercise(paused):
                 assert expired.write_count == int(not paused) and (expired.user is not None) == paused, (
                     tick, paused, expired.write_count)
                 assert sql("SELECT COUNT(*) FROM orders_list WHERE id=42") == str(int(paused))
+                if tick == 2:
+                    assert marker.exists() and trace.read_text().splitlines() == [f'{first} 8 1001']
+                if tick == 3:
+                    assert not marker.exists() and lock.exists()
                 if tick < 2:
                     # t+60 is still inside the authoritative 61-second wait.
                     assert trace.read_text().splitlines() == [f'{first} 8 1001']

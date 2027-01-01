@@ -10,6 +10,41 @@ function safeClose($stmt) {
     if ($stmt) { try { $stmt->close(); } catch (Throwable $error) {} }
 }
 
+/** Last resort when even the guarded SQL retry failed after a 429.
+ * Under the inherited exclusive lease only. No recipient or job data.
+ * Absolute Unix microseconds survive child exit and host restart. */
+function achbotBulkSaveEmergencyWait(int $seconds): void {
+    if (!defined('ACHBOT_BULK_WAIT_FILE')) throw new RuntimeException('bulk_wait_path_missing');
+    $path=ACHBOT_BULK_WAIT_FILE;
+    $tmp=$path.'.'.bin2hex(random_bytes(8));
+    $value=(string)((int)ceil(microtime(true)*1000000)+$seconds*1000000);
+    $old=umask(0077);
+    try {$file=@fopen($tmp,'xb');}
+    finally {umask($old);}
+    if (!$file) throw new RuntimeException('bulk_wait_create_failed');
+    try {
+        if (fwrite($file,$value)!==strlen($value) || !fsync($file) || !rename($tmp,$path))
+            throw new RuntimeException('bulk_wait_write_failed');
+    } finally {
+        fclose($file);
+        if (is_file($tmp)) @unlink($tmp);
+    }
+}
+
+function achbotBulkEmergencyWaitUs(): int {
+    if (!defined('ACHBOT_BULK_WAIT_FILE')) return 0;
+    $path=ACHBOT_BULK_WAIT_FILE;
+    clearstatcache(true,$path);
+    $stat=@lstat($path);
+    if (!$stat) return 0;
+    if (($stat['mode']&0170077)!==0100000 || $stat['nlink']!==1 ||
+        !preg_match('/\A[1-9][0-9]{0,17}\z/D',(string)@file_get_contents($path,false,null,0,19),$match))
+        throw new RuntimeException('bulk_wait_unverified');
+    $left=(int)$match[0]-(int)floor(microtime(true)*1000000);
+    if ($left<=0 && !@unlink($path)) error_log('achbot_bulk_expired_wait_cleanup_failed');
+    return max(0,$left);
+}
+
 /** Use the DB clock for both the durable due time and the wait. A
  * transport-local failure is scoped to its dispatch. A Telegram flood
  * response pauses both bulk lanes, including when its source is cancelled.
@@ -25,7 +60,7 @@ function achbotBulkCooldownUs(mysqli $db): int {
         UNION ALL
         SELECT MAX(updated_at) FROM bc_jobs WHERE state IN (1,4) AND updated_at>NOW(6)
     ) cooldowns");
-    return max(0,(int)$row['wait_us']);
+    return max(achbotBulkEmergencyWaitUs(),(int)$row['wait_us']);
 }
 
 /** Take a bounded snapshot of identities, never cached authorization.
@@ -155,7 +190,13 @@ function achbotJobPause(mysqli $db,string $table,string $kind,int $id,int|string
     } catch (Throwable $error) {
         // The coordinator continues with the other lane after a worker
         // error. Keep admission closed if a known wait could not be saved.
-        if ($delay>0 && !defined('ACHBOT_BULK_CHECKPOINT_LOST')) define('ACHBOT_BULK_CHECKPOINT_LOST',true);
+        if ($delay>0) {
+            if (!defined('ACHBOT_BULK_CHECKPOINT_LOST')) define('ACHBOT_BULK_CHECKPOINT_LOST',true);
+            try {achbotBulkSaveEmergencyWait($delay);}
+            catch (Throwable $write) {
+                error_log('achbot_bulk_wait_storage_failed seconds='.$delay.' class='.get_class($write));
+            }
+        }
         error_log('achbot_'.$kind.'_checkpoint_deferred '.$kind.'_id='.$id.' offset='.$offset.
             ' class='.get_class($error).' code='.(int)$error->getCode());
         throw new RuntimeException($kind.'_checkpoint_deferred',(int)$error->getCode());

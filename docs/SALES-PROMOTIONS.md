@@ -1195,6 +1195,14 @@ and financial jobs never wait on this bulk scheduler. If a recipient
 claim has no durable result on restart, retain it as unknown. Reconcile
 evidence before any operator intervention.
 
+If the normal SQL wait and guarded retry both fail after a 429, stop bulk
+claims and persist only the deadline beside the private installation lock
+(`.lock.bulk-wait`). Both lanes check it on restart. The admitted worker
+removes the expired marker without touching the lock. Preserve an active
+marker across a coordinated path move. If both storage paths fail, inspect
+`achbot_bulk_wait_storage_failed` and honor the logged wait before resuming
+bulk traffic. Neither this marker nor a failed bulk lane gates services.
+
 ## Explicit history storage management
 
 Advertising history offers Smart (recommended) and Deep cleanup of an

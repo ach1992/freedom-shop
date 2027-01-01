@@ -23,6 +23,11 @@ DRIVER = r'''<?php
 $root=$argv[1];$mode=$argv[4];$trace=$argv[5];
 $connection=new mysqli('localhost','root','',$argv[3],0,$argv[2]);
 $connection->set_charset('utf8mb4');
+define('ACHBOT_BULK_WAIT_FILE',$trace.'.bulk-wait');
+if (str_starts_with($mode,'short:')) {
+    define('ACHBOT_BULK_UNTIL_NS',hrtime(true)+200000000);
+    $mode=substr($mode,6);
+}
 if (str_starts_with($mode,'strictsql:') || str_starts_with($mode,'loosesql:')) {
     $connection->query("SET SESSION sql_mode='".(str_starts_with($mode,'strictsql:')?'STRICT_TRANS_TABLES':'')."'");
     $mode=substr($mode,strpos($mode,':')+1);
@@ -258,7 +263,7 @@ if ($mode==='blocked_checkpoint') {
     $actionMode=true;$mode='rate_limited';$inlineStartKey='{"inline_keyboard":[]}';
     try {require $root.'/src/Jobs/MessageActions.php';}
     catch (RuntimeException $e) {
-        if ($e->getMessage()!=='message_action_checkpoint_deferred') throw $e;
+        if ($e->getMessage()!=='message_action_worker_deferred') throw $e;
         $actionMode=false;
         require $root.'/src/Jobs/BroadcastSend.php';
         return;
@@ -1250,7 +1255,42 @@ def main():
         try: assert 'checkpoint_deferred' in run('blocked_checkpoint')
         finally: sql('DROP TRIGGER fixture_block')
         assert len(events())==1 and sql("SELECT `offset` FROM send_list WHERE id=9")=='0'
-        cases.append('failed_action_checkpoint_blocks_same_process_bulk_claims')
+        marker=Path(str(trace)+'.bulk-wait')
+        def restart_wait():
+            # Rebase only the absolute private clock. Real new processes
+            # at +60 and +119 must respect the remainder of the 120 s wait.
+            assert marker.stat().st_mode&0o077==0
+            assert 110000000<int(marker.read_text())-time.time_ns()//1000<=121000000
+            for elapsed in (60,119):
+                marker.write_text(str(time.time_ns()//1000+(120-elapsed)*1000000))
+                run('short:action:normal');run('short:normal')
+                assert len(events())==1 and marker.exists()
+            marker.write_text(str(time.time_ns()//1000-1))
+            run()
+            assert not marker.exists() and [e['uid'] for e in events() if e['broadcast']==9]==users
+        restart_wait()
+        run('action:normal')
+        assert [e['uid'] for e in events() if e['method']=='pinChatMessage']==users
+        cases.append('failed_action_checkpoint_fences_same_process_and_restart')
+        # Both recipient resolution and the fallback parent pause fail.
+        # Preserve the global wait but never reconstruct a missing ACK.
+        for mode in ('rate_limited','prewire'):
+            seed();freeze();competitor()
+            sql("""DELIMITER //\nCREATE TRIGGER fixture_no_parent BEFORE UPDATE ON send_list FOR EACH ROW
+                BEGIN IF NEW.updated_at>NOW() THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='parent';
+                END IF; END//\nDELIMITER ;\n""")
+            try: run(mode,failed=True)
+            finally: sql('DROP TRIGGER fixture_no_parent')
+            assert len(events())==1
+            if mode=='rate_limited':
+                restart_wait()
+            else:
+                assert not marker.exists()
+                run()
+                assert [e['uid'] for e in events() if e['broadcast']==9]==users
+            assert outcomes()['counts']['unknown']==1
+            assert [e['uid'] for e in events() if e['broadcast']==8]==users
+        cases.append('failed_broadcast_checkpoint_restart_flood_wait_not_prewire')
         for error in ('rate_limited','prewire'):
             seed();freeze()
             run(error)

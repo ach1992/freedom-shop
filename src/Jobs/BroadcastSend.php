@@ -152,8 +152,10 @@ function achbotBroadcastTurn(mysqli $connection,string $botUsername,int $primary
             }
             $outcome=achbotBroadcastContentOutcome($info,$sendRes,$uid);
             if ($sendRes instanceof \AchBot\Telegram\Response\PreSendFailure) {
-                $delay=\AchBot\Telegram\Response\deliveryOutcome($sendRes)['retry_after'];
-                achbotBroadcastDefer($connection,$sendId,$next,$uid,$delay,$sendRes);
+                // Only the recipient transaction can establish a local-only
+                // delay. Never promote this to a shared 429 on SQL failure.
+                $localDelay=\AchBot\Telegram\Response\deliveryOutcome($sendRes)['retry_after'];
+                achbotBroadcastDefer($connection,$sendId,$next,$uid,$localDelay,$sendRes);
                 $claimed=false;
                 error_log('achbot_broadcast_pre_send_deferred broadcast_id='.$sendId.' user_id='.$uid.' curl_errno='.$sendRes->errno);
                 return;
