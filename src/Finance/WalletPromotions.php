@@ -408,7 +408,7 @@ function achbotWalletTopupMethodOffersText(array $pay,array $available,?string $
             $total=number_format($fact['principal']+$fact['bonus']);
             $rows[]=[$label,$bonus,$total];
             $lines[]=achbotMessageHtml('wallet_promotion.topup_method_offer',[
-                'method'=>$label,'bonus'=>$bonus,'total'=>$total]);
+                'method'=>$label,'bonus'=>$bonus,'total'=>$total],['method']);
         }
     }
     if (!$lines) return '';

@@ -23,6 +23,13 @@ ROOT = Path(__file__).resolve().parents[1]
 DB = purchase.SIDE[1]
 TEST_ROUTE = rb"""<?php
 $telegramWebhookSecret='fixture-transfer-report-secret-2026';
+$botToken='777777:fixture';
+function bot($method,$args){
+    if ($method!=='editMessageReplyMarkup') throw new RuntimeException('unexpected method');
+    achEvent('retire',[$args['message_id'],$args['chat_id']]);
+    return (object)['ok'=>true,'result'=>(object)['message_id'=>$args['message_id'],
+        'chat'=>(object)['id'=>$args['chat_id']]]];
+}
 $botState['rewardChannel']='@fixture_report';
 $message_id=(int)($spec['message_id']??$message_id);
 $update=(object)['update_id'=>(int)($spec['update_id']??(8000+$from_id)),
@@ -33,6 +40,8 @@ if ($data !== '') {
     $update->message->reply_markup=(object)['inline_keyboard'=>[]];
     $update->callback_query=(object)['id'=>'owned-transfer-callback',
         'from'=>$update->message->from,'message'=>$update->message,'data'=>$data];
+    $update->callback_query->message->from=(object)['id'=>777777,'is_bot'=>true];
+    $update->callback_query->message->reply_markup->inline_keyboard=[[(object)['callback_data'=>$data]]];
     unset($update->message);
 }
 // Exercise actual binding bytes, then vary only the advertised source mismatch.
@@ -44,6 +53,8 @@ if (isset($spec['wire_mutation'])) {
     switch ($spec['wire_mutation']) {
         case 'callback': $update=(object)['update_id'=>$update->update_id,
             'callback_query'=>(object)['message'=>$update->message]]; break;
+        case 'wrong_bot': $wireMessage->from->id++; break;
+        case 'missing_button': unset($wireMessage->reply_markup); break;
         case 'group': $wireMessage->chat->type='group'; break;
         case 'actor': $wireSender->id=9999; break;
         case 'chat': $wireMessage->chat->id=9999; break;
@@ -206,6 +217,27 @@ def race(work, env, workers, label):
                 child.wait(timeout=5)
 
 
+def evidence(work, env):
+    return query(work, env, "SELECT (SELECT COUNT(*) FROM wallet_entries),"
+        "(SELECT COUNT(*) FROM wallet_adjustments),(SELECT COUNT(*) FROM payment_followup_intents)").strip()
+
+
+def preview(work, env, stage, text="300", actor=1001, uid=8900, mid=71, **options):
+    before = [(a, b) for a, b, _ in balances(work, env)], evidence(work, env)
+    result = execute(work, env, stage, text, actor, update_id=uid, message_id=mid, **options)
+    events = assert_events(result, False)
+    assert before == ([(a, b) for a, b, _ in balances(work, env)], evidence(work, env))
+    sent, = [e["args"] for e in events if e["name"]=="sendMessage"]
+    row, = json.loads(sent[1])["inline_keyboard"]
+    assert [b["style"] for b in row] == ["success", "danger"], row
+    assert all(len(b["callback_data"].encode()) <= 64 for b in row)
+    return tuple(b["callback_data"] for b in row), sent[0]
+
+
+def respond(work, env, stage, action, actor=1001, uid=9001, mid=72, **options):
+    return execute(work, env, stage, "", actor, data=action, update_id=uid, message_id=mid, **options)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--run-disposable", action="store_true", required=True)
@@ -215,9 +247,31 @@ def main():
     with owned.owned_database() as (work, env):
         stage = work / "current-wallet"
         stage_mod.stage_source(stage)
-        prepare(work, env)
         expected = [(1001, 49700, "none"), (9002, 50300, "none")]
-        first = execute(work, env, stage, "300")
+        prepare(work, env, step="none")
+        execute(work, env, stage, "", data="transferMyWallet", update_id=7900, message_id=69)
+        select = execute(work, env, stage, "9002", update_id=8000, message_id=70)
+        prompt = assert_events(select, False)[0]["args"][0]
+        assert all(x in prompt for x in ("50,000", "9002", "🔍")) and "Fixture" not in prompt, prompt
+        (confirm, cancel), body = preview(work, env, stage)
+        assert all(x in body for x in ("9002","300","49,700")) and "Fixture" not in body, body
+        assert "10 دقیقه" in body, body
+        pending = balances(work, env)
+        assert evidence(work, env) == "0\t0\t0"
+        for mutation in ("group", "actor", "chat", "message", "text", "missing_update", "wrong_bot", "missing_button"):
+            assert_events(respond(work, env, stage, confirm, wire_mutation=mutation), False)
+        for wrong, uid, mid in [(confirm,8900,72), (confirm,9001,71), (confirm+"x",9001,72)]:
+            assert_events(respond(work, env, stage, wrong, uid=uid, mid=mid), False)
+        assert_events(respond(work, env, stage, confirm, actor=9002), False)
+        assert_events(execute(work, env, stage, "900"), False)
+        assert balances(work, env) == pending and evidence(work, env) == "0\t0\t0"
+        reports.append("transfer_actual_flow_preview_no_effect_only_valid_private_confirmation")
+        first = respond(work, env, stage, confirm)
+        sender, = [e["args"][0] for e in first["events"] if e["name"]=="sendMessage"
+                   and "انتقال یافت" in str(e["args"]) and e["args"][3]==1001]
+        assert "9002" in sender and "Fixture" not in sender
+        assert_events(respond(work, env, stage, confirm),False)
+        assert_events(respond(work, env, stage, cancel,uid=9002),False)
         assert_events(first, True)
         if balances(work, env) != expected:
             raise RuntimeError("Normal transfer not atomically completed")
@@ -225,8 +279,8 @@ def main():
             "':',actor_userid,':',target_userid,':',adjustment_type,':',amount_toman,"
             "':',before_balance,':',after_balance,':',telegram_update_id,':',"
             "source_chat_id,':',source_message_id) FROM wallet_adjustments ORDER BY entry_no")
-        expected_rows = ("transfer:9001:1:1001:1001:transfer_out:300:50000:49700:9001:1001:71\n"
-                         "transfer:9001:2:1001:9002:transfer_in:300:50000:50300:9001:1001:71")
+        expected_rows = ("transfer:9001:1:1001:1001:transfer_out:300:50000:49700:9001:1001:72\n"
+                         "transfer:9001:2:1001:9002:transfer_in:300:50000:50300:9001:1001:72")
         if rows.strip() != expected_rows:
             raise RuntimeError("Transfer legs do not retain exact identity and balances: "+rows)
         reports.append("transfer_positive_atomic")
@@ -246,8 +300,9 @@ def main():
         # Unique journal identity is independent of the consumed legacy step.
         query(work, env, "UPDATE users SET step='achbotTransferAmount:9002:8000:70:7900:69' WHERE userid=1001")
         seed_flow(work,env,1001,"achbotTransferAmount:9002:8000:70:7900:69")
+        (confirm, cancel), _ = preview(work, env, stage)
         before = balances(work, env)
-        assert_events(execute(work, env, stage, "300"), False)
+        assert_events(respond(work, env, stage, confirm), False)
         if balances(work, env) != before or query(work, env,
                 "SELECT COUNT(*) FROM wallet_adjustments").strip() != "2":
             raise RuntimeError("Restarted step replay duplicated historical transfer")
@@ -262,10 +317,82 @@ def main():
         reports.append("transfer_replay_claim_consumed")
         for typed in ("۳۰۰","٣٠٠"):
             prepare(work,env)
-            assert_events(execute(work,env,stage,typed),True)
+            (confirm, cancel), _ = preview(work, env, stage, typed)
+            assert_events(respond(work,env,stage,confirm),True)
             assert balances(work,env)==expected
             assert query(work,env,"SELECT SUM(amount_toman) FROM wallet_adjustments WHERE source_type='transfer'").strip()=="600"
         reports.append("transfer_localized_amount_preserves_exact_financial_legs")
+
+        prepare(work, env)
+        (confirm, cancel), _ = preview(work, env, stage)
+        original = balances(work, env)[0][2]
+        cancelled = respond(work, env, stage, cancel)
+        cancel_events = assert_events(cancelled, False)
+        assert sum("لغو شد" in str(e["args"]) for e in cancel_events)==1, cancel_events
+        assert_events(respond(work, env, stage, confirm, uid=9002, cached_step=original), False)
+        assert balances(work, env)==[(1001,50000,"none"),(9002,50000,"none")]
+        assert evidence(work, env)=="0\t0\t0"
+        reports.append("transfer_cancel_then_stale_confirm_no_money")
+        prepare(work, env)
+        (confirm, cancel), _ = preview(work, env, stage)
+        execute(work, env, stage, "", data="transferMyWallet",update_id=9100,message_id=73)
+        execute(work, env, stage, "9002",update_id=9101,message_id=74)
+        (second, _), _ = preview(work, env, stage, "300",uid=9102,mid=75)
+        assert confirm!=second
+        before=balances(work, env)
+        for old in (confirm,cancel):
+            assert_events(respond(work,env,stage,old,uid=9103),False)
+        assert balances(work,env)==before and evidence(work,env)=="0\t0\t0"
+        reports.append("transfer_old_controls_cannot_consume_identical_new_request")
+        # Only confirmation has a lifetime. Age the bound facts together
+        # using the real constructor and leave the actual route clock intact.
+        for button in ("confirm","cancel"):
+            prepare(work,env)
+            preview(work,env,stage)
+            step = subprocess.check_output(["php","-r", """
+                require 'src/Finance/WalletTransferFlow.php';
+                $state=json_decode($argv[1],true,32,JSON_THROW_ON_ERROR);
+                echo achbotWalletTransferReview($state,['update_id'=>8900,'message_id'=>71],
+                    300,50000,time()-600,'0');
+                """,query(work,env,"SELECT value FROM setting WHERE type='ACHBOT_WALLET_TRANSFER_1001'")],
+                cwd=ROOT,text=True)
+            query(work,env,f"UPDATE users SET step='{step}' WHERE userid=1001")
+            data=("wt_y_" if button=="confirm" else "wt_n_")+step.split(":")[-1]
+            actions=assert_events(respond(work,env,stage,data),False)
+            assert ("شروع دوباره انتقال" if button=="confirm" else "لغو شد") in str(actions), actions
+            assert evidence(work,env)=="0\t0\t0" and balances(work,env)[0][2]=="none"
+        reports.append("transfer_at_expiry_confirmation_invalid_cancel_still_available")
+        for change in ("UPDATE users SET wallet=299 WHERE userid=1001",
+                       "UPDATE users SET wallet=51000 WHERE userid=1001",
+                       "UPDATE users SET wallet=2147483647 WHERE userid=9002",
+                       "UPDATE users SET id=id+100 WHERE userid=9002",
+                       "UPDATE users SET id=id+100 WHERE userid=1001"):
+            prepare(work,env)
+            (confirm, _), _ = preview(work,env,stage)
+            query(work,env,change)
+            before=balances(work,env)
+            assert_events(respond(work,env,stage,confirm),False)
+            assert [r[:2] for r in balances(work,env)]==[r[:2] for r in before]
+            assert evidence(work,env)=="0\t0\t0"
+        prepare(work,env)
+        (confirm, _), _ = preview(work,env,stage)
+        query(work,env,"INSERT INTO wallet_entries(source_kind,source_ref,leg,user_row_id,userid,"
+            "delta_toman,balance_before,balance_after,actor_userid,created_at) "
+            "SELECT 'fixture','a',1,id,userid,1,50000,50001,1001,NOW() FROM users WHERE userid=1001 "
+            "UNION ALL SELECT 'fixture','b',1,id,userid,-1,50001,50000,1001,NOW() FROM users WHERE userid=1001")
+        assert_events(respond(work,env,stage,confirm),False)
+        assert evidence(work,env)=="2\t0\t0" and balances(work,env)[0]==(1001,50000,"none")
+        reports.append("transfer_confirmation_rechecks_both_identities_balance_and_range")
+        prepare(work,env)
+        (confirm,cancel), _ = preview(work,env,stage)
+        race_result = race(work,env,[(1001,"",dict(data=confirm,message_id=72)),
+            (1001,"",dict(data=cancel,message_id=72,update_id=9002))],"cancel")
+        messages = [e["args"][0] for r in race_result for e in r["events"] if e["name"]=="sendMessage"]
+        won=balances(work,env)==expected
+        assert won or balances(work,env)==[(1001,50000,"none"),(9002,50000,"none")]
+        assert sum("لغو شد" in str(m) for m in messages)==int(not won),messages
+        assert evidence(work,env)==("2\t2\t2" if won else "0\t0\t0")
+        reports.append("transfer_cancel_confirm_race_one_outcome")
 
         for mutation in ('callback','group','actor','chat','message','text','missing_update'):
             prepare(work, env)
@@ -282,9 +409,10 @@ def main():
                       "ALTER TABLE wallet_adjustments ENGINE=MyISAM",
                       "ALTER TABLE wallet_adjustments MODIFY source_id VARCHAR(64) COLLATE utf8mb4_unicode_ci NOT NULL"):
             prepare(work, env)
+            (confirm, cancel), _ = preview(work, env, stage)
             before = balances(work, env)
             query(work, env, drift)
-            assert_events(execute(work, env, stage, "300"),False)
+            assert_events(respond(work, env, stage, confirm),False)
             if balances(work, env) != before:
                 raise RuntimeError("Incompatible journal permitted transfer: "+drift)
             owned.restore_empty_fixture(work,env,DB)
@@ -293,20 +421,22 @@ def main():
                       "ALTER TABLE wallet_entries DROP INDEX uq_wallet_entry_source",
                       "ALTER TABLE payment_attempts DROP FOREIGN KEY fk_wallet_credit_entry; ALTER TABLE payment_followup_intents DROP FOREIGN KEY fk_followup_wallet; ALTER TABLE referral_awards DROP FOREIGN KEY fk_referral_wallet_entry; ALTER TABLE service_operations DROP FOREIGN KEY fk_service_debit, DROP FOREIGN KEY fk_service_refund; ALTER TABLE discount_redemptions DROP FOREIGN KEY fk_discount_redemption_wallet_entry; ALTER TABLE wallet_entries ENGINE=MyISAM"):
             prepare(work,env)
+            (confirm, cancel), _ = preview(work, env, stage)
             before=balances(work,env)
             query(work,env,drift)
-            assert_events(execute(work,env,stage,"300"),False)
+            assert_events(respond(work,env,stage,confirm),False)
             assert balances(work,env)==before,drift
             assert query(work,env,"SELECT COUNT(*) FROM wallet_adjustments").strip()=="0"
             owned.restore_empty_fixture(work,env,DB)
         reports.append("transfer_shared_journal_schema_drift_fails_closed")
 
         prepare(work,env)
+        (confirm, cancel), _ = preview(work, env, stage)
         before=balances(work,env)
         query(work,env,"CREATE TRIGGER owned_money_leg_failure BEFORE INSERT ON wallet_entries "
             "FOR EACH ROW SET NEW.leg=IF(NEW.leg=1,NULL,NEW.leg)")
         try:
-            assert_events(execute(work,env,stage,"300"),False)
+            assert_events(respond(work,env,stage,confirm),False)
             assert balances(work,env)==before
             assert query(work,env,"SELECT COUNT(*) FROM wallet_entries").strip()=="0"
             assert query(work,env,"SELECT COUNT(*) FROM wallet_adjustments").strip()=="0"
@@ -318,12 +448,13 @@ def main():
         # Second-leg failure happens AFTER BOTH monetary writes and first leg.
         # Test-only trigger forces a real MariaDB insert failure.
         prepare(work, env)
+        (confirm, cancel), _ = preview(work, env, stage)
         before=balances(work, env)
         query(work, env, "CREATE TRIGGER achbot_owned_journal_failure "
               "BEFORE INSERT ON wallet_adjustments FOR EACH ROW "
               "SET NEW.entry_no=IF(NEW.entry_no=2,9999,NEW.entry_no)")
         try:
-            assert_events(execute(work, env, stage, "300"),False)
+            assert_events(respond(work, env, stage, confirm),False)
         finally:
             query(work, env, "DROP TRIGGER achbot_owned_journal_failure")
         if balances(work, env) != before or query(work, env,
@@ -368,13 +499,14 @@ def main():
         # must roll that credit back and only private admin diagnostics may
         # contain SQLSTATE/exception class, never the customer message.
         prepare(work, env)
+        (confirm, cancel), _ = preview(work, env, stage)
         before = balances(work, env)
         query(work, env, "CREATE TRIGGER achbot_owned_sender_failure "
               "BEFORE UPDATE ON users FOR EACH ROW "
               "SET NEW.wallet=IF(NEW.userid=1001 AND NEW.wallet<OLD.wallet,"
               "999999999999999,NEW.wallet)")
         try:
-            error_result = execute(work, env, stage, "300")
+            error_result = respond(work, env, stage, confirm)
         finally:
             query(work, env, "DROP TRIGGER achbot_owned_sender_failure")
         events = assert_events(error_result, False)
@@ -419,7 +551,8 @@ def main():
             raise RuntimeError("Synthetic Telegram stub changed unexpectedly")
         synthetic_php.write_text(fixture_text.replace(original_send, altered_send))
         prepare(work, env)
-        notice_run = execute(work, env, notify_stage, "300")
+        (confirm, cancel), _ = preview(work, env, stage)
+        notice_run = respond(work, env, notify_stage, confirm)
         assert_events(notice_run, True)
         if balances(work, env) != [(1001, 49700, "none"), (9002, 50300, "none")]:
             raise RuntimeError("Postcommit notification failure incorrectly reverted money")
@@ -441,7 +574,8 @@ def main():
             false_delivery, "if (($args[3] ?? null) === 9002) return null;"
         ))
         prepare(work, env)
-        missing_ack = execute(work, env, notify_stage, "300")
+        (confirm, cancel), _ = preview(work, env, stage)
+        missing_ack = respond(work, env, notify_stage, confirm)
         assert_events(missing_ack, True)
         if balances(work, env) != [(1001, 49700, "none"), (9002, 50300, "none")]:
             raise RuntimeError("No-response Telegram delivery changed committed money")
@@ -454,7 +588,8 @@ def main():
         reports.append("transfer_telegram_null_is_unconfirmed_not_success")
 
         prepare(work, env, sender=50000, recipient=-500)
-        assert_events(execute(work, env, stage, "300"), True)
+        (confirm, cancel), _ = preview(work, env, stage)
+        assert_events(respond(work, env, stage, confirm), True)
         if balances(work, env) != [(1001, 49700, "none"), (9002, -200, "none")]:
             raise RuntimeError("Genuine recipient credit did not reduce debt")
         reports.append("transfer_receiving_credit_offsets_debt")
@@ -603,7 +738,8 @@ def main():
             "throw new RuntimeException('provider_secret_ACK_LOST_123');}"
         ))
         prepare(work, env)
-        unknown = execute(work, env, ambiguous_stage, "300")
+        (confirm, cancel), _ = preview(work, env, stage)
+        unknown = respond(work, env, ambiguous_stage, confirm)
         events = assert_events(unknown, False)
         if balances(work, env) != [(1001, 49700, "none"), (9002, 50300, "none")]:
             raise RuntimeError("Ambiguous ack fixture did not really COMMIT the transfer")
@@ -625,8 +761,9 @@ def main():
             "return false;}"
         ))
         prepare(work, env)
+        (confirm, cancel), _ = preview(work, env, stage)
         before = balances(work, env)
-        ambiguous_false = execute(work, env, false_stage, "300")
+        ambiguous_false = respond(work, env, false_stage, confirm)
         events = assert_events(ambiguous_false, False)
         if balances(work, env) != before or not any(
             "نتیجه تراکنش: <code>unknown</code>" in str(e["args"][0])
@@ -642,8 +779,9 @@ def main():
             "return false;}"
         ))
         prepare(work, env)
+        (confirm, cancel), _ = preview(work, env, stage)
         before = balances(work, env)
-        begin_false = execute(work, env, begin_false_stage, "300")
+        begin_false = respond(work, env, begin_false_stage, confirm)
         events = assert_events(begin_false, False)
         if balances(work, env) != before or not any(
             "transfer_begin_failed" in str(e["args"][0]) and
@@ -661,13 +799,14 @@ def main():
             "return false;}"
         ))
         prepare(work, env)
+        (confirm, cancel), _ = preview(work, env, stage)
         before = balances(work, env)
         query(work, env, "CREATE TRIGGER achbot_rollback_api_failure "
               "BEFORE UPDATE ON users FOR EACH ROW "
               "SET NEW.wallet=IF(NEW.userid=1001 AND NEW.wallet<OLD.wallet,"
               "999999999999999,NEW.wallet)")
         try:
-            uncertain_rollback = execute(work, env, rollback_false_stage, "300")
+            uncertain_rollback = respond(work, env, rollback_false_stage, confirm)
         finally:
             query(work, env, "DROP TRIGGER achbot_rollback_api_failure")
         events = assert_events(uncertain_rollback, False)
@@ -680,7 +819,8 @@ def main():
         reports.append("transfer_false_rollback_return_outcome_unknown")
 
         prepare(work, env)
-        competing = race(work, env, [(1001, "300"), (1001, "300")], "same-step")
+        (confirm, cancel), _ = preview(work, env, stage)
+        competing = race(work, env, [(1001, "", dict(data=confirm, message_id=72))]*2, "same-step")
         if balances(work, env) != [(1001, 49700, "none"), (9002, 50300, "none")]:
             raise RuntimeError("Concurrent same-step replay double-debited")
         if sum(any(e["name"] == "sendMessage" and "انتقال یافت" in str(e["args"])
@@ -693,13 +833,23 @@ def main():
         prepare(work, env)
         query(work, env, "UPDATE users SET step='achbotTransferAmount:1001:8000:70:7900:69' WHERE userid=9002")
         seed_flow(work,env,9002,"achbotTransferAmount:1001:8000:70:7900:69")
-        opposing = race(work, env, [(1001, "300"), (9002, "200")], "opposing")
-        if balances(work, env) != [(1001, 49900, "none"), (9002, 50100, "none")]:
-            raise RuntimeError("Opposing transfers did not both complete: " + repr(balances(work, env)))
-        if len(opposing) != 2:
-            raise RuntimeError("Opposing transfer race missing report")
-        if query(work, env,"SELECT COUNT(*) FROM wallet_adjustments").strip() != "4":
-            raise RuntimeError("Opposing transfers lack two complete journal pairs")
+        (confirm, _), _ = preview(work, env, stage)
+        (reverse, _), _ = preview(work, env, stage, "200", actor=9002, uid=8901)
+        opposing = race(work, env, [(1001, "", dict(data=confirm, message_id=72)),
+                                     (9002, "", dict(data=reverse, message_id=72))], "opposing")
+        # A credit changes the other sender's projected balance. Only the
+        # first review remains current. The second requires a fresh preview.
+        outcome=balances(work,env)
+        assert outcome in (expected,[(1001,50200,"none"),(9002,49800,"none")]), (outcome,opposing)
+        assert evidence(work,env)=="2\t2\t2"
+        assert sum("شروع دوباره انتقال" in str(r) for r in opposing)==1,opposing
+        actor, recipient, value = (9002,1001,"200") if outcome==expected else (1001,9002,"300")
+        execute(work,env,stage,"",actor,data="transferMyWallet",update_id=20001,message_id=75)
+        execute(work,env,stage,str(recipient),actor,update_id=20002,message_id=76)
+        (fresh,_), _ = preview(work,env,stage,value,actor,uid=20003,mid=77)
+        assert_events(respond(work,env,stage,fresh,actor,uid=20004,mid=78),True)
+        assert balances(work,env)==[(1001,49900,"none"),(9002,50100,"none")]
+        assert evidence(work,env)=="4\t4\t4"
         reports.append("transfer_opposing_lock_order_no_deadlock")
 
     result = {"complete": True, "cases": len(reports), "scenarios": reports,

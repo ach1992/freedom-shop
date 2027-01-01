@@ -29,6 +29,8 @@ function literal(string $html): string {
 
 function account(int $actor,string $name,string $username,string $balance,int $orders,string $phone): array {
     $handle=literal($username);
+    $name=literal($name);
+    $phone=literal($phone);
     if (preg_match('/\A@?([A-Za-z0-9_]{1,32})\z/D',$handle,$match))
         $handle=R\copyValue($match[1],'@'.$match[1]);
     return [
@@ -37,9 +39,9 @@ function account(int $actor,string $name,string $username,string $balance,int $o
             [\achbotMessage('customer_views.balance'),['type'=>'bold','text'=>Layout\quantity($balance)],true],
             [\achbotMessage('customer_views.identity'),R\copyValue((string)$actor),true],
             [\achbotMessage('customer_views.orders'),(string)$orders,true],
-            [\achbotMessage('customer_views.name'),literal($name)],
-            [\achbotMessage('customer_views.username'),$handle,is_array($handle)],
-            [\achbotMessage('customer_views.phone'),literal($phone)],
+            [\achbotMessage('customer_views.name'),$name,Layout\compactValue($name)],
+            [\achbotMessage('customer_views.username'),$handle,is_array($handle) || Layout\compactValue($handle)],
+            [\achbotMessage('customer_views.phone'),$phone,Layout\compactValue($phone)],
         ]),
     ];
 }
@@ -109,24 +111,36 @@ function credentialSection(string $label,array $values,array $names=[]): array {
     return Layout\compactRows($cells);
 }
 
-function credentialBlocks(string $primary,array $backups,array $configs): array {
-    $blocks=$quick=$inside=[];
-    if (copyable($primary))
-        $quick[]=R\copyValue($primary,\achbotMessage('customer_views.primary'))['button']+['style'=>'primary'];
-    if (count($backups)===1 && copyable($backups[0]))
-        $quick[]=R\copyValue($backups[0],\achbotMessage('customer_views.auxiliary'))['button'];
-    if ($quick) $blocks[]=['type'=>'buttons','buttons'=>$quick];
-    foreach ([
-        [\achbotMessage('customer_views.primary_heading'),$primary!==''?[$primary]:[]],
-        [trim(strip_tags(\achbotMessage('subscription.presentation.view_backup_heading'))),$backups],
-        [trim(\achbotMessage('subscription.buy_helpers.build_links_and_send_qr.acc_text.2f530a8e37')),$configs]
-    ] as [$label,$values]) {
-        if (!$values) continue;
-        $inside[]=credentialSection($label,$values);
+/** Reopen keeps its paired shortcuts. Delivery keeps its own captions
+ * and separate shortcut rows. Both expose values directly without a shortcut. */
+function credentialBlocks(string $primary,array $backups,array $configs,array $names=[],
+    bool $delivery=false,array $guidance=[]): array {
+    $quick=$inside=[];
+    if ($primary!=='') {
+        if (copyable($primary)) {
+            $label=$delivery?\achbotMessage('delivery.primary'):\achbotMessage('customer_views.primary');
+            $quick[]=R\copyValue($primary,$label)['button']+['style'=>'primary'];
+        }
+        $inside[]=credentialSection($delivery?\achbotMessage('delivery.primary_heading'):
+            \achbotMessage('customer_views.primary_heading'),[$primary]);
     }
-    if ($inside) $blocks[]=['type'=>'details','summary'=>new RichLabel(\achbotMessage('customer_views.links')),
-        'blocks'=>$inside];
-    return $blocks;
+    if ($backups) {
+        if (count($backups)===1 && copyable($backups[0])) {
+            $label=$delivery?\achbotMessage('delivery.auxiliary'):\achbotMessage('customer_views.auxiliary');
+            $quick[]=R\copyValue($backups[0],$label)['button'];
+        }
+        $inside[]=credentialSection($delivery?\achbotMessage('delivery.backup_heading'):
+            trim(strip_tags(\achbotMessage('subscription.presentation.view_backup_heading'))),$backups);
+    }
+    if ($configs)
+        $inside[]=credentialSection($delivery?\achbotMessage('delivery.configs'):
+            trim(\achbotMessage('subscription.buy_helpers.build_links_and_send_qr.acc_text.2f530a8e37')),$configs,$names);
+    if (!$quick) return [...$guidance,...$inside];
+    $blocks=[];
+    foreach (array_chunk($quick,$delivery?1:2) as $row)
+        $blocks[]=['type'=>'buttons','buttons'=>$row];
+    $summary=$delivery?\achbotMessage('delivery.links'):new RichLabel(\achbotMessage('customer_views.links'));
+    return [...$blocks,...$guidance,['type'=>'details','summary'=>$summary,'blocks'=>$inside]];
 }
 
 function subscription(array $view,array $rows): ?array {
@@ -135,25 +149,25 @@ function subscription(array $view,array $rows): ?array {
     if (count($rows)<3) return null;
     $copyLogin=copyable($view['login']);
     $blocks=[facts([
-        [\achbotMessage('customer_views.status'),new RichLabel($view['status'])],
-        [\achbotMessage('customer_views.login'),$copyLogin?R\copyValue($view['login']):$view['login'],$copyLogin],
+        [\achbotMessage('customer_views.status'),new RichLabel($view['status']),Layout\compactValue($view['status'])],
+        [\achbotMessage('customer_views.login'),$copyLogin?R\copyValue($view['login']):$view['login'],Layout\compactValue($view['login'])],
         [$rows[1][1]['text'],new RichLabel(Layout\generatedUnits($rows[1][0]['text'])),true],
         [$rows[0][1]['text'],new RichLabel(Layout\generatedUnits($rows[0][0]['text'])),true],
-        [\achbotMessage('customer_views.service'),$view['service']],
-        [\achbotMessage('customer_views.category'),$view['category']],
-        [\achbotMessage('legacy_buttons.plan_name'),$view['plan']],
+        [\achbotMessage('customer_views.service'),$view['service'],Layout\compactValue($view['service'])],
+        [\achbotMessage('customer_views.category'),$view['category'],Layout\compactValue($view['category'])],
+        [\achbotMessage('legacy_buttons.plan_name'),$view['plan'],Layout\compactValue($view['plan'])],
     ])];
     if ($view['plan_warning'])
         $blocks[]=Layout\line(new RichLabel(\achbotMessage('subscription.account_details.get_order_status_text.label.ff02acf7a2')));
     if ($view['notice']!=='') $blocks[]=Layout\line(new RichLabel(literal($view['notice'])));
-    array_push($blocks,...credentialBlocks($view['primary'],$view['backups'],$view['configs']));
+    array_push($blocks,...credentialBlocks($view['primary'],$view['backups'],$view['configs'],$view['names']??[]));
     if ($view['change_hint'])
         $blocks[]=Layout\line(new RichLabel(literal(\achbotMessage('subscription.presentation.config_message.text.359fef2e2b'))));
     $actions=array_slice($rows,2);
     foreach ($actions as &$row) foreach ($row as &$button) {
         $action=$button['callback_data']??'';
-        if (str_starts_with($action,'renewAccountAsk')) $button['style']='success';
-        elseif (str_starts_with($action,'toggleAutoRenew')) $button['style']='primary';
+        if (str_starts_with($action,'renewAccountAsk')) $button['style']='primary';
+        elseif (str_starts_with($action,'toggleAutoRenew')) $button['style']=$view['auto_renew']?'success':'danger';
         elseif (str_starts_with($action,'deleteMyConfig')) $button['style']='danger';
     }
     unset($row,$button);

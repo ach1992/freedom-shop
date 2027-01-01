@@ -130,7 +130,11 @@ message stays intact. Native forwards and copies retain Telegram semantics.
   choice first, then its verified Solar equivalent, then the original glyph.
   A label without an emoji never gains one. Identical labels can use different IDs.
   This includes server and plan labels, categories, plan descriptions,
-  custom menu entries and customer-facing offer copy. Trial drafts carry
+  custom menu entries, customer group names and customer-facing offer copy.
+  Group name choices stay in the working or saved draft until confirmation.
+  Apply or clear `emoji:segment:<id>:title` in the same transaction as the
+  group revision. Membership, search and historical audience snapshots
+  continue to use the existing literal values and definitions. Trial drafts carry
   name selections separately from their terms. Save them with the offer
   and resolve them for display only, outside the quote and its callback.
   When a trial name starts with 🎁, omit only the redundant template gift.
@@ -151,8 +155,12 @@ message stays intact. Native forwards and copies retain Telegram semantics.
   buttons before computing the approval token. Keep explicit staff title
   choices bound to each send_list title using the same setting sidecar.
   Template replacement moves this binding and an occurrence copies it.
-  Reset stale bindings on plain edits. Back restores the editable
-  original. Confirmation freezes the reviewed representation. Delivery
+  Normalize whitespace in a fresh broadcast title while carrying the
+  original entity positions. Reset stale bindings on plain edits. Back
+  restores the editable original. Confirmation freezes the reviewed
+  representation. A new management edit freezes its text or caption at
+  admission. Only an explicit replacement of an unknown keyboard can
+  acquire a new purchase icon. A known keyboard always wins. Delivery
   retains the original owner eligibility and rejection fallback checks.
   Do not reinterpret previously queued content, unchanged stages, forwards
   or copies against a later map.
@@ -350,21 +358,23 @@ uses a different alternative. See [subscription expiry](#subscription-expiry-and
 
 Enable `rich_customer_enabled` separately from Home in the private bot policy.
 Account shows balance, a copyable numeric ID, counts, name, username and
-a phone row in the same table. Copy the bare username only if present. Preserve masking and verification
-status, including the unregistered state. Guides keep configured link labels, order and destinations as
+a phone row in the same table. Center compact values and keep long names
+and explanations right-aligned. Copy the bare username only if present.
+Omit the @ prefix when there is no username, including in ordinary Profile.
+Keep the six actions and highlight recharge in blue on Rich Profile.
+Preserve masking and verification status, including the unregistered state. Guides keep configured link labels, order and destinations as
 URL buttons in the body. Back remains an Inline action. Empty or unsupported
 link sets keep the original keyboard.
 
 Customer subscription details reuse one authorized provider observation.
 Only the two informational time and volume rows move into the facts table.
 Use the remaining Inline rows verbatim, including eligibility, pairings,
-labels and callbacks. Apply color only to renewal, automatic renewal and
-deletion. Keep document RTL off to preserve the approved row order.
-Use only policy-visible credentials before the ordinary text budget.
-The primary and single auxiliary link can each have a copy shortcut.
-One closed disclosure groups all visible links and individual configs.
-Keep exact bytes in copy buttons, using intact code spans for values over
-256 characters. Never use independent QR data to fill hidden sections.
+labels and callbacks. Manual renewal is blue. Automatic renewal shows
+the current consent, green for on and red for off. Deletion stays red.
+Center short status and catalogue values, and right-align long or multiline
+text. Keep document RTL off to preserve the approved row order.
+Use [visible credentials](SUBSCRIPTION-PRESENTATION.md#current-subscription-detail)
+from the same observation before applying the ordinary text budget.
 Staff, multipart and unsupported views keep ordinary presentation. A definitive 400 or 404 can fall back
 to the ordinary route. Never replay an unknown outcome.
 
@@ -392,14 +402,35 @@ visible conditions, original wording and Inline rows. Keep navigation,
 multi-page descriptions and direct activation paths intact. Put optional
 descriptions in a closed disclosure. Show the claim deadline separately
 from service duration, using Tehran time without a timezone suffix.
+Keep native callback alerts. Successful trials point to «مشاهده اشتراک‌ها».
+Unavailable offers suggest checking Home without promising a trial or
+bypassing the original campaign, round, exclusion or eligibility checks.
 
-Project the existing quote and method offers only. Distinguish initial
-price, campaign and code savings, quantities, included gifts, future
-rewards and each available method's own payable amount. A selector keeps
-its existing owner, lease, replacement and acknowledgement rules. Record
-the digest of the accepted presentation. Keep HTML available for unsupported
-content, budget overflow or definite content rejection. Missing targets
-stay with the route owner. Never repeat an ambiguous send.
+Use only the verified quote and eligible methods, in menu order. Preserve
+the actual plan label. For unit gifts, show base, gift and final values
+per subscription, in separate duration and volume columns with the row
+label on the right. Keep order quantity, initial price, campaign savings,
+code savings and the payable total distinct. Identify method-specific
+allowances and totals. When space is tight, the HTML fallback can share
+identical terms across adjacent method labels or state the base, currency
+and reward conditions once. Put optional reward titles in the description
+when necessary. Show a future Wallet reward as contingent on successful
+service, separate from checkout savings.
+
+Keep the amount and coupon guidance when no method is available and
+omit the instruction to choose one. Keep free confirmation and use the
+actual action label in a discounted checkout. Show unlimited volume only
+for a verified unlimited renewal. Identify the original subscription in
+the renewal warning and newly generated add-on results when verified.
+Do not rewrite stored delivery packets.
+
+A selector keeps its existing owner, lease, replacement and acknowledgement
+rules. Record the digest of the accepted presentation. Build checkout
+descriptions in full for Rich Messages under their native text and block
+budgets. Reserve space for all required facts before fitting optional
+descriptions independently in the ordinary HTML version. Keep HTML available
+for unsupported content, budget overflow or definite content rejection.
+Missing targets stay with the route owner. Never repeat an ambiguous send.
 
 ### Customer payments, status and wallet top-ups
 
@@ -412,7 +443,9 @@ packets, staff notices, media captions and short callback answers unchanged.
 - Show payment destinations only on the active pinned invoice. Give each
   nonempty bank line a separate left-aligned copy target. Keep raw digits
   separate from display grouping. Keep crypto amounts, networks, addresses
-  and warnings together. Use the issued gift-card evidence type.
+  and warnings together. Refer to «ارسال رسید بانکی» by its full name.
+  Request the gift-card image once on the photo invoice. Keep the separate
+  typed-code flow for invoices issued with that evidence type.
 - Put the state and next instruction first. Keep IDs independently copyable.
   Distinguish receipt review, recorded funding, fulfillment and delivery.
 - Compare only offered methods in three columns, showing method, gift and
@@ -465,8 +498,10 @@ both. An ended boundary takes precedence over a near-end warning.
 
 Use the customer opt-in and [cross-client layout](#cross-client-rich-layout)
 on the existing shared stock screen. From the right, show server and plan
-names aligned right and remaining capacity centered with its unit. Preserve
-the original title, headers, saleable plan order and one Back action.
+names aligned right and «ظرفیت مشترک سرور» centered with its unit.
+When several plans use the same server, explain that the repeated capacity
+is shared across those plans. Preserve the title, saleable plan order and
+one Back action.
 An empty catalogue retains the headers. Keep menu visibility and callback
 eligibility separate. Reuse the same snapshot for the ordinary keyboard
 if the document exceeds budget or Telegram explicitly rejects the format.
@@ -475,8 +510,10 @@ if the document exceeds budget or Telegram explicitly rejects the format.
 
 Use the [cross-client layout](#cross-client-rich-layout) and customer opt-in.
 For an external subscription, replace only the seven informational pairs
-with the same verified facts. Keep the existing heading, all ownership
-instructions, original time precision, unlimited values, Add and Back.
+with the same verified facts. Center short values. Keep the exact expiry
+and show positive partial days in hours, minutes or less than one minute.
+Preserve unlimited and on-hold states. Tell customers to add only their
+own subscription and choose the renewal plan afterwards. Keep Add and Back.
 Never include the submitted link or token in the preview or callback.
 
 Both ordinary and Rich actions belong to one stored preview of one actor.

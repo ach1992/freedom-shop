@@ -228,7 +228,7 @@ function admitted(object $update,int $actor,int $message,callable $current): boo
 
 /** A second, retained Home can be tapped while a customer is still
  * entering text. Only a proven top-level choice leaves these disposable
- * inputs. Dedicated receipt, transfer, admin and contact flows keep their
+ * inputs. Dedicated receipt, transfer entry, admin and contact flows keep their
  * own transitions. Never cancel merely because a message was sent. */
 function leaveCustomerInput(\mysqli $db,int $actor,array &$user,$update): bool {
     $action=$update->callback_query->data??null;
@@ -236,8 +236,12 @@ function leaveCustomerInput(\mysqli $db,int $actor,array &$user,$update): bool {
     // destinations. The admin panel and agency request own their outcomes.
     if (!is_string($action) || in_array($action,['managePanel','requestAgency'],true)) return true;
     $step=(string)($user['step']??'');
+    $transfer=str_starts_with($step,'achbotTransferConfirm:');
+    // Replacement and both decision buttons belong to the transfer route.
+    // In particular, a stale decision must never cancel a newer review.
+    if ($transfer && ($action==='transferMyWallet' || str_starts_with($action,'wt_'))) return true;
     $amount=preg_match('/\AachbotWalletTopup:amount:([1-9][0-9]*):[1-9][0-9]*:([1-9][0-9]*)\z/D',$step,$opening);
-    if (!$amount && !preg_match('/\A(?:
+    if (!$amount && !$transfer && !preg_match('/\A(?:
         (?:newTicket|sendTicket|sendMsg)_[1-9][0-9]*_[1-9][0-9]*|
         (?:searchMyConfig|searchAgentConfig|discountCheckout)_[1-9][0-9]*|
         (?:selectPlan|enterAccountName)[1-9][0-9]*_[1-9][0-9]*_(?:none|one|much)|
@@ -250,7 +254,9 @@ function leaveCustomerInput(\mysqli $db,int $actor,array &$user,$update): bool {
         $actions=[];
         foreach ($source->reply_markup->inline_keyboard??[] as $row)
             foreach ($row as $button) if (is_string($button->callback_data??null)) $actions[$button->callback_data]=true;
-        if (!isset($actions['myInfo'],$actions['increaseMyWallet'],$actions[$action])) return true;
+        // Profile Back (preferences, contact or gift receipt) and direct
+        // shortcuts can leave a financial review without a full Home row.
+        if (!isset($actions[$action]) || (!$transfer && !isset($actions['myInfo'],$actions['increaseMyWallet']))) return true;
         $current=json_decode(\getMainKeys(),true)['inline_keyboard']??[];
         if (!in_array($action,array_column(array_merge(...$current),'callback_data'),true)) return true;
     }

@@ -35,8 +35,10 @@ function achbotCampaignStageTimingLabel(array $t): string {
 function achbotCampaignStageConditionLabel(?array $c,array $stages,?mysqli $db=null,?array &$details=null,bool $allIds=false): array {
     if ($c===null) return [achbotMessage('payment.campaigns.stage_no_condition')];
     $names=[];
-    foreach (achbotCampaignStageReferences($c) as $key)
-        $names[$key]=achbotMessage('payment.campaigns.stage_reference_unresolved');
+    foreach (achbotCampaignStageReferences($c) as $key) {
+        $warning=\AchBot\Telegram\Presentation\RichLabel::catalog(achbotMessage('payment.campaigns.stage_reference_unresolved'));
+        $names[$key]=is_string($warning)?$warning:[$warning];
+    }
     foreach ($stages as $i=>$s) if (isset($names[$s['key']])) $names[$s['key']]=achbotCampaignStageHeading($s,$i);
     return achbotCampaignStageConditionLines($c,$names,'',$db,$details,$allIds);
 }
@@ -59,7 +61,7 @@ function achbotCampaignStageConditionLines(array $node,array $names,string $path
     // The editor shows the same compact numeric summary, never customer names.
     if ($db!==null) return achbotAudienceProjectionLines($db,$node,$path,true,false,$details,
         static fn(array $leaf)=>$leaf['kind']==='users'?
-            achbotConditionTreeNegationSummary(achbotMessage('payment.customer_groups.users'),$leaf):achbotGroupLeafLabel($leaf));
+            achbotConditionTreeNegationSummary(achbotMessage('payment.customer_groups.users'),$leaf):achbotGroupLeafLabel($leaf),rich:true);
     $lines=achbotGroupTreeLines($node,$path);
     if ($node['kind']==='users' && $node['ids']) {
         if (!$allIds) $lines[]=achbotPaymentSelectedUserSummary($node['ids'],false);
@@ -150,7 +152,7 @@ function achbotCampaignStageListView(mysqli $db,array $e,int $now): array {
         $terminal=in_array($state,['finished','ended','archived'],true);
         $blocks[]=Rich\heading(achbotCampaignStageHeading($s,$i));
         $blocks[]=Rich\paragraph(achbotCampaignStageTimingLabel($s['timing']));
-        $blocks[]=Rich\paragraph(Rich\label('audience').': '.achbotBroadcastWorkingGroup($db,$s['message']['group'],$now));
+        $blocks[]=Rich\paragraph(Rich\joinText(': ',[Rich\label('audience'),achbotBroadcastWorkingGroup($db,$s['message']['group'],$now)]));
         $at=count($blocks);
         if ($terminal) $blocks[]=Rich\catalogParagraph(achbotMessage('fsdisplay.stage_terminal'));
         if ($n['screen']==='campaign_stage_remove') {
@@ -164,7 +166,7 @@ function achbotCampaignStageListView(mysqli $db,array $e,int $now): array {
         if (!$terminal) {
             $labels=achbotCampaignStageDependentLabels($s['key'],$stages);
             $depPage=min($n['dep_page']??0,max(0,intdiv(count($labels)-1,10)));
-            foreach (achbotCampaignStageDependencyReview($s['key'],$stages,false) as $line) $blocks[]=Rich\paragraph($line);
+            foreach (achbotCampaignStageDependencyReview($s['key'],$stages,false) as $line) $blocks[]=Rich\catalogParagraph($line);
             foreach (array_slice($labels,$depPage*10,10) as $label) $blocks[]=Rich\paragraph($label);
             if ($depPage>0) $add('‹ '.$depPage,'stage_dep_page_'.($depPage-1));
             if (($depPage+1)*10<count($labels)) $add(($depPage+2).' ›','stage_dep_page_'.($depPage+1));
@@ -286,7 +288,7 @@ function achbotCampaignStageComposerView(mysqli $db,array $e,int $now): ?array {
         $blocks[]=Rich\paragraph(achbotCampaignStageTimingLabel($t).' — '.achbotMessage('payment.campaigns.stage_admission_window').': '.achbotAutomationGrace($t['grace_seconds']));
         $stages=$e['campaign_parent']['draft']['stages']??[];
         $at=count($blocks);
-        foreach (achbotCampaignStageDependencyReview($s['key'],$stages,false) as $line) $blocks[]=Rich\paragraph($line);
+        foreach (achbotCampaignStageDependencyReview($s['key'],$stages,false) as $line) $blocks[]=Rich\catalogParagraph($line);
         achbotCampaignStageEditorConditions($blocks,$at,$s['conditions'],$stages);
         foreach (['title'=>achbotMessage('broadcast.composer.title'),'content'=>achbotMessage('broadcast.composer.content'),'audience'=>achbotMessage('broadcast.composer.audience'),'purpose'=>achbotMessage('broadcast.composer.purpose')] as $a=>$label) $add($label,$a);
         $add(achbotMessage('payment.campaigns.stage_send_conditions'),'stage_conditions');
@@ -381,7 +383,7 @@ function achbotCampaignStagePreviewSections(mysqli $db,array $plan,array $draft,
             ['date'=>achbotCampaignStageDate($time['start'])]);
         $lines[]=achbotMessage('payment.campaigns.stage_admission_window').': '.achbotAutomationGrace($s['timing']['grace_seconds']);
         $lines[]=achbotBroadcastWorkingPurpose($s['message']['purpose']);
-        $lines[]=Rich\label('audience').': '.achbotBroadcastWorkingGroup($db,$s['message']['group'],$now);
+        $lines[]=Rich\joinText(': ',[Rich\label('audience'),achbotBroadcastWorkingGroup($db,$s['message']['group'],$now)]);
         if ($item['terminal']) {
             $lines[]=achbotAutomationStatusLabel($item['record']['rule']['state']);
             $lines[]=achbotMessage('fsdisplay.stage_terminal');

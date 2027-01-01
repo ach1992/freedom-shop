@@ -778,6 +778,10 @@ if($data=="myInfo"){
 
     $myWallet = number_format($userInfo['wallet']) . \achbotMessage('labels.currency_toman_suffix');
 
+    $missingUsername=trim(achbotMessage('telegram.update_bindings.text.32f665d21c'));
+    $profileUsername=trim((string)$username);
+    $profileUsername=$profileUsername==='' || $profileUsername===$missingUsername
+        ?$missingUsername:'@'.ltrim($profileUsername,'@');
     $richAccount=($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true;
     $phoneAction=achbotMessage('phone_assurance.profile_button');
     if ($richAccount) $phoneAction=achbotMessage('customer_views.phone_action',['label'=>$phoneAction]);
@@ -795,10 +799,10 @@ if($data=="myInfo"){
         ]]);
     if ($richAccount) {
         require_once __DIR__.'/src/Presentation/Customer.php';
-        $accountBlocks=\AchBot\Presentation\Customer\account((int)$from_id,(string)$first_name,(string)$username,$myWallet,$totalBuys,achbotPhoneProfileLine($userInfo,true));
+        $accountBlocks=\AchBot\Presentation\Customer\account((int)$from_id,(string)$first_name,$profileUsername,$myWallet,$totalBuys,achbotPhoneProfileLine($userInfo,true));
         if (\AchBot\Presentation\Customer\deliver([$accountBlocks,$keys],(int)$from_id,(int)$message_id)!==null) return;
     }
-    editText($message_id, \achbotCompose(\achbotMessage('bot.bot.my_info.message.4fb6af58ae', ['from_id' => $from_id, 'username' => $username, 'first_name' => $first_name, 'myWallet' => $myWallet, 'totalBuys' => $totalBuys]), "\n", achbotPhoneProfileLine($userInfo)),
+    editText($message_id, \achbotCompose(\achbotMessage('bot.bot.my_info.message.4fb6af58ae', ['from_id' => $from_id, 'username' => $profileUsername, 'first_name' => $first_name, 'myWallet' => $myWallet, 'totalBuys' => $totalBuys]), "\n", achbotPhoneProfileLine($userInfo)),
             $keys,"html");
 }
 if (($achbotV8Result = require __DIR__ . '/src/Finance/Routes/WalletTransfer.php') === null) return;
@@ -928,8 +932,11 @@ if($data=="availableServers2" && ($botState['individualExistence']??'off')==='on
     $unit=\achbotMessage('bot.bot.process_callback_query.text.d789169bd3');
     $plans=achbotSaleablePlans($connection);
     $back=[['text'=>\achbotMessage('legacy_buttons.back_button'),'callback_data'=>'mainMenu']];
-    $rich=\AchBot\Presentation\Commerce\availability($title,$headers,$plans,$unit);
-    \AchBot\Presentation\Commerce\transmit($rich,$title,static function($body) use($message_id,$headers,$plans,$unit,$back) {
+    $servers=array_column($plans,'server_id');
+    $note=count($servers)!==count(array_unique($servers))?achbotMessage('bot.bot.process_callback_query.shared_capacity'):'';
+    $rich=\AchBot\Presentation\Commerce\availability($title,$headers,$plans,$unit,$note);
+    $ordinary=$note===''?$title:achbotCompose($title,"\n\n",$note);
+    \AchBot\Presentation\Commerce\transmit($rich,$ordinary,static function($body) use($message_id,$headers,$plans,$unit,$back) {
         $keys=[];
         if (!is_array($body)) {
             $label=static fn($text)=>['text'=>$text,'callback_data'=>'wizwizch'];

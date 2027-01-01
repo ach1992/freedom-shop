@@ -53,7 +53,7 @@ function achbotOrderPresentation(...$args){
  $available=!($GLOBALS['spec']['native_links_missing']??false);
  return ['config_html'=>$hide||!$available?'':'vless://fixture-config','subscription_html'=>$hide||!$available?'':'https://sub.example.invalid/fixture',
   'backup_html'=>'','notice_html'=>'','subscription_url'=>$hide||!$available?'':'https://sub.example.invalid/fixture',
-  'links'=>$hide||!$available?[]:['vless://fixture-config'],
+  'links'=>$hide||!$available?[]:['vless://fixture-config'],'config_names'=>$hide||!$available?[]:['Fixture location'],
   'qr_subscription_url'=>$available?'https://sub.example.invalid/fixture':'',
   'qr_config_links'=>$available?['vless://fixture-config']:[]];
 }

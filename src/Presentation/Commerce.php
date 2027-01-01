@@ -106,15 +106,49 @@ function transmit(?array &$rich,string $html,callable $request): mixed {
     return $request($html);
 }
 
+/** Keep the verified value literal in both types of service receipt. */
+function subjectText(array $quote,bool $plain=false): string {
+    $login=$quote['remark']??'';
+    if (($quote['order_id']??0)<=0 || $login==='') return '';
+    $value=$plain?$login:'<code>'.htmlspecialchars($login,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</code>';
+    return \AchBot\Telegram\Presentation\CatalogOffsets::appendLiteral(\achbotMessage('customer_views.login'),' '.$value);
+}
+
 function subject(array $quote): array {
     return ($quote['order_id']??0)>0 && ($quote['remark']??'')!==''
         ?[Layout\row(new RichLabel(\achbotMessage('customer_views.login')),(string)$quote['remark'],true)]:[];
 }
+function unitComparison(array $values): array {
+    // Telegram keeps physical cell order when document RTL is disabled.
+    $head=[];
+    if (isset($values['days'])) $head['days']=\achbotMessage('payment.discounts.units_days');
+    if (isset($values['volume'])) $head['volume']=\achbotMessage('payment.discounts.units_volume');
+    $rows=[array_map(static fn($label)=>R\cell(Layout\persian(new RichLabel($label)),true),
+        [...array_values($head),\achbotMessage('payment.discounts.units_item')])];
+    $labels=['base'=>\achbotMessage('payment.discounts.units_base'),
+        'gift'=>\achbotMessage('payment.discounts.units_gift'),'final'=>\achbotMessage('payment.discounts.units_final')];
+    foreach ($labels as $key=>$label) {
+        $row=[];
+        foreach ($head as $field=>$_) {
+            $value=Layout\quantity($values[$field][$key]);
+            $row[]=Layout\cell($key==='final'?bold($value):$value,true);
+        }
+        $row[]=Layout\cell(new RichLabel($label));
+        $rows[]=$row;
+    }
+    return Layout\facts($rows);
+}
+
 function methodOffers(array $methods): array {
     if (!$methods) throw new \UnexpectedValueException();
     $heading=Layout\line(content(\achbotMessage('payment.discounts.method_offer_heading')));
-    $rows=[];
-    foreach ($methods as [$method,$amount,$tail,$savings]) {
+    $rows=[];$groups=[];
+    foreach ($methods as [$method,$amount,$tail,$savings,$comparison]) {
+        if ($comparison) {
+            $key=json_encode($comparison,JSON_THROW_ON_ERROR);
+            $groups[$key]['labels'][]=new RichLabel($method);
+            $groups[$key]['values']=$comparison;
+        }
         $value=[bold(content(Layout\quantity($amount)))];
         if ($tail!=='') $value[]=content($tail);
         foreach ($savings as $line) {
@@ -123,16 +157,22 @@ function methodOffers(array $methods): array {
         }
         $rows[]=Layout\row(new RichLabel($method),$value,$tail==='' && !$savings);
     }
-    return [$heading,Layout\facts($rows)];
+    $blocks=[];
+    foreach ($groups as $group) {
+        $blocks[]=Layout\compactRows(array_map(Layout\lineCell(...),$group['labels']));
+        $blocks[]=unitComparison($group['values']);
+    }
+    return [...$blocks,$heading,Layout\facts($rows)];
 }
 
 function order(string $title,array $quote,array $context,string $plan,string $quantity,string $units,
-    array $offers,array $prices,?array $methods,string $description,string $prompt): ?array {
-    return document(static function() use($title,$quote,$context,$plan,$quantity,$units,$offers,$prices,$methods,$description,$prompt) {
+    array $offers,array $prices,?array $methods,string $description,string $prompt,array $comparison): ?array {
+    return document(static function() use($title,$quote,$context,$plan,$quantity,$units,$offers,$prices,$methods,$description,$prompt,$comparison) {
         $cells=[...subject($quote),...array_map(__NAMESPACE__.'\\fact',$context),fact($plan)];
         if ($quantity!=='') $cells[]=fact($quantity,numeric:true);
-        array_push($cells,...units($units));
+        if (!$comparison) array_push($cells,...units($units));
         $blocks=[Layout\title(marked($title)),Layout\facts($cells)];
+        if ($comparison) $blocks[]=unitComparison($comparison);
         foreach ($offers as $offer) $blocks[]=Layout\line(marked($offer));
         if ($description!=='') $blocks[]=description($description);
         $money=[];
@@ -150,8 +190,8 @@ function order(string $title,array $quote,array $context,string $plan,string $qu
 }
 
 /** Physical order is the same as the original inert keyboard rows. */
-function availability(string $title,array $headers,array $plans,string $unit): ?array {
-    return document(static function() use($title,$headers,$plans,$unit) {
+function availability(string $title,array $headers,array $plans,string $unit,string $note=''): ?array {
+    return document(static function() use($title,$headers,$plans,$unit,$note) {
         $head=[];
         foreach ($headers as $i=>$label)
             $head[]=R\cell(Layout\persian(new RichLabel($label)),true,$i===0?'center':'right');
@@ -163,14 +203,16 @@ function availability(string $title,array $headers,array $plans,string $unit): ?
                 Layout\cell(Authored::rich($plan['server_title'],Authored::get('server',(int)$plan['server_id']))),
             ];
         }
-        return [Layout\title(new RichLabel($title)),Layout\facts($rows)];
+        $blocks=[Layout\title(new RichLabel($title)),Layout\facts($rows)];
+        if ($note!=='') $blocks[]=Layout\line(new RichLabel($note));
+        return $blocks;
     });
 }
 
 /** The plain renewal/add-on route has distinct wording, including the
  * free confirmation. Add only authorized facts from its checked draft. */
-function simple(array $view,string $body): ?array {
-    return document(static function() use($view,$body) {
+function simple(array $view,string $header,string $prompt,string $units): ?array {
+    return document(static function() use($view,$header,$prompt,$units) {
         $q=$view['quote'];$blocks=[];$cells=subject($q);
         if (!$cells) {
             $plan=$view['plan'];
@@ -178,13 +220,9 @@ function simple(array $view,string $body): ?array {
                 \AchBot\Telegram\Presentation\Authored::rich($plan['title'],
                     \AchBot\Telegram\Presentation\Authored::get('plan',(int)$plan['id'])));
         }
-        [$units]=\achbotPurchaseCardUnits($q,$q);
         array_push($cells,...units($units));
-        if ((int)$view['pay']['price']===0) $prompt=$body;
-        else {
-            $pieces=explode("\n\n",$body,2);
-            $prompt=$pieces[1]??'';
-            if (!preg_match('~\A<b>([^<]+)</b>\n([^:]+): (.+)\z~u',$pieces[0],$m))
+        if ($header!=='') {
+            if (!preg_match('~\A<b>([^<]+)</b>\n([^:]+): (.+)\z~u',$header,$m))
                 throw new \UnexpectedValueException();
             $blocks[]=Layout\title(marked($m[1]));
             $cells[]=Layout\row(marked($m[2]),bold(content(Layout\quantity($m[3]))),true);

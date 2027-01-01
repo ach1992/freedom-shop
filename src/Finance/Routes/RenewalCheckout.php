@@ -33,7 +33,11 @@ if (preg_match('/\ArenewAccountAsk([1-9][0-9]{0,9})\z/D', $data, $match)) {
         ]
     ]);
 
-    sendMessage(\achbotMessage('renewal.renewal_checkout.message.7159ade06f'), $keyboard, 'HTML');
+    require_once __DIR__.'/../../Presentation/Commerce.php';
+    $subject=\AchBot\Presentation\Commerce\subjectText(['order_id'=>$oid,'remark'=>$order['remark']??'']);
+    $warning=achbotMessage('renewal.renewal_checkout.message.7159ade06f');
+    if ($subject!=='') $warning=achbotCompose($subject,"\n\n",$warning);
+    sendMessage($warning, $keyboard, 'HTML');
     exit();
 }
 

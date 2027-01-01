@@ -19,8 +19,8 @@ function subscription(string $copy,array $keyboard): ?array {
         if (count($pair)!==2 || array_column($pair,'callback_data')!==['wizwizch','wizwizch']) return null;
         $value=(string)$pair[0]['text'];
         $cell=match ($i) {
-            0=>L\cell(new RichLabel($value)),
-            1=>L\cell($value),
+            0=>L\cell(new RichLabel($value),L\compactValue($value)),
+            1=>L\cell($value,L\compactValue($value)),
             5=>preg_match('/\A[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\z/D',$value)
                 ?L\deadline($value):L\cell($value,true),
             default=>L\cell(L\quantity($value),true),

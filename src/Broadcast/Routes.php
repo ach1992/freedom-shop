@@ -48,7 +48,7 @@ function achbotBroadcastActionProgressRows(mysqli_result $res,string $txt,int $p
         $subject=achbotMessage('fsdisplay.dispatch_id',['id'=>$row['broadcast_id']]).' — ';
         $group=$row['parent_id']===null?achbotMessage('broadcast.auto.unavailable'):achbotBroadcastJobLabel($row);
         $summary=achbotMessage('broadcast.routes.pm_noop.txt.2fbdb8a0e8',['jid'=>$jid,'actFa'=>$actFa,
-            'stFa'=>$stFa,'offx'=>$offx==='0'?achbotMessage('fsdisplay.no_claimed_row'):$offx,'okc'=>$okc,'failc'=>$failc]);
+            'stFa'=>$stFa,'offx'=>$offx==='0'?achbotMessage('fsdisplay.no_claimed_row'):$offx,'okc'=>$okc,'failc'=>$failc],['actFa','stFa']);
         if ((int)($row['unknown_markup_cnt']??0)>0)
             $summary=achbotCompose($summary,achbotMessage('broadcast.cta.skipped_unknown',['count'=>(int)$row['unknown_markup_cnt']]),"\n");
         $items[]=[$summary,$subject,$title,$icons,$group];
@@ -355,7 +355,7 @@ if(preg_match('/^jobCreate_(pin|unpin|delete)_(\d+)$/', $data, $m) && ($from_id 
 
     $actFa=\AchBot\Presentation\Labels\broadcastAction($action);
  
-    editText($message_id, \achbotMessage('broadcast.routes.pm_noop.message.97dfcd54fa', ['jobId' => $jobId, 'actFa' => $actFa, 'bid' => $bid]), json_encode([
+    editText($message_id, \achbotMessage('broadcast.routes.pm_noop.message.97dfcd54fa', ['jobId' => $jobId, 'actFa' => $actFa, 'bid' => $bid],['actFa']), json_encode([
         'inline_keyboard'=>[ 
             [['text'=>\achbotMessage('broadcast.routes.pin_manage_all.button.adbdd32809'),'callback_data'=>"jobsStatusBid_{$bid}_0"]],
             [['text'=>\achbotMessage('legacy_buttons.back_button'),'callback_data'=>"pinManageSelect_$bid"]],

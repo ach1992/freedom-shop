@@ -95,7 +95,7 @@ function achbotMessageActions(mysqli $connection): void {
         $claimed=true;
         if ($offset==='0' && $job['first_state']===1)
             achbotJobNotice('message_action',$jobId,'started',achbotMessage('jobs.message_actions.button.5d55dfe1f8',
-                ['bc_jobId'=>$jobId,'action'=>\AchBot\Presentation\Labels\broadcastAction($action),'broadcastId'=>$broadcastId]));
+                ['bc_jobId'=>$jobId,'action'=>\AchBot\Presentation\Labels\broadcastAction($action),'broadcastId'=>$broadcastId],['action']));
 
         $sendType='text';
         if ($action==='edit') {
@@ -119,7 +119,7 @@ function achbotMessageActions(mysqli $connection): void {
             $claimed=false;
             if ($completed) {
                 $body=achbotMessage('jobs.message_actions.button.8ece62920c',
-                    ['bc_jobId'=>$jobId,'action'=>\AchBot\Presentation\Labels\broadcastAction($action),'broadcastId'=>$broadcastId]);
+                    ['bc_jobId'=>$jobId,'action'=>\AchBot\Presentation\Labels\broadcastAction($action),'broadcastId'=>$broadcastId],['action']);
                 try {
                     $counts=achbotProviderRow($connection,'SELECT ok_cnt,fail_cnt,unknown_markup_cnt FROM bc_jobs WHERE id=?','i',[$jobId]);
                     if ($counts) {
@@ -175,6 +175,11 @@ function achbotMessageActions(mysqli $connection): void {
                         :bot('editMessageCaption',['chat_id'=>$uid,'message_id'=>$mid,
                             'caption'=>(string)$job['new_html'],'reply_markup'=>$markup,'parse_mode'=>'HTML']),
                 };
+                // A no-op confirms the wire keyboard. Save resolved IDs or
+                // Unicode fallback, never the internal frozen icon hint.
+                if ($replacement!==null && \AchBot\Telegram\Response\isEditNoop($res))
+                    $replacement=\AchBot\Telegram\Presentation\Authored::project(['reply_markup'=>$replacement],
+                        empty($GLOBALS['achbotTelegramDiagnosticContext']['ordinary_sent']),true)['reply_markup'];
             } catch (Throwable $error) {
                 error_log('achbot_message_action_dispatch_exception job_id='.$jobId.' row_id='.$next.
                     ' class='.get_class($error).' code='.(int)$error->getCode());

@@ -302,6 +302,10 @@ case 'method_policy_admin':
 case 'phone':
     require $root.'/src/Finance/Routes/PhoneAssurance.php';break;
 case 'profile':
+    if (!empty($spec['missing_username'])) {
+        unset($update->callback_query->from->username);
+        require $root.'/src/Telegram/UpdateBindings.php';
+    }
     eval(fixtureSection('if($data=="myInfo"){', "if ((\$achbotV8Result = require __DIR__ . '/src/Finance/Routes/WalletTransfer.php')"));break;
 case 'agent_info':
     require_once $root.'/settings/jdf.php';

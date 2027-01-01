@@ -307,6 +307,8 @@ function achbotPromotionDraftApplyLocked(mysqli $db,int $actor,int $primary,stri
     if ($draft['mode']==='segment') {
         $s=achbotSegmentWriteLocked($db,$actor,$primary,$draft['id'],$draft['revision'],$draft['title'],$draft['definition'],$now);
         $id=$s['id'];
+        if (isset($draft['emoji']['title']))
+            \AchBot\Telegram\Presentation\Authored::store($db,'segment',$id,'title',$draft['emoji']['title']);
     } else {
         $source=hash('sha256','promotion_draft_source:'.$key.':'.$row['revision']);
         $input=hash('sha256','promotion_draft_input:'.$key.':'.$row['revision']);

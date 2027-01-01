@@ -61,6 +61,18 @@ function singleSpan(string|array|RichLabel $value): ?string {
     return is_string($value)?$value:null;
 }
 
+/** Use a one-line handle as the alignment guide for names and short
+ * statuses. Measure the original text, including any managed emoji.
+ * This only changes alignment. Never truncate a value to make it fit. */
+function compactValue(string|array $value): bool {
+    if (is_array($value)) {
+        $text='';
+        foreach ($value as $part) $text.=$part instanceof RichLabel?$part->text:$part;
+        $value=$text;
+    }
+    return !preg_match('/\R/u',$value) && mb_strwidth($value,'UTF-8')<=32;
+}
+
 function cell(string|array|RichLabel $value,bool $short=false): array {
     $plain=singleSpan($value);
     $ltr=$short && is_string($plain) && preg_match('/\A[ -~\x{00A0}]+\z/u',$plain);

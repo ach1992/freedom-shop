@@ -97,10 +97,15 @@ function getOrderTrafficInfo($serverType, $server_id, $remark, ?object $provenRe
     $result['enable']=$observed['enabled'];$result['status']=$observed['status'];
     $result['expire']=$observed['expire'];
     $result['actionable']=in_array($observed['status'],['active','disabled','expired','limited'],true);
-    $result['leftgb']=$observed['remaining']===null?
-        \achbotMessage('subscription.account_deletion.no_dont_delete.text.5e6ee5eaa1'):
-        \achbotMessage('subscription.account_details.remaining_traffic',[
-            'remaining_gib'=>round($observed['remaining']/1073741824,2)]);
+    $remaining=$observed['remaining'];
+    if ($remaining===null)
+        $result['leftgb']=\achbotMessage('subscription.account_deletion.no_dont_delete.text.5e6ee5eaa1');
+    else {
+        $gib=round($remaining/1073741824,2);
+        $result['leftgb']=$remaining>0 && $gib==0
+            ?\AchBot\Subscription\Presentation\formatTraffic($remaining)
+            :\achbotMessage('subscription.account_details.remaining_traffic',['remaining_gib'=>$gib]);
+    }
     return $result;
 }
 
@@ -272,16 +277,12 @@ function prepareOrderDetail(\mysqli $db,array $order,array $botState,?object $pr
     $customer=null;
     if ($customerView && ($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true) {
         $customer=[
-            'status'=>$enableText,'login'=>(string)$remark,
+            'status'=>$enableText,'login'=>(string)$remark,'auto_renew'=>($order['autoRenew']??'off')==='on',
             'service'=>Authored::rich($service,$serverIcons),'category'=>Authored::rich($category,$categoryIcons),
             'plan'=>Authored::rich($planName,$planIcons),
-            'primary'=>$presentation['subscription_url']??'',
-            'backups'=>$presentation['visible_backups']??[],
-            'configs'=>$presentation['links']??[],
-            'notice'=>$presentation['notice_html'],
             'plan_warning'=>!$planActions['certain'] && !$uncertain,
             'change_hint'=>$canChangePlan,
-        ];
+        ]+\AchBot\Subscription\Presentation\visibleCredentials($presentation);
     }
     $msg = \AchBot\Subscription\Presentation\fitMessage($presentation,
         static function(array $p) use ($enableText,$remark,$serverType,$uncertain,$planActions,$factHtml,$planHtml): string {

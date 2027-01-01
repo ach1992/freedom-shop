@@ -207,6 +207,13 @@ function editText($id,$text,$keys=null,...$rest){
 }
 require_once $root.'/src/Subscription/Delivery.php';
 require_once $root.'/src/Subscription/AccountDetails.php';
+// Real provider observations distinguish tiny positive remainders from zero.
+foreach ([0=>'0 GB',1=>'1 بایت',1024=>'1 کیلوبایت',1048576=>'1 مگابایت',1073741824=>'1 GB'] as $left=>$label) {
+    $remote=(object)['username'=>'fixture','status'=>'active','expire'=>null,
+        'data_limit'=>1073741824,'used_traffic'=>1073741824-$left];
+    $traffic=AchBot\Subscription\AccountDetails\getOrderTrafficInfo('pasarguard',2,'fixture',$remote);
+    equal($traffic['leftgb'],$label,'positive_remaining_'.$left);
+}
 // Duration boundaries use verified snapshots and never round up or guess.
 $clock=1800000000;
 $verified=['found'=>true,'uncertain'=>false,'status'=>'active'];
@@ -311,6 +318,44 @@ $render=static function(array $policy=[],array $backups=[],?array $links=null) u
     foreach ($parts as $part) verify(achbotDeliveryPartValid($part),'valid immutable part');
     return json_decode(json_encode($parts,JSON_THROW_ON_ERROR),true,flags:JSON_THROW_ON_ERROR);
 };
+// The same visible record must identify each reopened config. The
+// independent QR collection may carry a different name for the same URI.
+$reopen=static function(array $policy,array $links,array $backups=[]) use($mainUrl,$detail,$pair) {
+    $p=present('pasarguard',['subscription_url'=>$mainUrl,'backup_urls'=>$backups,'links'=>$links],[],
+        ['policy'=>['view'=>$policy]]);
+    $view=array_replace($detail['customer'],AchBot\Subscription\Presentation\visibleCredentials($p));
+    [$blocks]=AchBot\Presentation\Customer\subscription($view,[$pair,$pair,[['text'=>'Back','callback_data'=>'mainMenu']]]);
+    return [$p,$blocks];
+};
+$cfgOnly=['show_subscription'=>false];
+[$selected,$shown]=$reopen($cfgOnly+['names'=>['Second','Chosen']],[
+    ['uri'=>$first,'name'=>'Excluded'],['uri'=>$first,'name'=>'Chosen'],$long]);
+equal($selected['qr_config_names'][$first],'Excluded','QR identity remains independent');
+equal($selected['config_names'],['Second','Chosen'],'names match selector order');
+equal(array_column($shown,'type'),['table','table'],'direct on reopen');
+$cells=$shown[1]['cells'];
+equal(array_column(array_column($cells,0),'align'),['right','left','left','left','left'],'left names and values');
+equal($cells[1][0]['text'][1]['text'][1],'Second','first chosen display name');
+equal($cells[2][0]['text'][1],['type'=>'code','text'=>$long],'long value intact');
+equal($cells[3][0]['text'][1]['text'][1],'Chosen','use selected name only');
+equal($cells[4][0]['text'][1]['button']['copy_text']['text'],$first,'original config URI');
+$mapped=AchBot\Telegram\Presentation\prepare('sendRichMessage',['rich_message'=>['blocks'=>$shown]]);
+equal(substr_count(json_encode($mapped),'"custom_emoji_id":"1001"'),2,'generic location markers on reopen');
+[$unsafe,$literal]=$reopen($cfgOnly,[$first,'ss://unnamed','ss://unsafe#%0Ainvalid']);
+equal($unsafe['config_names'],['Germany','',''],'omit unnamed and unsafe labels');
+equal(count($literal[1]['cells']),5,'no empty label rows');
+[$removed,$suppressed]=$reopen($cfgOnly+['show_configs'=>false],[$first]);
+equal($removed['config_names'],[],'hidden names omitted');
+equal(count($suppressed),1,'hidden QR selection never enters details');
+[$onlyBackup,$available]=$reopen($cfgOnly,[],[$aux]);
+equal($onlyBackup['notice_html'],'','backup alone is usable');
+equal(array_column($available,'type'),['table','buttons','details'],'one available shortcut');
+[$over,$before]=$reopen($cfgOnly,array_map(static fn($i)=>'ss://'.str_repeat('z',1500).'#'.$i,[1,2,3,4]));
+equal($over['notice_html'],'','no advice to use hidden link');
+equal(count($before[1]['cells']),7,'snapshot before ordinary budget');
+fitMessage($over,$compose);
+equal($over['notice_html'],'','overflow never restores hidden-link advice');
+equal($over['config_names'],['1','2'],'clip names together with credential records');
 [$qr,$copy]=$render([],[$aux]);
 equal($qr['qr'],$mainUrl,'subscription QR uses original bytes');
 equal($qr['caption'],achbotMessage('delivery.qr_subscription'),'subscription QR caption');

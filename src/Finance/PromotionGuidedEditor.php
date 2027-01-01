@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+use AchBot\Telegram\Presentation\Authored;
 require_once __DIR__.'/../Presentation/Text.php';
 require_once __DIR__.'/../Presentation/ConditionTree.php';
 require_once __DIR__.'/../Presentation/AdminRich.php';
@@ -310,7 +311,17 @@ function achbotAudienceProjectionReferenceLine(int $id,?string $title,?bool $ava
     if ($title!==null && $available===false) $label.=' — '.achbotMessage('payment.promotions.preview_unavailable_reference');
     return \AchBot\Presentation\Text\namedReference($id,$label);
 }
-function achbotAudienceProjectionIds(mysqli $db,string $field,array $ids,bool $exact=false): array {
+/** Live editor references only. Preserve the ID, status and any literal
+ * fallback (in particular a promotion hash) outside the managed title. */
+function achbotAudienceRichReference(string $field,int $id,?string $title,?bool $available=null,bool $exact=false): string|array {
+    $kind=match($field) {
+        'segments'=>'segment','servers'=>'server','plans'=>'plan','categories'=>'category',default=>null
+    };
+    if ($kind===null || $title===null) return achbotAudienceProjectionReferenceLine($id,$title,$available,$exact);
+    $suffix=$available===false?' — '.achbotMessage('payment.promotions.preview_unavailable_reference'):'';
+    return Authored::display($title,Authored::get($kind,$id),\AchBot\Presentation\Text\namedReference($id,''),$suffix);
+}
+function achbotAudienceProjectionIds(mysqli $db,string $field,array $ids,bool $exact=false,bool $rich=false): array {
     if ($field==='users') return array_map('strval',$ids);
     [$table,$id,$name,$predicate]=achbotPromoGuideListSpec($field);
     $lines=[];
@@ -318,8 +329,12 @@ function achbotAudienceProjectionIds(mysqli $db,string $field,array $ids,bool $e
         $q=achbotProviderStatement($db,"SELECT $id AS id,$name AS label".($exact?",($predicate) AS available":"")." FROM $table WHERE $id IN (".implode(',',array_fill(0,count($chunk),'?')).')',
             str_repeat('i',count($chunk)),$chunk);
         $found=[];foreach ($q->get_result()->fetch_all(MYSQLI_ASSOC) as $row) $found[(int)$row['id']]=$row;$q->close();
-        foreach ($chunk as $value) $lines[]=achbotAudienceProjectionReferenceLine($value,$found[$value]['label']??null,
-            $exact && isset($found[$value])?(int)$found[$value]['available']===1:null,$exact);
+        foreach ($chunk as $value) {
+            $title=$found[$value]['label']??null;
+            $available=$exact && isset($found[$value])?(int)$found[$value]['available']===1:null;
+            $lines[]=$rich?achbotAudienceRichReference($field,$value,$title,$available,$exact):
+                achbotAudienceProjectionReferenceLine($value,$title,$available,$exact);
+        }
     }
     return $lines;
 }
@@ -337,7 +352,7 @@ function achbotPromoGuideScopeLabel(string $field): string {
 function achbotPromoGuideGroupMeaning(string $kind): string {
     return $kind==='all'?achbotMessage('payment.promotions.group_all_help'):achbotMessage('payment.promotions.group_any_help');
 }
-function achbotAudienceProjectionLines(mysqli $db,array $node,string $prefix='',bool $operators=false,bool $compactUsers=false,?array &$details=null,?callable $labeler=null): array {
+function achbotAudienceProjectionLines(mysqli $db,array $node,string $prefix='',bool $operators=false,bool $compactUsers=false,?array &$details=null,?callable $labeler=null,bool $rich=false): array {
     if ($node['kind']==='segment_frozen') $node=$node['root'];
     $kind=$node['kind'];
     $indent=\AchBot\Presentation\AdminRich\conditionIndent($prefix);
@@ -349,7 +364,7 @@ function achbotAudienceProjectionLines(mysqli $db,array $node,string $prefix='',
     $lines=[$label];
     if (in_array($kind,['all','any'],true) && !$node['conditions']) $lines[]=achbotMessage('payment.promotions.group_empty_help');
     foreach (achbotConditionTreeChildren($node,$prefix) as $coordinate=>$child)
-        array_push($lines,...achbotAudienceProjectionLines($db,$child,$coordinate,$operators,$compactUsers,$details,$labeler));
+        array_push($lines,...achbotAudienceProjectionLines($db,$child,$coordinate,$operators,$compactUsers,$details,$labeler,$rich));
     if ($kind==='users') {
         $ids=array_values($node['ids']);
         if ($compactUsers || $details!==null) {
@@ -362,13 +377,15 @@ function achbotAudienceProjectionLines(mysqli $db,array $node,string $prefix='',
     }
     foreach (['rules','broadcasts','segments'] as $field) if (isset($node[$field])) {
         $lines[]=$indent.achbotPromoGuideScopeLabel($field);
-        foreach (achbotAudienceProjectionIds($db,$field,$node[$field],$operators) as $line) $lines[]=$indent.'  '.$line;
+        foreach (achbotAudienceProjectionIds($db,$field,$node[$field],$operators,$rich) as $line)
+            $lines[]=\AchBot\Presentation\AdminRich\joinText('',[$indent.'  ',$line]);
     }
     if (!empty($node['scope'])) {
         $lines[]=$indent.achbotMessage('phone_admin.scope_and');
         foreach ($node['scope'] as $field=>$ids) {
             $lines[]=$indent.achbotPromoGuideScopeLabel($field);
-            foreach (achbotAudienceProjectionIds($db,$field,$ids,$operators) as $line) $lines[]=$indent.'  '.$line;
+            foreach (achbotAudienceProjectionIds($db,$field,$ids,$operators,$rich) as $line)
+                $lines[]=\AchBot\Presentation\AdminRich\joinText('',[$indent.'  ',$line]);
         }
     }
     return $lines;
@@ -443,9 +460,9 @@ function achbotPromoGuideCheckOutcome(mysqli $db,int $rowId,int $now,callable $r
     if ($groups) {
         $out['lines'][]=achbotMessage('payment.promotions.segments');
         foreach ($groups as $group) {
-            $label=achbotAudienceProjectionReferenceLine($group['id'],$group['title'],$group['available'],true);
+            $label=achbotAudienceRichReference('segments',$group['id'],$group['title'],$group['available'],true);
             $matched=$group['available']?achbotAudienceMatchFact($db,$rowId,$group['definition'],$now):null;
-            $out['lines'][]=$label.' — '.achbotPromoGuideCheckResult($matched);
+            $out['lines'][]=\AchBot\Presentation\AdminRich\joinText(' — ',[$label,achbotPromoGuideCheckResult($matched)]);
         }
     }
     return $out;
@@ -684,7 +701,7 @@ function achbotPromoGuideCommercialSettings(mysqli $db,array $e,array $fields,ar
             $ids=achbotPromoGuideScopeIds($d,$f);
             $lines=$ids===null?[achbotPromoGuideCommercialAllLabel($f)]:
                 ($ids?array_merge([achbotMessage('payment.promotions.guide_selected_count',['count'=>count($ids)])],
-                    achbotAudienceProjectionIds($db,$f,$ids,true)):[achbotMessage('payment.promotions.guide_no_selection')]);
+                    achbotAudienceProjectionIds($db,$f,$ids,true,true)):[achbotMessage('payment.promotions.guide_no_selection')]);
         } elseif ($f==='routes') {
             $labels=achbotPromoGuideRoutes(true);
             $lines=array_map(static fn($route)=>$labels[$route],$d['config']['routes']);
@@ -938,7 +955,7 @@ function achbotPromoGuideView(mysqli $db,array $e): array {
                     $details=[];
                     $projection[]=['heading'=>achbotMessage('payment.promotions.wallet_retained_conditions'),
                         'lines'=>$required===null?[achbotMessage('payment.promotions.check_unknown')]:
-                            achbotAudienceProjectionLines($db,$required,'',true,true,$details)];
+                            achbotAudienceProjectionLines($db,$required,'',true,true,$details,rich:true)];
                     array_push($projection,...achbotAudienceIdDetailSections($details));
                 }
                 return achbotPromoGuideCommercialRich($e,$projection,$rows);

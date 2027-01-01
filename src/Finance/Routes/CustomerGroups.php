@@ -115,7 +115,7 @@ function achbotGroupRouteConfirm(array $cached,array $e,int $now): void {
     achbotPromotionEmit(achbotGroupViewText(achbotMessage($e['draft']['id']===null?'payment.customer_groups.created':'payment.customer_groups.updated'),$lines,[
         [achbotPromotionButton(achbotMessage('payment.customer_groups.view'),'promoView_segment_'.$id)],
         [achbotPromotionButton(achbotMessage('payment.customer_groups.back'),'promoBack_'.$nav['token'])]
-    ],[0=>[]]),true);
+    ],[0=>achbotGroupDraftTitleIcons($e['draft'])]),true);
 }
 function achbotGroupRouteDraft(array $cached,array $e,string $action,?string $input,int $now): void {
     global $connection,$from_id,$admin;
@@ -222,7 +222,7 @@ function achbotGroupRouteSession(array $cached,array $e,string $action,?string $
             if (trim($input)===''||!mb_check_encoding($input,'UTF-8')) throw new InvalidArgumentException('promotion_search');
             achbotGroupListReset($e['members'],trim($input));$e['screen']='members';
         } else {
-            achbotGroupWorkingInput($e,$input,$now);
+            achbotGroupWorkingInput($e,$input,$now,$GLOBALS['update']->message??null);
             if ($screen==='name') unset($e['initial_name'],$e['similar_name']);
         }
     } elseif ($screen==='home'&&!$read&&$action==='save') {

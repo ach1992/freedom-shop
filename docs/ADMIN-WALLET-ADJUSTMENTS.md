@@ -35,11 +35,25 @@ Do not reset it to bypass replay checks. If Telegram's documented update-ID
 epoch restarts and current monotonic evidence cannot authorize an input,
 reconcile that exact instance and actor; no guessed history reset.
 
-Lock affected users deterministically, verify sufficient sender funds and
-recipient range. The original transfer has two atomic ledger legs and
-original audit evidence; neither can commit without the other. Incoming
-credit can reduce existing recipient debt. A duplicate original command
-returns the original result, not another movement.
+Show the recipient's numeric ID and sender balance before amount entry.
+Entering an amount prepares a private review with that ID, amount, projected
+balance and a 10-minute confirmation window. Do not disclose a name. The
+green Confirm and red Cancel actions are bound to that exact review. Only
+Confirm can authorize a transfer. Verify the private actor, source bot,
+original button and newer source IDs, then lock both users in deterministic
+order. Recheck both original row identities, editor and cursor, sufficient
+funds and recipient range. At 10 minutes or after any sender balance change,
+discard the review and offer a fresh start. Compare the sender's latest
+ledger ID as well, so returning to the same balance cannot revive consent.
+Cancel, Home, a verified return to Profile (including Back on an older
+message), navigation to a current menu destination and replacement retire
+consent without a movement. An expired review can still be cancelled.
+
+Use the final callback update and message as the transfer source.
+Both ledger legs and the original audit evidence commit together. Incoming
+credit can reduce existing recipient debt. A duplicate confirmation cannot move money
+or issue another success notice. Keep the verified recipient ID in the
+sender's receipt.
 
 ## Finality and recovery
 

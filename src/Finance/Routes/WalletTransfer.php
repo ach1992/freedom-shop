@@ -4,6 +4,11 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     http_response_code(404);
     exit;
 }
+use AchBot\Presentation\Customer;
+use AchBot\Presentation\CustomerLayout;
+use AchBot\Telegram\Conversation;
+use AchBot\Telegram\Presentation\RichLabel;
+
 require_once __DIR__ . '/../../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
 
 
@@ -17,9 +22,44 @@ function achbotWalletTransferRestart(bool $unavailable = false): void
     sendMessage($unavailable
         ? \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.message.1286cd29ed')
         : \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.message.03d3c27bc2'),
-        json_encode(['inline_keyboard'=>[[[
-            'text'=>\achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.button.79f89c9b92'), 'callback_data'=>'transferMyWallet'
-        ]]]], JSON_UNESCAPED_UNICODE), 'HTML');
+        json_encode(['inline_keyboard'=>[[\achbotInlineButton(
+            \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.button.79f89c9b92'),'transferMyWallet'
+        )]]], JSON_UNESCAPED_UNICODE), 'HTML');
+}
+
+/** Both representations use the same verified numeric facts and actions. */
+function achbotWalletTransferPrompt(int $actor,int $recipient,int $balance,?array $review=null): void
+{
+    $money=static fn(int $value):string=>number_format($value).\achbotMessage('labels.currency_toman_suffix');
+    $facts=[[\achbotMessage('wallet.transfer.recipient'),(string)$recipient]];
+    $keys=null;
+    $lines=[];
+    if ($review===null) {
+        $facts[]=[\achbotMessage('customer_views.balance'),$money($balance)];
+        $lines[]=\achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.message.8bd13292ba');
+        $lines[]=\achbotMessage('wallet.transfer.next');
+    } else {
+        $facts[]=[\achbotMessage('wallet.transfer.amount'),$money($review['amount'])];
+        $facts[]=[\achbotMessage('wallet.transfer.projected'),$money($balance-$review['amount'])];
+        $lines[]=\achbotMessage('wallet.transfer.window',['minutes'=>ACHBOT_TRANSFER_CONFIRM_MINUTES]);
+        $keys=json_encode(['inline_keyboard'=>[[
+            \achbotInlineButton(\achbotMessage('wallet.transfer.confirm'),'wt_y_'.$review['tag'])+['style'=>'success'],
+            \achbotInlineButton(\achbotMessage('legacy_buttons.cancel'),'wt_n_'.$review['tag'])+['style'=>'danger'],
+        ]]],JSON_THROW_ON_ERROR);
+    }
+    if (($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true) {
+        require_once __DIR__.'/../../Presentation/Customer.php';
+        $rows=[];
+        foreach ($facts as $i=>[$label,$value])
+            $rows[]=[$label,$i===0?\AchBot\Presentation\AdminRich\copyValue($value):CustomerLayout\quantity($value),true];
+        $blocks=[Customer\facts($rows)];
+        foreach ($lines as $line) $blocks[]=CustomerLayout\line(new RichLabel($line));
+        if (Customer\deliver([$blocks,$keys,'skip_entity_detection'=>true],$actor,null)!==null) return;
+    }
+    $parts=[];
+    foreach ($facts as $i=>[$label,$value])
+        $parts[]=\achbotCompose($label,' — ',$i===0?"<code>$value</code>":"<b>$value</b>");
+    sendMessage(\AchBot\Telegram\Presentation\CatalogOffsets::join("\n",array_merge($parts,$lines)),$keys,'HTML');
 }
 
 }
@@ -40,6 +80,26 @@ if ($data === 'transferMyWallet') {
 
 $transferStep=(string)$userInfo['step'];
 $pendingTransfer=achbotWalletTransferPending($transferStep);
+$transferDecision=is_string($data) && str_starts_with($data,'wt_');
+if ($transferDecision) {
+    $transferSource=achbotWalletTransferSource($update??null,$from_id??null,
+        $chat_id??null,$message_id??null,$data,'decision');
+    if (!$transferSource || ($pendingTransfer['stage']??null)!=='confirm' ||
+        !hash_equals($pendingTransfer['tag'],substr($data,5)) ||
+        $transferSource['update_id']<=$pendingTransfer['update_id'] ||
+        $transferSource['message_id']<=$pendingTransfer['message_id']) {
+        achbotWalletTransferRestart(); return;
+    }
+    if (str_starts_with($data,'wt_n_')) {
+        $closed=Conversation\transitionEditor($connection,(int)$from_id,$userInfo,update:$update);
+        if ($closed===null) { achbotWalletTransferRestart(); return; }
+        Conversation\retireTransientControls((int)$from_id,(int)$message_id);
+        \AchBot\Presentation\Home\navigate((int)$from_id,'reply',ordinary:\achbotMessage('labels.select_option'));
+        return;
+    }
+    $amount=$pendingTransfer['amount'];
+    $to_id=$pendingTransfer['recipient_id'];
+}
 if ($text != \achbotMessage('legacy_buttons.cancel') &&
     (($pendingTransfer['stage'] ?? null)==='recipient')) {
     $selection=achbotWalletTransferSource($update ?? null,$from_id ?? null,
@@ -56,19 +116,20 @@ if ($text != \achbotMessage('legacy_buttons.cancel') &&
     if ((int)$text===(int)$from_id) {
         sendMessage(\achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.message.9d368ab3bb'), null, 'HTML'); return;
     }
-    $status=achbotWalletTransferAdvance($connection,$selection,'select',(int)$text,$transferStep);
+    $status=achbotWalletTransferAdvance($connection,$selection,'select',(int)$text,$transferStep,$balanceAtSelection);
     if ($status==='ready')
-        sendMessage(\achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.message.8bd13292ba'), null, 'HTML');
+        achbotWalletTransferPrompt((int)$from_id,(int)$text,$balanceAtSelection);
     elseif ($status==='missing')
         sendMessage(\achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.message.71963e9012'), null, 'HTML');
     else achbotWalletTransferRestart($status==='review');
     return;
 }
 
-if ((str_starts_with($transferStep,'achbotTransferAmount:') ||
+$amountEntry=!$transferDecision && (str_starts_with($transferStep,'achbotTransferAmount:') ||
      str_starts_with($transferStep,'achbotTransferRecipient:') ||
      str_starts_with($transferStep,'tranfserUserAmount') ||
-     $transferStep==='transferMyWallet') && $text != \achbotMessage('legacy_buttons.cancel')) {
+     $transferStep==='transferMyWallet') && $text != \achbotMessage('legacy_buttons.cancel');
+if ($amountEntry) {
     if (($pendingTransfer['stage'] ?? null)!=='amount') {
         // All unversioned/old generations require an authenticated fresh start.
         achbotWalletTransferRestart(); exit;
@@ -99,17 +160,21 @@ if ((str_starts_with($transferStep,'achbotTransferAmount:') ||
         exit;
     }
 
-    $amountSource = achbotWalletTransferSource($update ?? null, $from_id ?? null,
+    $transferSource = achbotWalletTransferSource($update ?? null, $from_id ?? null,
         $chat_id ?? null, $message_id ?? null, $text, 'message');
-    if ($amountSource === null ||
-        $amountSource['update_id'] <= $pendingTransfer['selection_update_id'] ||
-        $amountSource['message_id'] <= $pendingTransfer['selection_message_id']) {
+    if ($transferSource === null ||
+        $transferSource['update_id'] <= $pendingTransfer['selection_update_id'] ||
+        $transferSource['message_id'] <= $pendingTransfer['selection_message_id']) {
         achbotWalletTransferRestart();
         exit;
     }
-    $transferUpdateId = $amountSource['update_id'];
-    $transferChatId = $amountSource['chat_id'];
-    $transferMessageId = $amountSource['message_id'];
+}
+
+// Leave ordinary navigation and typed Cancel to their existing owners.
+if ($amountEntry || $transferDecision) {
+    $transferUpdateId = $transferSource['update_id'];
+    $transferChatId = $transferSource['chat_id'];
+    $transferMessageId = $transferSource['message_id'];
 
     $transactionActive = false;
     $commitStarted = false;
@@ -127,10 +192,9 @@ if ((str_starts_with($transferStep,'achbotTransferAmount:') ||
         sort($userIds, SORT_NUMERIC);
         $locked = [];
         foreach ($userIds as $userId) {
-            // userid has only a NON-UNIQUE legacy index. Lock all matching
-            // records, reject ambiguity and bind monetary writes to the PK.
+            // Reject ambiguity even if the current unique index has drifted.
             $stmt = $connection->prepare(
-                "SELECT id,userid,name,username,wallet,step FROM users WHERE userid = ? FOR UPDATE"
+                "SELECT id,userid,wallet,step,temp FROM users WHERE userid = ? FOR UPDATE"
             );
             $stmt->bind_param("i", $userId);
             if ($stmt->execute() !== true) {
@@ -167,11 +231,17 @@ if ((str_starts_with($transferStep,'achbotTransferAmount:') ||
         }
 
         $transferCursor=achbotWalletTransferOwned($connection,$sender,$receiver,
-            $expectedStep,$amountSource);
+            $expectedStep,$transferSource);
 
         $sender_before = (int)$sender['wallet'];
         $receiver_before = (int)$receiver['wallet'];
-        if ($sender_before < $amount) {
+        $revision=achbotWalletTransferRevision($connection,(int)$from_id);
+        $now=time();
+        $expired=$transferDecision && ($now<$pendingTransfer['opened_at'] ||
+            $now-$pendingTransfer['opened_at']>=ACHBOT_TRANSFER_CONFIRM_MINUTES*60);
+        $invalidated=$transferDecision && ($expired || $sender_before!==$pendingTransfer['balance'] ||
+            $revision!==$pendingTransfer['revision']);
+        if (!$invalidated && $sender_before < $amount) {
             $connection->rollback();
             $transactionActive = false;
             sendMessage(\achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.message.bf9e4dcf22'), null, 'HTML');
@@ -179,59 +249,62 @@ if ((str_starts_with($transferStep,'achbotTransferAmount:') ||
         }
         // The original wallet is signed INT(11): incoming genuine credit may
         // reduce recipient debt but must never overflow the positive bound.
-        if ($receiver_before > 2147483647 - $amount) {
+        if (!$invalidated && $receiver_before > 2147483647 - $amount) {
             $connection->rollback();
             $transactionActive = false;
             sendMessage(\achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.message.8fb7125cfb'), null, 'HTML');
             exit;
         }
 
-        // Both users are already locked in stable userid order. The two
-        // shared ledger entries, original 005 evidence and step/cursor claim
-        // commit together; a replay or either-leg failure rolls back all.
-        $senderPk=(int)$sender['id'];
-        $senderUserId=(int)$from_id;
-        $sender_after=$sender_before-$amount;
-        $receiver_after=$receiver_before+$amount;
-        $credit=achbotWalletApplyLocked($connection,$to_id,'transfer',
-            (string)$transferUpdateId,2,$amount,$senderUserId);
-        $debit=achbotWalletApplyLocked($connection,$senderUserId,'transfer',
-            (string)$transferUpdateId,1,-$amount,$senderUserId);
-        if ($credit['replayed'] || $debit['replayed'] ||
-            $credit['before']!==$receiver_before || $credit['after']!==$receiver_after ||
-            $debit['before']!==$sender_before || $debit['after']!==$sender_after)
-            throw new RuntimeException('transfer_wallet_entry_conflict');
+        if (!$transferDecision || $invalidated) {
+            $step=$invalidated?'none':achbotWalletTransferReview(
+                $transferCursor['state'],$transferSource,$amount,$sender_before,$now,$revision);
+            Conversation\writeEditorLocked($connection,$sender,$step,null,$update);
+        } else {
+            // Both users are already locked in stable userid order. The two
+            // shared ledger entries, original 005 evidence and step/cursor claim
+            // commit together; a replay or either-leg failure rolls back all.
+            $senderPk=(int)$sender['id'];
+            $senderUserId=(int)$from_id;
+            $sender_after=$sender_before-$amount;
+            $receiver_after=$receiver_before+$amount;
+            $credit=achbotWalletApplyLocked($connection,$to_id,'transfer',
+                (string)$transferUpdateId,2,$amount,$senderUserId);
+            $debit=achbotWalletApplyLocked($connection,$senderUserId,'transfer',
+                (string)$transferUpdateId,1,-$amount,$senderUserId);
+            if ($credit['replayed'] || $debit['replayed'] ||
+                $credit['before']!==$receiver_before || $credit['after']!==$receiver_after ||
+                $debit['before']!==$sender_before || $debit['after']!==$sender_after)
+                throw new RuntimeException('transfer_wallet_entry_conflict');
 
-        $stmt=$connection->prepare("UPDATE users SET step='none'
-            WHERE id=? AND userid=? AND step=?");
-        $stmt->bind_param('iis',$senderPk,$senderUserId,$expectedStep);
-        $claimed=$stmt->execute() && $stmt->affected_rows===1;
-        $stmt->close();
-        if (!$claimed) throw new RuntimeException('transfer_sender_debit_claim_missing');
+            $stmt=$connection->prepare("UPDATE users SET step='none'
+                WHERE id=? AND userid=? AND step=?");
+            $stmt->bind_param('iis',$senderPk,$senderUserId,$expectedStep);
+            $claimed=$stmt->execute() && $stmt->affected_rows===1;
+            $stmt->close();
+            if (!$claimed) throw new RuntimeException('transfer_sender_debit_claim_missing');
 
-        // Both immutable legs commit WITH balances and the consumed step.
-        // A failure on either INSERT rolls all of them back.
-        achbotInsertTelegramWalletAdjustment($connection, 'transfer',
-            $transferUpdateId, 1, (int)$from_id, (int)$from_id,
-            $transferChatId, $transferMessageId, 'transfer_out', $amount,
-            $sender_before, $sender_after, 'wallet_transfer');
-        achbotInsertTelegramWalletAdjustment($connection, 'transfer',
-            $transferUpdateId, 2, (int)$from_id, $to_id,
-            $transferChatId, $transferMessageId, 'transfer_in', $amount,
-            $receiver_before, $receiver_after, 'wallet_transfer');
+            // Both immutable legs commit WITH balances and the consumed step.
+            // A failure on either INSERT rolls all of them back.
+            achbotInsertTelegramWalletAdjustment($connection, 'transfer',
+                $transferUpdateId, 1, (int)$from_id, (int)$from_id,
+                $transferChatId, $transferMessageId, 'transfer_out', $amount,
+                $sender_before, $sender_after, 'wallet_transfer');
+            achbotInsertTelegramWalletAdjustment($connection, 'transfer',
+                $transferUpdateId, 2, (int)$from_id, $to_id,
+                $transferChatId, $transferMessageId, 'transfer_in', $amount,
+                $receiver_before, $receiver_after, 'wallet_transfer');
 
-        // Keep replay ownership after users.step is consumed, including
-        // after later menu navigation/cancellation or a lost COMMIT reply.
-        achbotWalletTransferComplete($connection,$transferCursor,$amountSource);
-        require_once dirname(__DIR__).'/WalletReports.php';
-        achbotWalletReportStageLocked($connection,$credit['id'],(int)$admin);
-
-        $commitStarted = true;
-        // A false or lost COMMIT acknowledgement is NOT evidence of rollback.
-        if ($connection->commit() !== true) {
-            throw new RuntimeException('transfer_commit_unconfirmed');
+            // Keep replay ownership after users.step is consumed, including
+            // after later menu navigation/cancellation or a lost COMMIT reply.
+            achbotWalletTransferComplete($connection,$transferCursor,$transferSource);
+            require_once dirname(__DIR__).'/WalletReports.php';
+            achbotWalletReportStageLocked($connection,$credit['id'],(int)$admin);
         }
-        $transactionActive = false;
+        $commitStarted=true;
+        // A false or lost COMMIT acknowledgement is not evidence of rollback.
+        if (!$connection->commit()) throw new RuntimeException('transfer_commit_unconfirmed');
+        $transactionActive=false;
     } catch (Throwable $e) {
         $rollbackApi = 'not_called';
         $transactionOutcome = $commitStarted ? 'unknown' : 'not_started';
@@ -311,6 +384,16 @@ if ((str_starts_with($transferStep,'achbotTransferAmount:') ||
         exit;
     }
 
+    if (!$transferDecision) {
+        achbotWalletTransferPrompt((int)$from_id,$to_id,$sender_before,achbotWalletTransferPending($step));
+        return;
+    }
+    Conversation\retireTransientControls((int)$from_id,(int)$message_id);
+    if ($invalidated) {
+        achbotWalletTransferRestart();
+        return;
+    }
+
     // All notifications happen strictly AFTER the wallet transaction commits.
     // A failed Telegram request cannot roll back a completed banked transfer.
     $deliveryProblems = [];
@@ -326,22 +409,22 @@ if ((str_starts_with($transferStep,'achbotTransferAmount:') ||
         }
     };
 
-        // پیام برای مقصد
-        $sendTransferNotice(
-            \achbotCompose(\achbotMessage('wallet.admin_wallet.admin_wallet_report_result.customer.a5b15e454e'), number_format($amount), \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.text.ecbce64eed', ['from_id' => $from_id])),
-            null, null, $to_id, 'recipient'
-        );
+    // پیام برای مقصد
+    $sendTransferNotice(
+        \achbotCompose(\achbotMessage('wallet.admin_wallet.admin_wallet_report_result.customer.a5b15e454e'), number_format($amount), \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.text.ecbce64eed', ['from_id' => $from_id])),
+        null, null, $to_id, 'recipient'
+    );
 
-        // پیام برای مبدأ؛ قدم قبلاً در همان تراکنش مصرف شده است.
-        $sendTransferNotice(\achbotCompose(\achbotMessage('wallet.admin_wallet.admin_wallet_report_result.customer.a5b15e454e'), number_format($amount),
-            \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.text.8e5e1ee663')),
-            $removeKeyboard, null, $from_id, 'sender');
-        try {
-            if (!\AchBot\Presentation\Home\navigate((int)$from_id,ordinary:\achbotMessage('labels.select_option')))
-                $deliveryProblems[]='sender_menu';
-        } catch (Throwable $noticeError) {
+    // پیام برای مبدأ؛ قدم قبلاً در همان تراکنش مصرف شده است.
+    $sendTransferNotice(\achbotCompose(\achbotMessage('wallet.admin_wallet.admin_wallet_report_result.customer.a5b15e454e'), number_format($amount),
+        \achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.text.8e5e1ee663',['recipient'=>$to_id])),
+        $removeKeyboard, null, $from_id, 'sender');
+    try {
+        if (!\AchBot\Presentation\Home\navigate((int)$from_id,ordinary:\achbotMessage('labels.select_option')))
             $deliveryProblems[]='sender_menu';
-        }
+    } catch (Throwable $noticeError) {
+        $deliveryProblems[]='sender_menu';
+    }
 
     // A committed transfer is never undone because an outbound Telegram
     // notification failed. Surface precise destination-level diagnostics
@@ -372,5 +455,5 @@ if ((str_starts_with($transferStep,'achbotTransferAmount:') ||
                 . "roles={$failedRoles} committed=yes");
         }
     }
+    return;
 }
-

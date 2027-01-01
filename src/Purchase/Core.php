@@ -418,19 +418,38 @@ function achbotPurchaseCardMoney(int $amount): string {
 function achbotPurchaseCardSections(array $sections): string {
     return CatalogOffsets::join("\n\n",array_filter($sections,static fn($s)=>$s!==''));
 }
+/**
+ * Unit grants are per subscription. Compare the original and effective
+ * dimensions of the same verified quote, including fractional base plans.
+ * Zero is unlimited only on an actual renewal, never a missing add-on.
+ */
 function achbotPurchaseCardUnits(array $base,array $total,bool $checkout=false): array {
-    $units=[];$gifts=[];
+    $units=[];$gifts=[];$comparison=[];
+    $compare=$checkout && ($total['volume']!==$base['volume'] || $total['days']!==$base['days']);
     foreach (['volume','days'] as $field) {
         $value=$total[$field];$original=$base[$field];
-        if ($value===null || $original===null || ($value===0 && $original===0)) continue;
+        if ($value===null || $original===null) continue;
+        $unlimited=$field==='volume' && $original===0 && $value===0 &&
+            ($total['kind']??null)==='RENEW' && ($total['order_id']??0)>0;
+        if ($value===0 && $original===0 && !$unlimited) continue;
+        $final=$unlimited?achbotMessage('subscription.account_deletion.no_dont_delete.text.5e6ee5eaa1'):achbotUnitLabel($value,$field);
+        $bonus=achbotUnitWholeDelta($value,$original,$field);
+        if ($compare) {
+            $comparison[$field]=[
+                'base'=>$unlimited?$final:($original===0?'—':achbotUnitLabel($original,$field)),
+                'gift'=>$bonus>0?achbotUnitLabel($bonus,$field):'—',
+                'final'=>$final,
+            ];
+            $final=achbotMessage('payment.discounts.units_comparison',$comparison[$field]);
+        } elseif ($bonus>0) {
+            $gifts[]=$field==='volume'?achbotMessageHtml('purchase.catalogue.offer_volume',['volume'=>$bonus]):
+                achbotMessageHtml('purchase.catalogue.offer_days',['days'=>$bonus]);
+        }
         $units[]=achbotMessageHtml($checkout?
             ($field==='volume'?'payment.discounts.card_base_volume':'payment.discounts.card_base_days'):
-            ($field==='volume'?'purchase.catalogue.detail_volume':'purchase.catalogue.detail_days'),['total'=>achbotUnitLabel($value,$field)]);
-        $bonus=achbotUnitWholeDelta($value,$original,$field);
-        if ($bonus>0)
-            $gifts[]=($field==='volume'?achbotMessageHtml('purchase.catalogue.offer_volume',['volume'=>$bonus]):achbotMessageHtml('purchase.catalogue.offer_days',['days'=>$bonus]));
+            ($field==='volume'?'purchase.catalogue.detail_volume':'purchase.catalogue.detail_days'),['total'=>$final]);
     }
-    return [CatalogOffsets::join("\n",$units),CatalogOffsets::join("\n",$gifts)];
+    return [CatalogOffsets::join("\n",$units),CatalogOffsets::join("\n",$gifts),$comparison];
 }
 /** Join optional literal descriptions once; a checkout reserves its fixed facts
  * and action guidance before fitting the optional text to Telegram's budget. */

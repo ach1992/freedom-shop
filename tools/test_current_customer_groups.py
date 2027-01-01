@@ -437,6 +437,56 @@ def verify_groups():
         assert_unchanged(before)
         r=tap(r,'confirm')
         assert json.loads(sql("SELECT definition FROM customer_segments WHERE title='Nested group fixture'"))=={'kind':'segment_ref','segments':[existing]}
+        # Bind explicit choices to one reviewed name only. A plain edit of
+        # the identical Unicode text must clear them without a member delta.
+        label='🎁 <Premium> 🎁'
+        key=f'emoji:segment:{existing}:title'
+        def saved_name_icons():return sql(f"SELECT value FROM setting WHERE type='{key}'")
+        def edit_name():return tap(run(callback=f'promoEdit_segment_{existing}'),'name')
+        old_definition=sql(f'SELECT definition FROM customer_segments WHERE id={existing}')
+        edit_name()
+        r=run(text=label,entities=[dict(type='custom_emoji',offset=0,length=2,custom_emoji_id='901'),
+                                   dict(type='custom_emoji',offset=13,length=2,custom_emoji_id='902')])
+        choices=state()['draft']['emoji']['title']
+        assert choices['icons']=={'0':'901','15':'902'},choices
+        saved=state()['working_key']
+        r=tap(r,'save')
+        assert not saved_name_icons()
+        r=tap(run(callback='promoGroupDrafts'),'draft_'+saved)
+        assert '<tg-emoji emoji-id="902">' in str(r['events'])
+        r=tap(r,'resume','preview')
+        assert not saved_name_icons() and label in body(r)
+        assert state()['preview']['stats']['added']==state()['preview']['stats']['removed']==0
+        r=tap(r,'members')
+        assert '<tg-emoji emoji-id="901">' in str(r['events']) and '&lt;Premium&gt;' in str(r['events'])
+        r=tap(r,'back')
+        # A rejected metadata write must roll back the title, revision and receipt.
+        before=no_writes()
+        sql("CREATE TRIGGER reject_group_icon BEFORE INSERT ON setting FOR EACH ROW SIGNAL SQLSTATE '45000'")
+        try:
+            tap(r,'confirm')
+            assert_unchanged(before)
+            assert not saved_name_icons()
+        finally:
+            sql('DROP TRIGGER reject_group_icon')
+        r=tap(r,'confirm')
+        assert '<tg-emoji emoji-id="902">' in str(r['events'])
+        assert json.loads(saved_name_icons())==choices
+        assert sql(f'SELECT title FROM customer_segments WHERE id={existing}')==label
+        r=run(callback=f'promoGroupMembers_{existing}')
+        assert '<tg-emoji emoji-id="901">' in str(r['events'])
+        r=tap(r,'back')
+        nested=sql("SELECT id FROM customer_segments WHERE title='Nested group fixture'")
+        assert label in body(run(callback=f'promoView_segment_{nested}'))
+        r=run(callback=f'promoGroupSimilar_{existing}')
+        assert '<tg-emoji emoji-id="902">' in str(r['events']) and '&lt;Premium&gt;' in str(r['events'])
+        r=tap(r,'back')
+        edit_name()
+        r=tap(submit(label),'preview')
+        assert json.loads(saved_name_icons())==choices
+        r=tap(r,'confirm')
+        assert not saved_name_icons() and 'emoji-id="901"' not in str(r['events'])
+        assert sql(f'SELECT definition FROM customer_segments WHERE id={existing}')==old_definition
         cases.append('group_reference_real_editor_preview_confirm')
 
 

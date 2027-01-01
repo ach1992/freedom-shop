@@ -70,6 +70,25 @@ case 'credited_activity_fixture':
                 raise RuntimeError(f'{op}: {p.returncode} {p.stderr[-2500:]} {p.stdout[-1000:]}')
             assert len(diagnostics)==(1 if expected_dispatch or expected_recovery_failure is not None else 0),(op,diagnostics)
             return json.loads(p.stdout)
+        def review_transfer(actor, rich=False):
+            original=balance(actor)
+            run('wallet_transfer',actor=actor,callback='transferMyWallet')
+            entry=run('wallet_transfer',actor=actor,text='2002',rich_customer=rich)
+            preview=run('wallet_transfer',actor=actor,text='50000',rich_customer=rich)
+            if rich:
+                for response,count in ((entry,2),(preview,3)):
+                    doc,=[e[1] for e in response['events'] if e[0]=='send']
+                    assert not doc['is_rtl'] and '2002' in str(doc) and 'Fixture' not in str(doc),doc
+                    rows=doc['blocks'][0]['cells']
+                    assert len(rows)==count and all('center' in str(row[0]) and 'right' in str(row[1]) for row in rows)
+                assert '🔍' in str(entry['events']) and '10 دقیقه' in str(preview['events'])
+            assert balance(actor)==original,preview
+            confirm,=[b['callback_data'] for e in preview['events'] if e[0]=='send' and e[2]
+                      for row in json.loads(e[2]).get('inline_keyboard',[])
+                      for b in row if b.get('style')=='success']
+            return confirm
+        def transfer(actor):
+            run('wallet_transfer',actor=actor,callback=review_transfer(actor))
         def rule(mode,code,amount,typ='amount',quota=1,limit=1,priority=0):
             sql(f"INSERT INTO discounts(hash_id,rule_mode,title,rule_config,type,amount,expire_date,expire_count,can_use,is_active,starts_at,priority) VALUES ('{code}','{mode}','{code}','{{}}','{typ}',{amount},0,{quota},{limit},1,0,{priority})")
             return int(sql("SELECT MAX(id) FROM discounts"))
@@ -77,6 +96,27 @@ case 'credited_activity_fixture':
         def gift(code,uid=2001,**options):
             run('wallet_gift',actor=uid,callback='walletGift')
             return run('wallet_gift',actor=uid,text=code,**options)
+        for op,nav in [('cancel_idle',dict(text=catalog_message('legacy_buttons.cancel'))),
+                       ('shortcut',dict(callback='mainMenu')),
+                       ('shortcut',dict(callback='myInfo',message_id=22)),
+                       ('shortcut',dict(callback='myInfo',message_id=24,callback_markup=json.dumps({'inline_keyboard':[
+                           [{'callback_data':'mkpref_0_1'}],[{'callback_data':'myInfo'}]]}))),
+                       ('shortcut',dict(callback='increaseMyWallet',message_id=26)),
+                       ('shortcut',dict(callback='myInfo',callback_markup=json.dumps({'inline_keyboard':[
+                           [{'callback_data':'myInfo'},{'callback_data':'increaseMyWallet'}]]})))]:
+            before=balance(),balance(2002)
+            action=review_transfer(2001,True)
+            if nav.get('callback')=='myInfo' and 'callback_markup' not in nav:
+                for inactive in (dict(unproven_button=True),dict(source_bot_id=999998),dict(update_id=99)):
+                    prior=run('shortcut',actor=2001,callback='myInfo',**inactive)
+                    assert prior['user']['step'].endswith(action[5:]) and 'لغو شد' not in str(prior['events']),prior
+            r=run(op,actor=2001,**nav)
+            assert r['user']['step']=='none' and str(r['events']).count('لغو شد')==1,r
+            stale=run('wallet_transfer',actor=2001,callback=action)
+            assert stale['user']['step']=='none' and (balance(),balance(2002))==before
+            assert sql("SELECT COUNT(*) FROM wallet_entries WHERE source_kind='transfer'")=='0'
+            assert sql("SELECT COUNT(*) FROM wallet_adjustments WHERE source_type='transfer'")=='0'
+        cases.append('transfer_review_exit_requires_verified_current_button_and_leaves_both_journals_untouched')
         g=rule('gift','WALLET50',50000)
         a=balance()
         r=gift('WALLET50',rich_customer=True)
@@ -286,9 +326,7 @@ case 'credited_activity_fixture':
         shown=status(pid,h,2003)
         assert '100,000' in shown and '30,000' in shown and '130,000' not in shown,shown
         assert run('wallet_bonus_recovery_fixture')['events']==[['recovered',0]]
-        run('wallet_transfer',actor=2003,callback='transferMyWallet')
-        run('wallet_transfer',actor=2003,text='2002')
-        run('wallet_transfer',actor=2003,text='50000')
+        transfer(2003)
         assert balance(2003)==2147423647
         assert run('wallet_bonus_recovery_fixture')['events']==[['recovered',1]]
         assert balance(2003)==2147453647
@@ -315,9 +353,7 @@ case 'credited_activity_fixture':
         pending_body=sql(f"SELECT sealed_payload FROM payment_followup_intents WHERE id={pending_id}")
         p,d=retain()
         assert p['preview_eligible']==d['processed_count']==0 and sql(f"SELECT sealed_payload FROM payment_followup_intents WHERE id={pending_id}")==pending_body,d
-        run('wallet_transfer',actor=2004,callback='transferMyWallet')
-        run('wallet_transfer',actor=2004,text='2002')
-        run('wallet_transfer',actor=2004,text='50000')
+        transfer(2004)
         assert run('wallet_bonus_recovery_fixture')['events']==[['recovered',1]]
         assert run('wallet_bonus_recovery_fixture')['events']==[['recovered',0]]
         assert recovery_notices(pid)==1
@@ -353,9 +389,7 @@ case 'credited_activity_fixture':
             assert ['dispatch',expected[0]] in rr['events'],rr
             assert '30,000' in body(rr) and '130,000' not in body(rr),rr
             assert sql(f"SELECT CONCAT(state,':',attempt_count) FROM payment_followup_intents WHERE id={original}")==expected[0]+':1'
-            run('wallet_transfer',actor=uid,callback='transferMyWallet')
-            run('wallet_transfer',actor=uid,text='2002')
-            run('wallet_transfer',actor=uid,text='50000')
+            transfer(uid)
             assert run('wallet_bonus_recovery_fixture')['events']==[['recovered',1]]
             assert run('wallet_bonus_recovery_fixture')['events']==[['recovered',0]]
             assert balance(uid)==2147453647
@@ -392,9 +426,7 @@ case 'credited_activity_fixture':
             assert balance(uid)==2147473647
             claim=int(sql(f"SELECT id FROM discount_redemptions WHERE wallet_pay_id={pid} AND discount_id={fair} AND state='held' AND recovery_order_at IS NOT NULL"))
             queued.append((uid,pid,claim))
-            run('wallet_transfer',actor=uid,callback='transferMyWallet')
-            run('wallet_transfer',actor=uid,text='2002')
-            run('wallet_transfer',actor=uid,text='50000')
+            transfer(uid)
             assert balance(uid)==2147423647
         first,second=queued
         assert first[2]<second[2]

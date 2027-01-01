@@ -25,11 +25,15 @@ function achbotBroadcastWorkingPurpose(?string $purpose): string {
 function achbotBroadcastWorkingMode(?array $c): string {
     return $c===null?achbotMessage('broadcast.auto.immediate'):achbotAutomationModeLabel($c);
 }
-function achbotBroadcastWorkingGroup(mysqli $db,?string $group,int $now): string {
+function achbotBroadcastWorkingAudience(array $snapshot): string|array {
+    return $snapshot['kind']==='segment'?achbotAudienceRichReference('segments',(int)$snapshot['id'],$snapshot['title']):
+        achbotBroadcastAudienceLabel($snapshot);
+}
+function achbotBroadcastWorkingGroup(mysqli $db,?string $group,int $now): string|array {
     if ($group==='campaign') return achbotMessage('payment.campaigns.stage_live_audience');
     if ($group===null) return achbotMessage('broadcast.auto.unset');
     $snapshot=achbotBroadcastSnapshot($db,$group,$now);
-    return $snapshot===null?achbotMessage('broadcast.auto.audience_unavailable').(str_starts_with($group,'seg_')?' — #'.substr($group,4):''):achbotBroadcastAudienceLabel($snapshot);
+    return $snapshot===null?achbotMessage('broadcast.auto.audience_unavailable').(str_starts_with($group,'seg_')?' — #'.substr($group,4):''):achbotBroadcastWorkingAudience($snapshot);
 }
 function achbotBroadcastWorkingTitle(array $d): string {
     return $d['title']!==''?$d['title']:achbotMessage('payment.promotions.draft_untitled');
@@ -65,7 +69,7 @@ function achbotBroadcastWorkingButtonPages(mysqli $db,array $buttons,int $now,ar
     foreach ($buttons as $index=>$button) {
         $position=$index+1;
         $kind=$button['kind'];
-        $label=Authored::rich($button['text'],$button['emoji']??[],automatic:false);
+        $label=Authored::rich($button['text'],$button['emoji']??[]);
         $target=match($kind) {
             'trial'=>achbotMessage(isset($button['offer_id'])?'fsdisplay.cta_group':'broadcast.cta.trial_public'),
             'plan'=>achbotMessage('broadcast.cta.plan'),
@@ -151,9 +155,9 @@ function achbotBroadcastWorkingContentLabel(string $type): string {
     return $type==='draft'?achbotMessage('broadcast.auto.content_missing'):
         achbotMessage('fsdisplay.composer_input',['type'=>achbotMessage('broadcast.composer.type_'.$type)]);
 }
-function achbotBroadcastWorkingSelection(string $current,?string $proposed): array {
+function achbotBroadcastWorkingSelection(string|array $current,string|array|null $proposed): array {
     $label=achbotMessage('fsdisplay.composer_current');
-    return $proposed===null?Rich\paragraph($label.' — '.$current):
+    return $proposed===null?Rich\paragraph(Rich\joinText(' — ',[$label,$current])):
         Rich\facts([[$label,$current],[achbotMessage('fsdisplay.composer_proposed'),$proposed]],'right');
 }
 function achbotBroadcastWorkingDurationLabel(string $field): string {
@@ -170,7 +174,7 @@ function achbotBroadcastWorkingDurationPrompt(array $e): string {
 function achbotBroadcastWorkingSummary(mysqli $db,array $d,int $now,?array $facts=null,?string $modeLabel=null): array {
     $job=achbotBroadcastWorkingJob($d);$rows=[
         [achbotMessage('broadcast.composer.title'),Authored::rich(achbotBroadcastWorkingTitle($d),$d['title_emoji']??[])],
-        [Rich\label('audience'),$facts===null?achbotBroadcastWorkingGroup($db,$d['group'],$now):achbotBroadcastAudienceLabel($facts['snapshot'])],
+        [Rich\label('audience'),$facts===null?achbotBroadcastWorkingGroup($db,$d['group'],$now):achbotBroadcastWorkingAudience($facts['snapshot'])],
         [achbotMessage('broadcast.composer.purpose'),achbotBroadcastWorkingPurpose($d['purpose'])],
         [achbotMessage('admin_rich.broadcast_mode'),$modeLabel??(!empty($d['copy_schedule_unknown'])?achbotMessage('broadcast.auto.unset'):achbotBroadcastWorkingMode($d['schedule']))],
         [achbotMessage('broadcast.composer.content'),achbotBroadcastWorkingContentLabel($job['type'])]
@@ -502,7 +506,11 @@ function achbotBroadcastWorkingPreviewView(array $cached,array $e,int $now): voi
     if ($identity===null) throw new DomainException('broadcast_preview_content_unconfirmed');
     if (($identity['fidelity']??null)!==null)
         $body=Rich\notice($body,achbotMessage($identity['fidelity']==='emoji'?'broadcast.cta.preview_emoji':'broadcast.cta.preview_plain'),false);
-    [, $buttons]=achbotBroadcastWorkingButtonPositions($d);
+    // The comparison is body text. Keep the reviewed Inline palette
+    // on the recipient keyboard and explicit author choices on both.
+    $display=$d;
+    if (isset($e['preview_original']['broadcast'])) $display['buttons']=$e['preview_original']['broadcast'][1];
+    [, $buttons]=achbotBroadcastWorkingButtonPositions($display);
     $pages=achbotBroadcastWorkingAttachButtons($connection,$buttons,$now,$body,achbotBroadcastWorkingSendTime($d),count($summary)+1);
     achbotBroadcastWorkingSendPages($pages,$actor,$identity['message_id']);
     $label=$d['id']!==null?'broadcast.auto.apply_future':($d['schedule']===null?'broadcast.composer.send':
@@ -571,10 +579,9 @@ function achbotBroadcastWorkingInput(array &$e,object $message): void {
     }
     if (!is_string($text)) throw new DomainException('broadcast_content_invalid');
     if ($screen==='title') {
-        $e['draft']['title']=achbotBroadcastTitle($text);
+        $e['draft']['title']=achbotBroadcastTitle($text,$message,$meta);
         unset($e['draft']['title_emoji']);
-        if ($meta=\AchBot\Telegram\Presentation\Authored::capture($message,$e['draft']['title']))
-            $e['draft']['title_emoji']=$meta;
+        if ($meta) $e['draft']['title_emoji']=$meta;
         $e['screen']='home';
     }
     elseif (in_array($screen,['audience_search','button_plan_search'],true)) {

@@ -176,15 +176,19 @@ if ($userInfo['step'] == "showAccount" && $text != \achbotMessage('legacy_button
     $remark=$config->username;
     $token=$proof['token'];$observation=$proof['observation'];
     require_once __DIR__.'/AccountDetails.php';
-    $state=\AchBot\Subscription\AccountDetails\getOrderStatusText(
-        $observation+['found'=>true,'uncertain'=>false],$match['type']);
+    $staffPreview=$from_id == $admin || $userInfo['isAdmin'] == true;
+    $observation+=['found'=>true,'uncertain'=>false];
+    $state=\AchBot\Subscription\AccountDetails\getOrderStatusText($observation,$match['type']);
     $unlimited=\achbotMessage('subscription.account_deletion.no_dont_delete.text.5e6ee5eaa1');
     $total=$observation['quota']===null?$unlimited:sumerize($observation['quota']);
     $totalUsed=sumerize($observation['used']);
     $leftMb=$observation['remaining']===null?$unlimited:sumerize($observation['remaining']);
     $expire=$observation['expire'];
     $expiryTime=$expire===null?$unlimited:jdate('Y-m-d H:i:s',$expire,'','Asia/Tehran','en');
-    $expiryDay=$expire===null?$unlimited:max(0,(int)floor(($expire-time())/86400));
+    $remainingTime=$staffPreview?($expire===null?$unlimited:max(0,(int)floor(($expire-time())/86400)))
+        :\AchBot\Subscription\AccountDetails\remainingTimeLabel($observation,time());
+    $timeLabel=$staffPreview?\achbotMessage('subscription.external_accounts.extract_username_from_link.button.f5f1dcdabf')
+        :\achbotMessage('subscription.account_details.remaining_time');
     $configLocation=[
         'remark'=>$remark,'username'=>$remark,'server_id'=>$serverId,
         'import_url'=>$originalLink,'provider'=>$match['type']
@@ -216,12 +220,11 @@ if ($userInfo['step'] == "showAccount" && $text != \achbotMessage('legacy_button
             \achbotInlineButton(\achbotMessage('subscription.external_accounts.extract_username_from_link.button.b7fed20dcb'),"wizwizch"),
         ],
         [
-            ['text' => $expiryDay ?? " ", 'callback_data' => "wizwizch"],
-            \achbotInlineButton(\achbotMessage('subscription.external_accounts.extract_username_from_link.button.f5f1dcdabf'),"wizwizch"),
+            ['text' => $remainingTime, 'callback_data' => "wizwizch"],
+            \achbotInlineButton($timeLabel,"wizwizch"),
         ],
     ];
 
-    $staffPreview=$from_id == $admin || $userInfo['isAdmin'] == true;
     $configLocation['import_action']=achbotImportAction($serverId,$staffPreview);
     if ($staffPreview) {
         if (empty($userInfo['addToCustomerClicked']) || $userInfo['addToCustomerClicked'] != true) {
@@ -243,7 +246,8 @@ if ($userInfo['step'] == "showAccount" && $text != \achbotMessage('legacy_button
     }
     $userInfo['step']='none';$userInfo['temp']=json_encode($configLocation,JSON_UNESCAPED_UNICODE);
 
-    $copy=\achbotMessage('subscription.external_accounts.extract_username_from_link.message.b2f5ea228c');
+    $copy=$staffPreview?\achbotMessage('subscription.external_accounts.extract_username_from_link.message.b2f5ea228c')
+        :\achbotMessage('subscription.external_accounts.customer_preview');
     if (!$staffPreview && ($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true) {
         require_once __DIR__.'/../Presentation/Previews.php';
         $view=\AchBot\Presentation\Previews\subscription($copy,$keyboard);

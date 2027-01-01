@@ -74,9 +74,20 @@ $db->query("INSERT INTO server_plans(id,catid,server_id,title,duration_seconds,v
     VALUES (7,1,2,'Trial',86400,1073741824,0,'fixture',1,'fixture','[1]')");
 $db->query("INSERT INTO trial_offers(id,name,group_id,plan_id,server_id,volume_bytes,duration_seconds,eligibility,priority,status,revision)
     VALUES (23,'Group trial',1,7,2,524288000,43200,'both',1,'open',REPEAT('a',32))");
+check(str_contains(achbotMessage('trial_offer.completed'),'مشاهده اشتراک‌ها'),'completion points to the subscription list');
 $db->query("INSERT INTO trial_offer_rounds(offer_id,round_no,created_by) VALUES (23,1,9001)");
 $db->query("UPDATE send_list SET button_definition='".$db->real_escape_string($offerJob['button_definition'])."' WHERE id=42");
 $db->query("UPDATE bc_messages SET reply_markup='".$db->real_escape_string(achbotBroadcastButtonMarkup($offerJob,'fixturebot'))."' WHERE broadcast_id=42");
+// Campaign expiry forbids entry through this message. A valid independent
+// Home offer remains discoverable, without promising it in the alert.
+$db->query("UPDATE discounts SET ends_at=UNIX_TIMESTAMP()-1 WHERE id=31");
+catalogue($db,callbackUpdate(1001,777,'bcTrial_42_23'),['testAccount'=>'off'],['freetrial'=>'used']);
+check(!$GLOBALS['test_sent'] && end($GLOBALS['test_alerts'])===achbotMessage('trial_offer.unavailable') &&
+    str_contains(end($GLOBALS['test_alerts']),'منوی اصلی'),'expired campaign suggests checking Home');
+$available=achbotTrialOfferEntryTransaction($db,static fn()=>achbotTrialOfferSelectLocked($db,1001,time()));
+check($available['offer_id']===23 && (int)$db->query("SELECT COUNT(*) FROM trial_claims")->fetch_row()[0]===0,
+    'Home availability independent of campaign and no claim');
+$db->query("UPDATE discounts SET ends_at=2000000000 WHERE id=31");
 catalogue($db,callbackUpdate(1001,777,'bcTrial_42_23'),['testAccount'=>'off'],['freetrial'=>'used']);
 check(count($GLOBALS['test_sent'])===1 && str_contains($GLOBALS['test_sent'][0]['text'],'500'),'group terms displayed');
 $confirmation=$GLOBALS['test_sent'][0]['keyboard']['inline_keyboard'][0][0]['callback_data'];

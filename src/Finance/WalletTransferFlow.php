@@ -11,13 +11,16 @@ function achbotWalletTransferSource($update, $actor, $chatId, $messageId, $bound
 {
     if (!is_object($update) || !is_int($update->update_id ?? null) || $update->update_id <= 0) return null;
     $keys = array_keys(get_object_vars($update)); sort($keys);
-    if ($kind === 'callback') {
+    if ($kind === 'callback' || $kind === 'decision') {
         if ($keys !== ['callback_query','update_id'] || !is_object($update->callback_query)) return null;
         $callback = $update->callback_query;
         $sender = $callback->from ?? null;
         $message = $callback->message ?? null;
         if (!is_string($callback->id ?? null) || $callback->id === '' ||
-            ($callback->data ?? null) !== 'transferMyWallet' || $bound !== $callback->data) return null;
+            !is_string($bound) || $bound !== ($callback->data ?? null)) return null;
+        if ($kind==='callback' && $bound!=='transferMyWallet') return null;
+        if ($kind==='decision' && (!preg_match('/\Awt_[yn]_[a-f0-9]{32}\z/D',$bound) ||
+            !\AchBot\Telegram\Conversation\verifiedCallback($update,(int)$actor,(int)$messageId))) return null;
     } elseif ($kind === 'message') {
         if ($keys !== ['message','update_id']) return null;
         $message = $update->message;
@@ -46,6 +49,34 @@ function achbotWalletTransferStep(array $state): string
     return 'none';
 }
 
+const ACHBOT_TRANSFER_CONFIRM_MINUTES=10;
+
+/** The sender is locked. An intervening debit and equal credit must not
+ * revive an old review. Keep the unsigned BIGINT as a decimal string. */
+function achbotWalletTransferRevision(mysqli $db,int $actor): string
+{
+    $stmt=$db->prepare('SELECT COALESCE(MAX(id),0) FROM wallet_entries WHERE userid=?');
+    $stmt->bind_param('i',$actor);
+    if (!$stmt->execute()) throw new RuntimeException('transfer_state_read_failed');
+    $revision=(string)($stmt->get_result()->fetch_row()[0]??'');
+    $stmt->close();
+    if (!preg_match('/\A(?:0|[1-9][0-9]{0,19})\z/D',$revision))
+        throw new RuntimeException('transfer_state_read_failed');
+    return $revision;
+}
+
+/** The private editor owns the reviewed numbers. Bind them to the exact
+ * cursor (including both local identities), never to callback arguments.
+ * No change to the durable cursor format or historical financial records. */
+function achbotWalletTransferReview(array $state, array $amountSource, int $amount,
+                                    int $balance, int $opened, string $revision): string
+{
+    $facts=implode(':',[$amountSource['update_id'],$opened,$amountSource['message_id'],
+        $state['recipient_id'],$amount,$balance,$revision]);
+    $tag=substr(hash('sha256',json_encode([$state,$facts],JSON_THROW_ON_ERROR)),0,32);
+    return 'achbotTransferConfirm:'.$facts.':'.$tag;
+}
+
 function achbotWalletTransferPending(string $step): ?array
 {
     if (preg_match('/\AachbotTransferRecipient:([1-9][0-9]{0,18}):([1-9][0-9]{0,18})\z/D', $step, $m)) {
@@ -53,12 +84,24 @@ function achbotWalletTransferPending(string $step): ?array
     } elseif (preg_match('/\AachbotTransferAmount:([1-9][0-9]{0,18}):([1-9][0-9]{0,18}):([1-9][0-9]{0,18}):([1-9][0-9]{0,18}):([1-9][0-9]{0,18})\z/D', $step, $m)) {
         $names = ['recipient_id','selection_update_id','selection_message_id','start_update_id','start_message_floor'];
         $stage = 'amount';
+    } elseif (preg_match('/\AachbotTransferConfirm:((?:[1-9][0-9]{0,18}:){6})(0|[1-9][0-9]{0,19}):([a-f0-9]{32})\z/D',$step,$m)) {
+        $names=['update_id','opened_at','message_id','recipient_id','amount','balance'];
+        $stage='confirm';
+        $revision=$m[2];
+        $tag=$m[3];
+        $m=explode(':',$m[1]);
     } else return null;
     $state = ['stage'=>$stage];
+    if ($stage!=='confirm') array_shift($m);
     foreach ($names as $i=>$name) {
-        $value = filter_var($m[$i+1], FILTER_VALIDATE_INT, ['options'=>['min_range'=>1]]);
+        $value = filter_var($m[$i], FILTER_VALIDATE_INT, ['options'=>['min_range'=>1]]);
         if ($value === false) return null;
         $state[$name] = $value;
+    }
+    if ($stage==='confirm') {
+        if ($state['amount']>$state['balance'] || $state['balance']>2147483647) return null;
+        $state['tag']=$tag;
+        $state['revision']=$revision;
     }
     if ($stage === 'amount' &&
         ($state['selection_update_id'] <= $state['start_update_id'] ||
@@ -178,7 +221,7 @@ function achbotWalletTransferWrite(mysqli $db, array $cursor, array $state): voi
 }
 
 function achbotWalletTransferAdvance(mysqli $db, array $source, string $action,
-                                     int $recipient=0, string $expected=''): string
+                                     int $recipient=0, string $expected='', ?int &$balance=null): string
 {
     $active=false; $commit=false;
     try {
@@ -197,15 +240,16 @@ function achbotWalletTransferAdvance(mysqli $db, array $source, string $action,
             if (!\AchBot\Telegram\Conversation\editorAcceptsSequence($actor,$source['update_id'],time())) {
                 $db->rollback();return 'stale';
             }
+            $pending=achbotWalletTransferPending($actual);
             if (($state && $source['update_id']<=$state['last_update_id']) ||
-                (achbotWalletTransferPending($actual)!==null &&
-                 (!$state || achbotWalletTransferStep($state)!==$actual))) {
+                ($pending && (!$state || !achbotWalletTransferMatches($state,$actual,$pending))) ||
+                ($source['update_id']<=($pending['update_id']??0))) {
                 $db->rollback(); return 'stale';
             }
             if ((int)$actor['wallet']<=0) { $db->rollback(); return 'insufficient'; }
             // Clicking a still-valid old menu must not lower the known
             // private-message boundary from a completed/cancelled flow.
-            $floor=max($source['message_id'], $state['last_message_id'] ?? 0);
+            $floor=max($source['message_id'], $state['last_message_id'] ?? 0, $pending['message_id']??0);
             $state=['version'=>1,'actor_id'=>$actorId,'actor_pk'=>(int)$actor['id'],
                 'start_update_id'=>$source['update_id'],'start_message_id'=>$source['message_id'],
                 'start_message_floor'=>$floor,
@@ -243,6 +287,7 @@ function achbotWalletTransferAdvance(mysqli $db, array $source, string $action,
         $stmt->close();
         $commit=true;
         if (!$db->commit()) throw new RuntimeException('transfer_state_commit_unconfirmed');
+        $balance=(int)$actor['wallet'];
         return 'ready';
     } catch (Throwable $e) {
         if ($active) { try { $db->rollback(); } catch (Throwable $ignored) {} }
@@ -263,12 +308,22 @@ function achbotWalletTransferAdvance(mysqli $db, array $source, string $action,
     }
 }
 
+function achbotWalletTransferMatches(array $state,string $step,array $pending): bool
+{
+    if ($pending['stage']!=='confirm') return achbotWalletTransferStep($state)===$step;
+    return $state['stage']==='amount' && $pending['update_id']>$state['last_update_id'] &&
+        $pending['message_id']>$state['last_message_id'] &&
+        achbotWalletTransferReview($state,$pending,$pending['amount'],$pending['balance'],$pending['opened_at'],$pending['revision'])===$step;
+}
+
 /** Called inside the balance transaction AFTER both user locks are held. */
 function achbotWalletTransferOwned(mysqli $db, array $sender, array $receiver,
                                    string $step, array $source): array
 {
     $cursor=achbotWalletTransferRead($db,$sender); $state=$cursor['state'];
-    if ($source['actor_id']!==(int)$sender['userid'] || !$state || $state['stage']!=='amount' || achbotWalletTransferStep($state)!==$step ||
+    $pending=achbotWalletTransferPending($step);
+    if ($source['actor_id']!==(int)$sender['userid'] || !$pending || !$state ||
+        $state['stage']!=='amount' || !achbotWalletTransferMatches($state,$step,$pending) ||
         $state['recipient_id']!==(int)$receiver['userid'] ||
         $state['recipient_pk']!==(int)$receiver['id'] ||
         $source['update_id']<=$state['last_update_id'] ||

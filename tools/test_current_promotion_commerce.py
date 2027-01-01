@@ -1487,7 +1487,12 @@ def main():
         assert price==80 and policy(pid)['campaign']['id']==rid and policy(pid)['campaign']['volume']==4 and policy(pid)['campaign']['days']==35,(r,policy(pid))
         body=r['events'][-1][1]
         assert 'Public &lt;winter&gt;' in body and 'Public &amp; welcome' in body and 'Winter gift' not in body and '35' in body,r
-        assert body.count('مبلغ قابل پرداخت:')==1 and catalog_message('payment.discounts.card_payable',amount='80 تومان') in body and catalog_message('payment.discounts.card_base_volume',total='4 گیگابایت') in body and catalog_message('purchase.catalogue.offer_volume',volume=2) in body,body
+        assert body.count('مبلغ قابل پرداخت:')==1 and catalog_message('payment.discounts.card_payable',amount='80 تومان') in body
+        for dimension,unit,base,gift in [('volume','گیگابایت',2,2),('days','روز',30,5)]:
+            comparison=catalog_message('payment.discounts.units_comparison',
+                base=f'{base} {unit}',gift=f'{gift} {unit}',final=f'{base+gift} {unit}')
+            assert catalog_message('payment.discounts.card_base_'+dimension,total=comparison) in body,body
+        assert catalog_message('purchase.catalogue.offer_volume',volume=2) not in body,body
         purchase_prompt=catalog_message('payment.discounts.card_purchase_method')
         assert catalog_message('purchase.catalogue.detail_description',description='description\nPublic &amp; welcome')+'\n\n'+purchase_prompt in body,body
         assert body.count(purchase_prompt)==1,body
@@ -1674,7 +1679,8 @@ def main():
         assert price==0 and 'pw_'+h in buttons(r),r
         free_body=r['events'][-1][1]
         assert catalog_message('purchase.catalogue.detail_description',description='description') in free_body and purchase_prompt not in free_body,free_body
-        assert catalog_message('payment.discounts.card_confirm') in free_body,free_body
+        free_label=catalog_message('purchase.select_plan.button.8719396e1e')
+        assert catalog_message('payment.discounts.card_confirm',action=free_label) in free_body,free_body
         op=fund(h)[1]['operation']
         assert q(op)['price']==0 and sql(f"SELECT debit_entry_id IS NULL FROM service_operations WHERE id={op}")=='1'
         assert sql(f"SELECT state FROM discount_redemptions WHERE service_operation_id={op} AND discount_id={z}")=='consumed'

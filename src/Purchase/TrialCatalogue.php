@@ -15,7 +15,7 @@ if (preg_match('/\AbcTrial_([1-9][0-9]*)_(0|[1-9][0-9]*)\z/D',(string)$data,$par
             \AchBot\Telegram\Conversation\verifiedCallback($update,(int)$from_id,(int)$message_id)
             ? achbotBroadcastTrialGuard($connection,(int)$from_id,(int)$parts[1],(int)$message_id,(int)$parts[2],time()) : null;
         if ($campaignTrial===null) {
-            alert(achbotMessage('purchase.trial_catalogue.get_test_account.alert.d1ae7ac011'),true);return;
+            alert(achbotMessage('trial_offer.unavailable'),true);return;
         }
         if ((int)$parts[2]>0) {
             if (!function_exists('achbotTrialOfferCampaignEntry')) {
@@ -31,13 +31,15 @@ if (preg_match('/\AbcTrial_([1-9][0-9]*)_(0|[1-9][0-9]*)\z/D',(string)$data,$par
         }
     } catch (Throwable $error) {
         error_log('achbot_campaign_trial_entry_failed broadcast_id='.(int)$parts[1].' class='.get_class($error));
-        alert(achbotMessage('purchase.trial_catalogue.get_test_account.alert.d1ae7ac011'),true);return;
+        alert($error instanceof DomainException?achbotMessage('trial_offer.unavailable'):
+            achbotMessage('purchase.trial_catalogue.get_test_account.alert.d1ae7ac011'),true);
+        return;
     }
 }
 
 if ($data==="getTestAccount" || $campaignTrial!==null) {
     if (($botState['testAccount']??'off')!=='on') {
-        if ($campaignTrial!==null) alert(achbotMessage('purchase.trial_catalogue.get_test_account.alert.d1ae7ac011'),true);
+        if ($campaignTrial!==null) alert(achbotMessage('trial_offer.unavailable'),true);
         return;
     }
     if (in_array($userInfo['freetrial']??null,['used','reserved'],true) && $from_id!=$admin) {
@@ -46,7 +48,7 @@ if ($data==="getTestAccount" || $campaignTrial!==null) {
     }
     $plans=achbotAvailablePlans($connection,null,null,'trial');
     if (!$plans) {
-        alert(achbotMessage('purchase.trial_catalogue.get_test_account.alert.d1ae7ac011'));
+        alert(achbotMessage('trial_offer.unavailable'));
         return;
     }
     alert(achbotMessage('legacy_messages.receving_information'));
