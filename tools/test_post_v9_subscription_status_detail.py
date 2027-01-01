@@ -116,10 +116,17 @@ def main() -> None:
                     projected=json.loads(markup)['inline_keyboard']
                     for row in projected:
                         for button in row:
-                            button.pop('style',None)
+                            action=button['callback_data']
+                            expected_style=('success' if consent=='on' else 'danger') if action.startswith('toggleAutoRenew') else (
+                                'primary' if action.startswith('renewAccountAsk') else
+                                'danger' if action.startswith('deleteMyConfig') else None)
+                            assert button.pop('style',None)==expected_style,(spec,button)
                     assert projected==rows[2:],spec
                     assert len(blocks[0]['cells'])==7
+                    assert blocks[0]['cells'][6][0]['align']=='right'  # long catalogue plan
+                    assert blocks[0]['cells'][5][0]['align']=='center'
                     assert sum(b['type']=='details' for b in blocks)==int(remote_status=='active')
+                    assert ('Fixture location' in str(blocks))==(remote_status=='active')
                     if remote_status=='unknown':
                         assert 'fixture-config' not in str(blocks) and 'sub.example' not in str(blocks)
                 body=response['out']['msg']

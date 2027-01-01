@@ -358,21 +358,23 @@ uses a different alternative. See [subscription expiry](#subscription-expiry-and
 
 Enable `rich_customer_enabled` separately from Home in the private bot policy.
 Account shows balance, a copyable numeric ID, counts, name, username and
-a phone row in the same table. Copy the bare username only if present. Preserve masking and verification
-status, including the unregistered state. Guides keep configured link labels, order and destinations as
+a phone row in the same table. Center compact values and keep long names
+and explanations right-aligned. Copy the bare username only if present.
+Omit the @ prefix when there is no username, including in ordinary Profile.
+Keep the six actions and highlight recharge in blue on Rich Profile.
+Preserve masking and verification status, including the unregistered state. Guides keep configured link labels, order and destinations as
 URL buttons in the body. Back remains an Inline action. Empty or unsupported
 link sets keep the original keyboard.
 
 Customer subscription details reuse one authorized provider observation.
 Only the two informational time and volume rows move into the facts table.
 Use the remaining Inline rows verbatim, including eligibility, pairings,
-labels and callbacks. Apply color only to renewal, automatic renewal and
-deletion. Keep document RTL off to preserve the approved row order.
-Use only policy-visible credentials before the ordinary text budget.
-The primary and single auxiliary link can each have a copy shortcut.
-One closed disclosure groups all visible links and individual configs.
-Keep exact bytes in copy buttons, using intact code spans for values over
-256 characters. Never use independent QR data to fill hidden sections.
+labels and callbacks. Manual renewal is blue. Automatic renewal shows
+the current consent, green for on and red for off. Deletion stays red.
+Center short status and catalogue values, and right-align long or multiline
+text. Keep document RTL off to preserve the approved row order.
+Use [visible credentials](SUBSCRIPTION-PRESENTATION.md#current-subscription-detail)
+from the same observation before applying the ordinary text budget.
 Staff, multipart and unsupported views keep ordinary presentation. A definitive 400 or 404 can fall back
 to the ordinary route. Never replay an unknown outcome.
 
@@ -400,6 +402,9 @@ visible conditions, original wording and Inline rows. Keep navigation,
 multi-page descriptions and direct activation paths intact. Put optional
 descriptions in a closed disclosure. Show the claim deadline separately
 from service duration, using Tehran time without a timezone suffix.
+Keep native callback alerts. Successful trials point to «مشاهده اشتراک‌ها».
+Unavailable offers suggest checking Home without promising a trial or
+bypassing the original campaign, round, exclusion or eligibility checks.
 
 Project the existing quote and method offers only. Distinguish initial
 price, campaign and code savings, quantities, included gifts, future
@@ -420,7 +425,9 @@ packets, staff notices, media captions and short callback answers unchanged.
 - Show payment destinations only on the active pinned invoice. Give each
   nonempty bank line a separate left-aligned copy target. Keep raw digits
   separate from display grouping. Keep crypto amounts, networks, addresses
-  and warnings together. Use the issued gift-card evidence type.
+  and warnings together. Refer to «ارسال رسید بانکی» by its full name.
+  Request the gift-card image once on the photo invoice. Keep the separate
+  typed-code flow for invoices issued with that evidence type.
 - Put the state and next instruction first. Keep IDs independently copyable.
   Distinguish receipt review, recorded funding, fulfillment and delivery.
 - Compare only offered methods in three columns, showing method, gift and
@@ -473,8 +480,10 @@ both. An ended boundary takes precedence over a near-end warning.
 
 Use the customer opt-in and [cross-client layout](#cross-client-rich-layout)
 on the existing shared stock screen. From the right, show server and plan
-names aligned right and remaining capacity centered with its unit. Preserve
-the original title, headers, saleable plan order and one Back action.
+names aligned right and «ظرفیت مشترک سرور» centered with its unit.
+When several plans use the same server, explain that the repeated capacity
+is shared across those plans. Preserve the title, saleable plan order and
+one Back action.
 An empty catalogue retains the headers. Keep menu visibility and callback
 eligibility separate. Reuse the same snapshot for the ordinary keyboard
 if the document exceeds budget or Telegram explicitly rejects the format.
@@ -483,8 +492,10 @@ if the document exceeds budget or Telegram explicitly rejects the format.
 
 Use the [cross-client layout](#cross-client-rich-layout) and customer opt-in.
 For an external subscription, replace only the seven informational pairs
-with the same verified facts. Keep the existing heading, all ownership
-instructions, original time precision, unlimited values, Add and Back.
+with the same verified facts. Center short values. Keep the exact expiry
+and show positive partial days in hours, minutes or less than one minute.
+Preserve unlimited and on-hold states. Tell customers to add only their
+own subscription and choose the renewal plan afterwards. Keep Add and Back.
 Never include the submitted link or token in the preview or callback.
 
 Both ordinary and Rich actions belong to one stored preview of one actor.

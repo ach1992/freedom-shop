@@ -574,7 +574,15 @@ def main():
             original_orders=sql('CHECKSUM TABLE orders_list')
             counter=int(sql("SELECT AUTO_INCREMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='orders_list'"))
             assert sql('SELECT COUNT(*) FROM orders_list WHERE userid=2002')=='0'
-            assert '<b>0</b>' in run('profile',actor=2002,callback='myInfo')['events'][0][1]
+            normal=run('profile',actor=2002,callback='myInfo')['events'][0][1]
+            assert '<b>0</b>' in normal and '@fixture' in normal
+            absent=run('profile',actor=2002,callback='myInfo',missing_username=True)['events'][0][1]
+            assert 'نام کاربری: ندارد' in absent and '@' not in absent
+            rich_profile=run('profile',actor=2002,callback='myInfo',missing_username=True,rich_customer=True)
+            account,=rich_profile['events']
+            assert callbacks(rich_profile)==['increaseMyWallet','transferMyWallet','walletGift','mksettings','phone_profile','mainMenu']
+            assert json.loads(account[2])['inline_keyboard'][0][0]['style']=='primary'
+            assert account[1]['blocks'][1]['cells'][4][0]['text'][1]=='ندارد'
             assert json.loads(run('agent_info',actor=2002)['events'][0][1])['inline_keyboard'][0][0]['text']==0
             sql("""INSERT INTO orders_list(id,userid,token,fileid,server_id,remark,expire_date,link,amount,status,date,agent_bought)
                 SELECT 920000+seq,2002,CONCAT('fixture-',seq),9200,9200,CONCAT('fixture-order-',seq),
@@ -878,6 +886,15 @@ def main():
                         assert button['text'].replace(' ','\u00a0',1) in cell['text'] or button['text'] in cell['text'],cell
             rejected={'ok':False,'error_code':400,'description':'unsupported document'}
             assert stock_view(edit_result=rejected)[1:]==[original]
+            # Enabling a second plan does not double the shared capacity.
+            sql('UPDATE server_plans SET active=1 WHERE id=8')
+            stock=stock_view()[0][1]['blocks']
+            note=catalog_message('bot.bot.process_callback_query.shared_capacity')
+            assert len(stock)==3 and note in json.dumps(stock[2],ensure_ascii=False),stock
+            header,first,second=stock[1]['cells']
+            assert 'ظرفیت مشترک سرور' in json.dumps(header[0],ensure_ascii=False) and first[0]==second[0]
+            assert note in run('capacity',callback='availableServers2')['events'][0][1]
+            sql('UPDATE server_plans SET active=0 WHERE id=8')
             for failure in (None,dict(rejected,description='message to edit not found'),
                             dict(rejected,description='message is not modified'),dict(rejected,error_code=429)):
                 assert len(stock_view(edit_result=failure))==1

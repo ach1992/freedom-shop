@@ -879,11 +879,6 @@ return [
         'bot.edit_support_i_d.message.6279ae207e' => '✅ آیدی پشتیبانی با موفقیت ذخیره شد.',
         // bot.process_callback_query
         'bot.process_callback_query.message.d57aef02e2' => '📨 پیامی که می خواهید کاربر دریافت کند را ارسال کنید.',
-        'bot.process_callback_query.button.423ff3a159' => '🔢 تعداد باقیمانده',
-        'bot.process_callback_query.button.d9772fd001' => '📋 پلن',
-        'bot.process_callback_query.button.0b29754285' => '🌐 سرور',
-        'bot.process_callback_query.text.d789169bd3' => ' اکانت',
-        'bot.process_callback_query.message.e8f25aae49' => '📊 موجودی سرویس‌ها:',
         'bot.process_callback_query.message.70afb19fd8' => '🧮 مدیریت دکمه ها',
         'bot.process_callback_query.message.ed098f7f93' => '📝 لطفا اسم دکمه را وارد کنید',
         'bot.process_callback_query.message.0caee5986d' => '📝 لطفا فقط متن بفرستید',
@@ -1011,6 +1006,7 @@ return [
 
     // ── اطلاعات و مدیریت اشتراک ──
     'subscription' => [
+        'external_accounts.extract_username_from_link.message.b2f5ea228c' => '🔰 مشخصات اشتراک ارسالی ' . "\n" . '🔄 در اینجا می توانید اشتراکی که برای خودتان یا دیگران است را تمدید کنید. ' . "\n" . '🛑 لطفا دقت کنید فقط اشتراکی که برای خودتان است را به لیست اشتراک ها اضافه کنید و اشتراک دیگران را اضافه نکنید. ' . "\n" . '➕ <b>نکته مهم:</b> اگر اشتراک برای خودتان هست قبل از تمدید اول آن را به ربات اضافه کنید و بعد از بخش مشاهده اشتراک‌ها پلن خودتان را انتخاب و تمدید کنید. ' . "\n" . '',
         'account_deletion.report' => ['text' => '🔋 حذف اشتراک توسط کاربر' . "\n" . '' . "\n" . '🎫 شناسه عددی: <code>{from_id}</code>' . "\n" . '👤 اسم کاربر: {first_name}' . "\n" . '🔖 نام کاربری: @{username}' . "\n" . '🔄 نام کاربری اشتراک: {remark}' . "\n" . '📦 حجم اولیه اشتراک: {volumeDisplay}' . "\n" . '📅 مدت اشتراک: {daysDisplay}' . "\n" . '', 'parameters' => ['from_id', 'first_name', 'username', 'remark', 'volumeDisplay', 'daysDisplay']],
 
         'manual_accounts.customer_not_found' => "❌ کاربر پیدا نشد. شناسه عددی کاربری را بفرستید که قبلاً ربات را شروع کرده است.",

@@ -281,8 +281,14 @@ function present(string $provider, array $native, array $botState, array $option
             $result['qr_config_names'][$record['uri']] = $record['name'];
     }
     $result['links'] = $configsVisible ? $selected : [];
-    if ($context==='delivery')
-        $result['config_names']=array_map(static fn($uri)=>$selectedNames[$uri],$result['links']);
+    // Duplicate URIs may have different native names. Only the record
+    // selected for visible text can supply a name, never the QR collection.
+    $result['config_names']=array_map(static function($uri) use($selectedNames) {
+        $name=$selectedNames[$uri];
+        // Discard unsafe decoded metadata without changing the URI itself.
+        return preg_match('/\A[^\p{Cc}\p{Zl}\p{Zp}\x{202A}-\x{202E}\x{2066}-\x{2069}]*\z/u',$name)===1
+            ?trim($name):'';
+    },$result['links']);
     $result['config_html'] = codeLinks($result['links']);
     $result['subscription_url'] = $visibleUrl;
     $result['subscription_html'] = $visibleUrl !== '' ? codeLinks([$visibleUrl]) : '';
@@ -299,20 +305,25 @@ function present(string $provider, array $native, array $botState, array $option
     }
     if ($result['selection_missing']) $result['reason'] = 'selection_missing';
     elseif ($result['missing_links']) $result['reason'] = 'links_unavailable';
-    if ($result['reason'] !== '' && $result['links'] === [] && $visibleUrl === '' &&
-        ($context!=='delivery' || !$backups)) {
+    if ($result['reason'] !== '' && $result['links'] === [] && $visibleUrl === '' && !$backups) {
         $result['notice_html'] = \achbotMessage('subscription.presentation.present.text.d60293ba07');
     }
     if ($result['limited']) {
         $result['reason'] = 'display_limit';
-        $result['notice_html']=limitNotice($result,$context==='delivery');
+        $result['notice_html']=limitNotice($result);
     }
     return $result;
 }
 
-/** A delivery cannot recommend a subscription URL hidden by server policy. */
-function limitNotice(array $presentation,bool $delivery): string {
-    if ($delivery && $presentation['subscription_url']==='' && empty($presentation['visible_backups'])) return '';
+/** Snapshot before the ordinary budget removes trailing configs. */
+function visibleCredentials(array $presentation): array {
+    return ['primary'=>$presentation['subscription_url']??'','backups'=>$presentation['visible_backups']??[],
+        'configs'=>$presentation['links']??[],'names'=>$presentation['config_names']??[],
+        'notice'=>$presentation['notice_html']];
+}
+
+function limitNotice(array $presentation): string {
+    if (($presentation['subscription_url']??'')==='' && empty($presentation['visible_backups'])) return '';
     return \achbotMessage('subscription.presentation.present.text.6b058a11c6');
 }
 
@@ -325,13 +336,14 @@ function textLength(string $html): int {
 }
 
 /** Reserve every protected fact/link first, then remove whole trailing configs. */
-function fitMessage(array &$presentation, callable $compose, bool $delivery=false): string {
+function fitMessage(array &$presentation, callable $compose): string {
     $text = $compose($presentation);
     while (textLength($text) > 4096 && !empty($presentation['links'])) {
         array_pop($presentation['links']);
+        if (isset($presentation['config_names'])) array_pop($presentation['config_names']);
         $presentation['config_html'] = codeLinks($presentation['links']);
         $presentation['limited'] = true;
-        $presentation['notice_html']=limitNotice($presentation,$delivery);
+        $presentation['notice_html']=limitNotice($presentation);
         $text = $compose($presentation);
     }
     return $text;
@@ -386,12 +398,11 @@ function configMessage($template, $enableText, $remark, $configLinks, $subLink, 
 }
 
 function formatTraffic($amount){
-    $gb = $amount / (1024 * 1024 * 1024);
-    if($gb > 1){
-      return round($gb,2) . \achbotMessage('subscription.presentation.format_traffic.text.2acc4ef207');
-    }
-    else{
-        $gb *= 1024;
-        return round($gb,2) . \achbotMessage('subscription.presentation.format_traffic.text.4f65338b34');
-    }
+    if ($amount>1073741824)
+        return round($amount/1073741824,2) . \achbotMessage('subscription.presentation.format_traffic.text.2acc4ef207');
+    if ($amount==0 || $amount>=1048576)
+        return round($amount/1048576,2) . \achbotMessage('subscription.presentation.format_traffic.text.4f65338b34');
+    return $amount>=1024
+        ?\achbotMessage('plan_units.kb',['value'=>round($amount/1024,2)])
+        :\achbotMessage('plan_units.bytes',['value'=>$amount]);
 }

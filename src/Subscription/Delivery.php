@@ -15,16 +15,8 @@ function achbotDeliveryGuidance(bool $backup): string {
 /** Only text-visible selections enter the authenticated view. Never use
  * the independent QR list to restore a hidden credential. */
 function achbotDeliveryView(array $presentation,string $login,string $volume,string $days): array {
-    $names=[];
-    foreach ($presentation['config_names']??[] as $name) {
-        // A percent-encoded fragment may contain invalid UTF-8 or controls.
-        // Keep the native URI intact even when the optional label is unusable.
-        $names[]=preg_match('/\A[^\p{Cc}\p{Zl}\p{Zp}\x{202A}-\x{202E}\x{2066}-\x{2069}]*\z/u',$name)===1
-            ?trim($name):'';
-    }
-    return ['login'=>$login,'volume'=>$volume,'days'=>$days,
-        'primary'=>$presentation['subscription_url'],'backups'=>$presentation['visible_backups']??[],
-        'configs'=>$presentation['links'],'names'=>$names,'notice'=>$presentation['notice_html']];
+    return ['login'=>$login,'volume'=>$volume,'days'=>$days]+
+        \AchBot\Subscription\Presentation\visibleCredentials($presentation);
 }
 
 function achbotDeliveryViewValid(mixed $view): bool {
@@ -77,7 +69,7 @@ function achbotPurchaseRenderPacket(string $provider,array $native,array $botSta
         if ($qrLink!=='') $extra['qr_caption']=$presentation['qr_mode']==='first_config'
             ?achbotMessage('delivery.qr_config'):achbotMessage('delivery.qr_subscription');
     }
-    $acc_text = \AchBot\Subscription\Presentation\fitMessage($presentation, $compose, delivery:true);
+    $acc_text = \AchBot\Subscription\Presentation\fitMessage($presentation, $compose);
 
     $btnText = \achbotMessage('legacy_buttons.start_bot');
     $u = $botUsername;

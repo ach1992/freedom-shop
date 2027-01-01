@@ -69,14 +69,27 @@ only when its existing eligible action is available. Customer/representative
 views put remaining time and volume in passive metadata rows. Recompute from
 one verified Native observation each time the page opens: whole remaining
 days, otherwise hours, otherwise minutes, with distinct under-one-minute,
-expired, unlimited, on-hold and unknown states. Administrators retain the
-exact expiration date and order facts. Bold labels and escaped names do not
+expired, unlimited, on-hold and unknown states. Use a smaller traffic
+unit when a positive remainder would round to zero. Keep real zero distinct
+from unlimited. Administrators retain the exact expiration date and order facts. Bold labels and escaped names do not
 alter original config/subscription bytes or any role/action eligibility.
+
+In Rich details, use the same credential sections as new delivery with the
+order-page visibility policy. Display each safe name above its own URI with
+a location icon. Use the selected record, even for duplicate URIs. Omit
+empty or unsafe names. Group the primary and single auxiliary copy shortcuts
+on the existing row. Collapse credentials only when a shortcut is available.
+Keep clipboard bytes and long code spans intact. An auxiliary link alone
+is usable. Do not recommend a hidden link, including after ordinary overflow.
+Never use the separate QR selection to infer a missing or hidden name.
 
 ### Change Plan
 
 The current order's paid, active and Native-compatible renewal offerings
 are grouped by actual category ID with the configured category heading.
+Keep the three opening instructions about selection, renewal and invalidation
+of unfinished payments. Each plan row shows its stored title and computed
+price. Do not append an explanation of price or discounts to the picker.
 A missing category is shown as unknown with its ID. Purchase-only category
 availability and capacity do not silently change existing-service selection.
 Valid paid unlimited-volume offerings use the same zero-byte meaning as

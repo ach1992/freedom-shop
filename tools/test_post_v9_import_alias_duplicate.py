@@ -239,7 +239,13 @@ def run() -> list[str]:
             # protected active, malformed and recent cache histories.
             # Real consecutive links on the same server. A superseded
             # action must neither query the provider nor consume the new one.
-            preview(1001,rich=True)
+            expiry=vendor.users[41]['expire']
+            vendor.users[41]['expire']=int(time.time())+3900
+            partial=preview(1001,rich=True)['events'][-1]['text']
+            assert '1\u00a0ساعت' in partial['blocks'][1]['cells'][6][0]['text'],partial
+            assert all(row[0]['align']=='center' and row[1]['align']=='right' for row in partial['blocks'][1]['cells'])
+            assert 'فقط اشتراک خودتان' in json.dumps(partial,ensure_ascii=False)
+            vendor.users[41]['expire']=expiry
             first_action=actions[1001]
             first_state=db("SELECT HEX(temp) FROM users WHERE userid=1001")
             unlimited=preview(1001,vendor.users[42]['subscription_url'],rich=True)

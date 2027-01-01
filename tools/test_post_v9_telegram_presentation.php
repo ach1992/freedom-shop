@@ -890,7 +890,7 @@ foreach ([true,false] as $eligible) {
     requireSame('@name',$cells[4][0]['text'][1]['button']['text'],'username display');
     foreach ($cells as $i=>[$value,$label]) {
         requireSame('right',$label['align'],'stable label');
-        requireSame(in_array($i,[3,5],true)?'right':'center',$value['align'],'value alignment');
+        requireSame('center',$value['align'],'short profile values');
     }
     requireSame('💰 <A>',$cells[3][0]['text'][1],'untrusted display name');
     requireSame('-1,000',$cells[0][0]['text'][1]['text'],'debt retained');
@@ -907,7 +907,7 @@ $view=['status'=>'active','login'=>'a_1','service'=>'A <&','category'=>'B','plan
     'primary'=>'https://example.org/main?a=1&b=2','backups'=>['https://example.org/b'],
     'configs'=>[$uri],'notice'=>'','plan_warning'=>false,'change_hint'=>false];
 $sub=Customer\subscription($view,$rows);
-requireSame(['right','center','center','center','right','right','right'],
+requireSame(array_fill(0,7,'center'),
     array_column(array_column($sub[0][0]['cells'],0),'align'),'subscription value alignment');
 requireSame("3\u{00A0}روز",$sub[0][0]['cells'][3][0]['text'][1]->text,'remaining time');
 requireSame("1\u{00A0}GB",$sub[0][0]['cells'][2][0]['text'][1]->text,'remaining volume');
@@ -916,6 +916,11 @@ requireSame('a_1',$sub[0][0]['cells'][1][0]['text'][1]['button']['copy_text']['t
 requireSame('A <&',$sub[0][0]['cells'][4][0]['text'][1],'literal service');
 requireSame([$back],json_decode($sub[1],true)['inline_keyboard'],'only real actions');
 requireSame(null,Customer\subscription($view,[$back]),'staff unchanged');
+$wide=Customer\subscription(['service'=>[new RichLabel('✅')," A\nB"],'plan'=>str_repeat('name',30),
+    'category'=>[new RichLabel('✅'),' Europe'],'status'=>achbotMessage('subscription.account_details.get_order_status_text.label.ff02acf7a2')]+$view,$rows);
+requireSame(['right','center','center','center','right','center','right'],
+    array_column(array_column($wide[0][0]['cells'],0),'align'),'retain long text alignment through managed spans');
+requireSame(array_fill(0,7,'right'),array_column(array_column($wide[0][0]['cells'],1),'align'),'detail labels stay right');
 foreach ([0,1,2,10,17] as $n) foreach (['',$view['primary']] as $main) foreach ([[],$view['backups'],['one','two']] as $aux) {
     $configs=[];
     for ($j=0;$j<$n;$j++) $configs[]=$uri.$j;
@@ -923,12 +928,16 @@ foreach ([0,1,2,10,17] as $n) foreach (['',$view['primary']] as $main) foreach (
     $quick=$blocks[0]['buttons']??[];
     $values=array_merge($main!==''?[$main]:[],$aux,$configs);
     requireSame((int)($main!=='')+(int)(count($aux)===1),count($quick),'only direct subscription copies');
-    requireSame((int)(bool)$values+(int)(bool)$quick,count($blocks),'only one details section');
-    if (!$values) continue;
-    $details=end($blocks);
-    requireSame('details',$details['type'],'single disclosure');
+    if ($quick) {
+        requireSame(['buttons','details'],array_column($blocks,'type'),'one shortcut row and disclosure');
+        $inside=$blocks[1]['blocks'];
+    } else {
+        requireSame(array_fill(0,(int)(bool)$aux+(int)(bool)$configs,'table'),array_column($blocks,'type'),
+            'direct values without shortcuts');
+        $inside=$blocks;
+    }
     $copied=[];
-    foreach ($details['blocks'] as $part) {
+    foreach ($inside as $part) {
         requireSame(false,$part['is_bordered'],'full width link group');
         requireSame('right',$part['cells'][0][0]['align'],'group heading');
         foreach (array_slice($part['cells'],1) as [$cell]) {
@@ -941,12 +950,13 @@ foreach ([0,1,2,10,17] as $n) foreach (['',$view['primary']] as $main) foreach (
 }
 $long=str_repeat('a',257);
 $overflow=Customer\credentialBlocks($long,[],[substr($long,1)]);
-requireSame(['details'],array_column($overflow,'type'),'no truncated shortcut');
-requireSame(['type'=>'code','text'=>$long],$overflow[0]['blocks'][0]['cells'][1][0]['text'][1],'long code intact');
-requireSame(substr($long,1),$overflow[0]['blocks'][1]['cells'][1][0]['text'][1]['button']['copy_text']['text'],'256 copy');
-foreach (['toggleAutoRenew1'=>'primary','renewAccountAsk1'=>'success','deleteMyConfig1'=>'danger'] as $action=>$color) {
+requireSame(['table','table'],array_column($overflow,'type'),'no shortcut or disclosure for long URL');
+requireSame(['type'=>'code','text'=>$long],$overflow[0]['cells'][1][0]['text'][1],'long code intact');
+requireSame(substr($long,1),$overflow[1]['cells'][1][0]['text'][1]['button']['copy_text']['text'],'256 copy');
+foreach ([true,false] as $autoRenew) foreach (['toggleAutoRenew1'=>$autoRenew?'success':'danger',
+        'renewAccountAsk1'=>'primary','deleteMyConfig1'=>'danger'] as $action=>$color) {
     $row=['text'=>'original','callback_data'=>$action];
-    $styled=Customer\subscription($view,array_merge($rows,[[$row]]));
+    $styled=Customer\subscription(['auto_renew'=>$autoRenew]+$view,array_merge($rows,[[$row]]));
     requireSame($row+['style'=>$color],json_decode($styled[1],true)['inline_keyboard'][1][0],'preserve callback and title');
 }
 // Rich must preserve the actual eligible pairing, including when an
@@ -1340,7 +1350,7 @@ achbotTrialOfferEntryView($quote,42,rich:$unbounded);
 requireSame(true,str_contains($wire($unbounded),achbotMessage('trial_offer.no_deadline')),'unbounded');
 $rates=achbotCataloguePlanPresentation($plan,0,null,['volume'=>12,'days'=>10],true);
 requireSame(4,count($rates['rich']['blocks'][1]['cells']),'two custom rates');
-$stockHeaders=['🔢 تعداد باقیمانده','📋 پلن','🌐 سرور'];
+$stockHeaders=[achbotMessage('bot.bot.process_callback_query.button.423ff3a159'),'📋 پلن','🌐 سرور'];
 $stockPlan=['id'=>7,'server_id'=>2,'title'=>"✅ A <b>&\nطرح 4",'server_title'=>'EU 2','capacity'=>120];
 $stockDoc=static fn($plans)=>Commerce\availability('📊 موجودی سرویس‌ها:',$stockHeaders,$plans,' اکانت');
 $stockView=$stockDoc([$stockPlan,['title'=>'B','capacity'=>1]+$stockPlan]);
@@ -1414,6 +1424,8 @@ $attempt['wallet_invoice_sha256']=achbotCreditInvoiceFingerprint($pay,$attempt);
 $html=achbotManualInvoiceText($pay,$attempt,$rich);
 $bank=$rich;
 requireSame(false,$bank['is_rtl'],'payment layout');
+foreach ([$html,$wire($bank)] as $invoiceBody)
+    requireSame(true,str_contains($invoiceBody,'ارسال رسید بانکی') && str_contains($invoiceBody,'اکانت شما مسدود'),'bank action and deterrent');
 requireSame(true,$bank['skip_entity_detection'],'no automatic financial links');
 $copies=static function(array $doc) use($wire) {
     preg_match_all('/"copy_text":\{"text":"([^"]+)"\}/u',$wire($doc),$matches);
@@ -1459,6 +1471,8 @@ foreach ([null,'fixture'] as $profile) {
     $a['wallet_invoice_sha256']=achbotCreditInvoiceFingerprint($pay,$a);
     $body=achbotManualInvoiceText($pay,$a,$rich);
     requireSame(['500000'],$copies($rich),'gift face value');
+    foreach ([$body,$wire($rich)] as $giftBody)
+        requireSame(1,substr_count($giftBody,$profile===null?'ارسال گیفت کارت':'ارسال کد گیفت کارت'),'one gift action');
     requireSame(true,str_contains($wire($rich),"\u{00A0}تومان"),'gift unit outside copy');
     $waiting=achbotPayUxStatusText($pay,$a+['provider_status'=>'receipt_started'],$giftStatus);
     foreach ([$waiting,$wire($giftStatus)] as $statusText) {
@@ -1653,7 +1667,7 @@ foreach ([false,true] as $selectRecipient) {
     requireSame(false,$action===achbotImportAction(2147483647,$selectRecipient),'new preview identity');
     requireSame(null,achbotImportCallback($action.'x'),'trailing callback data');
 }
-$copy=achbotMessage('subscription.external_accounts.extract_username_from_link.message.b2f5ea228c');
+$copy=achbotMessage('subscription.external_accounts.customer_preview');
 $login=str_repeat('account_',18).'✅ <&>';
 $pairs=[];
 foreach (['✅ active',$login,'1.25 GB','2 GB','768 MB','1405-10-09 21:30:00',0] as $i=>$value)
@@ -1662,8 +1676,15 @@ $actions=[[['text'=>'Add','callback_data'=>achbotImportAction(2)]],[['text'=>'Ba
 $view=Previews\subscription($copy,[...$pairs,...$actions]);
 requireSame($actions,json_decode($view[1],true)['inline_keyboard'],'only actionable rows in source order');
 requireSame([false,true,false],array_column($view[0],'is_bordered'),'ownership advice visible');
-requireSame(3,count($view[0][2]['cells']),'all existing guidance lines');
+requireSame(2,count($view[0][2]['cells']),'ownership and renewal instructions');
+requireSame(true,str_contains($copy,'فقط اشتراک خودتان') && !str_contains($copy,'خودتان یا دیگران'),'no renewal for others');
+requireSame('right',$view[0][1]['cells'][1][0]['align'],'long usernames stay readable');
 requireSame(7,count($view[0][1]['cells']),'seven observed facts');
+$short=$pairs;
+$short[1][0]['text']='synthetic';
+$shortView=Previews\subscription($copy,[...$short,...$actions]);
+requireSame(array_fill(0,7,'center'),array_column(array_column($shortView[0][1]['cells'],0),'align'),'compact preview');
+requireSame(array_fill(0,7,'right'),array_column(array_column($shortView[0][1]['cells'],1),'align'),'preview labels');
 requireSame(true,str_contains($wire($view[0]),$login),'literal long username');
 requireSame(true,str_contains($wire($view[0]),"1.25\u{00A0}GB"),'traffic unit stays with value');
 requireSame("\u{200E}1405-10-09\u{200E}\n\u{200E}21:30:00\u{200E}",$view[0][1]['cells'][5][0]['text'],'original date and seconds');

@@ -150,8 +150,8 @@ function order(string $title,array $quote,array $context,string $plan,string $qu
 }
 
 /** Physical order is the same as the original inert keyboard rows. */
-function availability(string $title,array $headers,array $plans,string $unit): ?array {
-    return document(static function() use($title,$headers,$plans,$unit) {
+function availability(string $title,array $headers,array $plans,string $unit,string $note=''): ?array {
+    return document(static function() use($title,$headers,$plans,$unit,$note) {
         $head=[];
         foreach ($headers as $i=>$label)
             $head[]=R\cell(Layout\persian(new RichLabel($label)),true,$i===0?'center':'right');
@@ -163,7 +163,9 @@ function availability(string $title,array $headers,array $plans,string $unit): ?
                 Layout\cell(Authored::rich($plan['server_title'],Authored::get('server',(int)$plan['server_id']))),
             ];
         }
-        return [Layout\title(new RichLabel($title)),Layout\facts($rows)];
+        $blocks=[Layout\title(new RichLabel($title)),Layout\facts($rows)];
+        if ($note!=='') $blocks[]=Layout\line(new RichLabel($note));
+        return $blocks;
     });
 }
 
