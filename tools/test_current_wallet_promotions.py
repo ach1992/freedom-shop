@@ -98,14 +98,25 @@ case 'credited_activity_fixture':
             return run('wallet_gift',actor=uid,text=code,**options)
         for op,nav in [('cancel_idle',dict(text=catalog_message('legacy_buttons.cancel'))),
                        ('shortcut',dict(callback='mainMenu')),
+                       ('shortcut',dict(callback='myInfo',message_id=22)),
+                       ('shortcut',dict(callback='myInfo',message_id=24,callback_markup=json.dumps({'inline_keyboard':[
+                           [{'callback_data':'mkpref_0_1'}],[{'callback_data':'myInfo'}]]}))),
+                       ('shortcut',dict(callback='increaseMyWallet',message_id=26)),
                        ('shortcut',dict(callback='myInfo',callback_markup=json.dumps({'inline_keyboard':[
                            [{'callback_data':'myInfo'},{'callback_data':'increaseMyWallet'}]]})))]:
-            before=balance()
+            before=balance(),balance(2002)
             action=review_transfer(2001,True)
+            if nav.get('callback')=='myInfo' and 'callback_markup' not in nav:
+                for inactive in (dict(unproven_button=True),dict(source_bot_id=999998),dict(update_id=99)):
+                    prior=run('shortcut',actor=2001,callback='myInfo',**inactive)
+                    assert prior['user']['step'].endswith(action[5:]) and 'لغو شد' not in str(prior['events']),prior
             r=run(op,actor=2001,**nav)
             assert r['user']['step']=='none' and str(r['events']).count('لغو شد')==1,r
-            run('wallet_transfer',actor=2001,callback=action)
-            assert balance()==before and sql("SELECT COUNT(*) FROM wallet_entries WHERE source_kind='transfer'")=='0'
+            stale=run('wallet_transfer',actor=2001,callback=action)
+            assert stale['user']['step']=='none' and (balance(),balance(2002))==before
+            assert sql("SELECT COUNT(*) FROM wallet_entries WHERE source_kind='transfer'")=='0'
+            assert sql("SELECT COUNT(*) FROM wallet_adjustments WHERE source_type='transfer'")=='0'
+        cases.append('transfer_review_exit_requires_verified_current_button_and_leaves_both_journals_untouched')
         g=rule('gift','WALLET50',50000)
         a=balance()
         r=gift('WALLET50',rich_customer=True)

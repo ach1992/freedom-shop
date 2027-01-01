@@ -45,8 +45,9 @@ order. Recheck both original row identities, editor and cursor, sufficient
 funds and recipient range. At 10 minutes or after any sender balance change,
 discard the review and offer a fresh start. Compare the sender's latest
 ledger ID as well, so returning to the same balance cannot revive consent.
-Cancel, Home and replacement retire consent without a movement. An expired
-review can still be cancelled.
+Cancel, Home, a verified return to Profile (including Back on an older
+message), navigation to a current menu destination and replacement retire
+consent without a movement. An expired review can still be cancelled.
 
 Use the final callback update and message as the transfer source.
 Both ledger legs and the original audit evidence commit together. Incoming
