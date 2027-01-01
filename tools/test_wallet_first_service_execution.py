@@ -6235,7 +6235,11 @@ DELIMITER ;
                         buttons=[b for row in r['messages'][-1]['keys']['inline_keyboard'] for b in row]
                         assert buttons[0]==dict(text=label,callback_data='pw_'+h),buttons
                         assert [b['callback_data'] for b in buttons]==['pw_'+h,'dsc_'+h,'dc_'+h],buttons
-                        assert r['messages'][-1]['text']==catalog_message('renewal.free_confirmation.prompt'),r
+                        expected_prompt=catalog_message('renewal.free_confirmation.prompt')
+                        if kind=='renew':
+                            login=sql(f"SELECT remark FROM orders_list WHERE id={ordinary_zero}")
+                            expected_prompt=f"{catalog_message('customer_views.login')} <code>{login}</code>\n\n{expected_prompt}"
+                        assert r['messages'][-1]['text']==expected_prompt,r
                         before=finance();request_count=len(requests)
                         # Current agency price must still authorize a raw
                         # zero; loss of agency discount is not a free grant.
