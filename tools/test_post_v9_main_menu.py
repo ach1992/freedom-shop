@@ -68,6 +68,7 @@ class DB {
 }
 $connection=new DB();
 require_once $root.'/src/Presentation/MainMenu.php';
+require_once $root.'/src/Purchase/Core.php';
 require_once $root.'/tools/source_scan.php';
 eval(achbotExtractFunction($root.'/config.php','getMainKeys'));
 $rows=json_decode(getMainKeys(),true,512,JSON_THROW_ON_ERROR)['inline_keyboard'];
@@ -230,14 +231,46 @@ $begin=strpos($configSource,'$homeSource=$update');
 $guard=substr($configSource,$begin,strpos($configSource,'$supportID =',$begin)-$begin);
 if (substr_count($guard,' exit;')!==1) throw new LogicException('dispatcher_guard');
 $guard=str_replace(' exit;',' return false;',$guard).' return true;';
-$dispatch=static function($message,$current) use($guard,$frame,$from_id) {
+function alert($text){$GLOBALS['homeAnswers'][]=$text;}
+$dispatch=static function($message,$current,?array $profile=null,?array $states=null) use($guard,$frame,$from_id,$admin) {
     $callback=clone $frame;
     $callback->message=$message;
     $update=(object)['callback_query'=>$callback];
-    $userInfo=['userid'=>$from_id];$message_id=63;
-    return eval(str_replace("'getMainKeys'",'static fn()=>$current',$guard));
+    $userInfo=$profile??['userid'=>$from_id];$message_id=63;
+    $botState=$states??$GLOBALS['botState'];
+    $snapshot=$userInfo;
+    $result=eval(str_replace("'getMainKeys'",'static fn()=>$current',$guard));
+    if ($snapshot!==$userInfo) throw new LogicException('home_editor_changed');
+    return $result;
 };
 if (!$dispatch($source,$keys) || $dispatch($source,'{}')) throw new LogicException('dispatcher_current');
+// Replay a real previously rendered Home against the current role/menu.
+if ($from_id!==$admin) {
+    foreach (['buySubscription','agentOneBuy','agentMuchBuy'] as $action) {
+        if (!isset(\AchBot\Presentation\Home\bodyActions($source)[$action])) continue;
+        $frame->data=$action;
+        $actor=$userInfo+['userid'=>$from_id,'step'=>'enterAccountName7_1_none','temp'=>'unchanged'];
+        $denials=[[$actor,array_replace($botState,['sellState'=>'off']),'legacy_messages.selling_is_off']];
+        if ($action!=='buySubscription') {
+            $denials[]=[array_replace($actor,['is_agent'=>0]),$botState,'purchase.catalogue.alert.10fd7f4fa9'];
+            $denials[]=[$actor,array_replace($botState,['agencyState'=>'off']),'purchase.catalogue.alert.10fd7f4fa9'];
+        }
+        foreach ($denials as [$profile,$states,$error]) {
+            $current=achbotMainMenuForContext($connection,$profile,$from_id,$admin,$states);
+            $homeAnswers=[];
+            if ($dispatch($source,$current,$profile,$states) || $homeAnswers!==[achbotMessage($error)])
+                throw new LogicException('stale_home_buy_'.$action);
+            $homeAnswers=[];
+            $foreign=json_decode(json_encode($source));$foreign->from->id=124;
+            $signed=false;
+            if ($dispatch($source,$current,$profile,$states)) throw new LogicException('unsigned_home_purchase');
+            $signed=true;
+            if ($dispatch($foreign,$current,$profile,$states) || $dispatch($source,$current,[],$states) ||
+                !$dispatch($source,$keys,$actor,$botState) || $homeAnswers) throw new LogicException('home_purchase_proof');
+        }
+    }
+    $frame->data='myInfo';
+}
 $bad=json_decode(json_encode($source));
 $cell=$bad->rich_message->blocks[1]->cells[0][0];
 $btn=$cell->text[1]->button;

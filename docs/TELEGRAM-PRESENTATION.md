@@ -861,6 +861,11 @@ actor's chat permits cleanup of the disposable screen. Keep the source
 on a missing response, rejection, ambiguous result or mismatched ID.
 Checkout selectors have their own registration and retirement rules.
 
+A removed purchase action on a signed Rich Home can answer with the existing
+closed-sale or unavailable-plan message only after checking the original
+bot, chat, actor, message and body button. It remains rejected before
+navigation and cannot consume a current editor.
+
 When an older Home is still visible during customer text input, verified
 top-level navigation retires only the actor's current disposable input
 (amount, ticket, search, plan details or discount code). Check the actor,

@@ -265,8 +265,13 @@ if (defined('ACHBOT_VERIFIED_WEBHOOK_ENTRYPOINT') &&
 // Qualify body controls only on the dedicated Home surface. A callback
 // may name an action that is no longer present on the source or current menu.
 $homeSource=$update->callback_query->message??null;
-if (isset($homeSource->rich_message) && \AchBot\Presentation\Home\isMenuBody($homeSource) &&
-    (!$userInfo || !\AchBot\Presentation\Home\admitted($update,(int)$from_id,(int)$message_id,'getMainKeys'))) exit;
+if (isset($homeSource->rich_message) && \AchBot\Presentation\Home\isMenuBody($homeSource)) {
+    $onRemoved=static function(string $action) use ($update,$from_id,$admin,$userInfo,$botState): void {
+        $mode=achbotPurchaseEntryMode($action);
+        if ($mode!==null) achbotPurchaseRouteDenied($update,(int)$from_id,(int)$admin,$userInfo,$botState,$mode);
+    };
+    if (!$userInfo || !\AchBot\Presentation\Home\admitted($update,(int)$from_id,(int)$message_id,'getMainKeys',$onRemoved)) exit;
+}
 
 $supportID = $botState['supportID']??'';
 $channelLock = $botState['lockChannel']??'';

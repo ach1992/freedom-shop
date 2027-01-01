@@ -13,9 +13,8 @@ require_once __DIR__ . '/../Admin/Access.php';
 if (!achbotAdminRequestAllowed(is_string($data??null)?$data:null,is_string($text??null)?$text:null,(string)($userInfo['step']??''))) {achbotAdminDeny();return;}
 
 
-if(in_array($data,['agentOneBuy','buySubscription','agentMuchBuy'],true)){
+if (is_string($data) && ($buyType=achbotPurchaseEntryMode($data))!==null) {
     $shortcut=($customerShortcut??null)==='buy';
-    $buyType=match($data){'agentOneBuy'=>'one','agentMuchBuy'=>'much',default=>'none'};
     $agentShortcut=$shortcut && achbotAgencyActive($userInfo,$botState);
     if (achbotPurchaseRouteDenied($update,(int)$from_id,(int)$admin,$userInfo,$botState,$buyType,$shortcut)) return;
     if ($agentShortcut) {

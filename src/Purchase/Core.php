@@ -386,6 +386,15 @@ function achbotSaleablePlans(mysqli $db,?int $server=null,?int $category=null): 
     return achbotAvailablePlans($db,$server,$category,'standard');
 }
 
+function achbotPurchaseEntryMode(string $action): ?string {
+    return match ($action) {
+        'buySubscription'=>'none',
+        'agentOneBuy'=>'one',
+        'agentMuchBuy'=>'much',
+        default=>null,
+    };
+}
+
 function achbotPurchaseModeAllowed(array $user,array $states,string $mode): bool {
     return $mode==='none' || (in_array($mode,['one','much'],true) &&
         achbotAgencyActive($user,$states));

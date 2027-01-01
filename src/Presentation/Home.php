@@ -215,7 +215,7 @@ function bodyActions(object $message): ?array {
 
 /** Require a signed private, bot-owned Home and the same action in the
  * current actor's keyboard. The destination retains its own business checks. */
-function admitted(object $update,int $actor,int $message,callable $current): bool {
+function admitted(object $update,int $actor,int $message,callable $current,?callable $onRemoved=null): bool {
     $source=Conversation\source($update,$actor,true);
     if (!$source || !\achbotWebhookIngressAuthenticated() ||
         !Conversation\verifiedCallback($update,$actor,$message,true)) return false;
@@ -223,6 +223,8 @@ function admitted(object $update,int $actor,int $message,callable $current): boo
     if (!isset(bodyActions($source)[$action])) return false;
     foreach (json_decode($current(),true)['inline_keyboard']??[] as $row)
         foreach ($row as $button) if (($button['callback_data']??null)===$action) return true;
+    // Only a proven original control can get feedback. It stays rejected.
+    if ($onRemoved!==null) $onRemoved($action);
     return false;
 }
 
