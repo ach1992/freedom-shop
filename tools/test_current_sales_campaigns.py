@@ -901,6 +901,28 @@ case 'commercial_quote_probe':
         assert evaluation_snapshot()==before
         cases.append('commercial_native_evaluation_stale_original_returns_without_approval')
 
+        # A full cursor page, literal mixed-direction search and a trial-only
+        # offer must not inherit the discount heading from adjacent pages.
+        config=json.dumps(dict(routes=['standard'],stack=False))
+        trial=json.dumps(dict(routes=['standard'],stack=False,trial=dict(offer_id=0,round=0)))
+        tag='List <QA> & فروش'
+        values=','.join(f"('list-test-{i}','campaign','{tag} {i}','{trial if i==20 else config}',"
+            f"'percent',{0 if i==20 else 15},0,{-1 if i else 0},-1,1,0,UTC_TIMESTAMP(6))" for i in range(21))
+        sql("INSERT INTO discounts(hash_id,rule_mode,title,rule_config,type,amount,expire_date,expire_count,can_use,is_active,starts_at,enabled_at) VALUES "+values)
+        before=business()
+        run(callback='promoSearch_campaign')
+        r=run(text=tag)
+        assert len(table_buttons(r))==20 and tag in rich(r)
+        assert message('fsdisplay.discount') in rich(r) and message('payment.promotions.health_exhausted') in rich(r)
+        r=follow(r,'promoSearchPage_')
+        assert len(table_buttons(r))==1 and message('fsdisplay.benefits') in rich(r)
+        assert message('fsdisplay.trial') in rich(r)
+        item=table_buttons(r)[0]['callback_data']
+        detail=run(callback=item,unproven_button=True,callback_rich=rich_payload(r))
+        assert message('fsdisplay.trial_only') in rich(detail) and '100,000' not in rich(detail)
+        assert business()==before
+        cases.append('campaign_cursor_trial_only_literal_status_and_native_callback')
+
     return cases
 
 if __name__=='__main__':

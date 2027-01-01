@@ -52,8 +52,11 @@ function achbotBroadcastWorkingPlans(mysqli $db): array {
     return $plans;
 }
 /** Keep managed labels, actual actions and literal destinations distinct.
- * Short comparisons share a table; destinations never compete for column width. */
-function achbotBroadcastWorkingButtonPages(mysqli $db,array $buttons,int $now,array $frame,?int $send=null): array {
+ * Short comparisons share a table; destinations never compete for column width.
+ * Move editor selectors into the complete table only. On overflow leave
+ * every selector on the last page's keyboard, never on passive pages. */
+function achbotBroadcastWorkingButtonPages(mysqli $db,array $buttons,int $now,array $frame,?int $send=null,
+        array &$selectors=[]): array {
     if (!$buttons) return [[]];
     $number=achbotMessage('fsdisplay.cta_number');
     $text=achbotMessage('fsdisplay.cta_text');
@@ -72,7 +75,8 @@ function achbotBroadcastWorkingButtonPages(mysqli $db,array $buttons,int $now,ar
             'referral'=>achbotMessage('fsdisplay.cta_referral'),
             'url'=>achbotMessage('fsdisplay.cta_url')
         };
-        $rows[]=[$target,$label,(string)$position];
+        $entry=$selectors?Rich\itemButton($label,$selectors[$index][0]['callback_data']):$label;
+        $rows[]=[$target,$entry,(string)$position];
         $item=achbotMessage('fsdisplay.cta_item',['number'=>$position]);
         $intro=[Rich\heading($item)];
         $facts=Rich\facts([[$text,$label,'right'],[$action,$target,'right']],'right');
@@ -102,9 +106,13 @@ function achbotBroadcastWorkingButtonPages(mysqli $db,array $buttons,int $now,ar
         }
         $sections[]=['intro'=>$intro,'items'=>$items];
     }
-    $overview=count($rows)===1?[$facts]:[Rich\table([$action,$text,$number],$rows,['right','right','center'])];
+    $overview=count($rows)===1 && !$selectors?[$facts]:
+        [Rich\table([$action,$text,$number],$rows,['right',$selectors?'center':'right','center'])];
     $preview=[...$overview,...$details];
-    if (Rich\fits(...Rich\cost([...$frame,...$preview]))) return [$preview];
+    if (Rich\fits(...Rich\cost([...$frame,...$preview]))) {
+        $selectors=[];
+        return [$preview];
+    }
 
     // Oversized sets use per-item facts with their own repeated context.
     // The final approval and all of its notices still need their full budget.
@@ -113,10 +121,11 @@ function achbotBroadcastWorkingButtonPages(mysqli $db,array $buttons,int $now,ar
 
 /** Send passive continuation pages first. Only the last page may carry
  * controls, and only after every preceding page was acknowledged privately. */
-function achbotBroadcastWorkingAttachButtons(mysqli $db,array $buttons,int $now,array &$body,?int $send=null,?int $position=null): array {
+function achbotBroadcastWorkingAttachButtons(mysqli $db,array $buttons,int $now,array &$body,?int $send=null,
+        ?int $position=null,array &$selectors=[]): array {
     if (!$buttons) return [];
     $blocks=&$body['blocks'];
-    $pages=achbotBroadcastWorkingButtonPages($db,$buttons,$now,$blocks,$send);
+    $pages=achbotBroadcastWorkingButtonPages($db,$buttons,$now,$blocks,$send,$selectors);
     $total=count($pages);
     $earlier=[];
     foreach ($pages as $index=>$page) {
@@ -250,7 +259,7 @@ function achbotBroadcastWorkingInputScreen(string $screen): bool {
 }
 function achbotBroadcastWorkingView(mysqli $db,array $e,int $now): array {
     if (isset($e['campaign_parent']) && ($view=achbotCampaignStageComposerView($db,$e,$now))!==null) return $view;
-    $d=$e['draft'];$screen=$e['screen'];$rows=[];$blocks=[];$title='';$visible=[];
+    $d=$e['draft'];$screen=$e['screen'];$rows=[];$blocks=[];$title='';$visible=[];$selectors=[];
     if ($d['title']!=='' && in_array($screen,['content','content_input','duration','duration_input','date','buttons','button_item','tracking'],true))
         $blocks[]=Rich\paragraph(Authored::display($d['title'],$d['title_emoji']??[],achbotMessage('broadcast.composer.title').' — '));
     $add=static function(string $label,string $action) use($e,&$rows):void {$rows[]=achbotBroadcastWorkingRow($e,$label,$action);};
@@ -367,7 +376,7 @@ function achbotBroadcastWorkingView(mysqli $db,array $e,int $now): array {
         $page=$e['button_page']??0;$visible=array_slice($buttons,$page*6,6,true);
         $blocks[]=Rich\paragraph(achbotBroadcastButtonSummary(achbotBroadcastWorkingJob($d)));
         foreach ($visible as $i=>$button) {
-            $add('#'.($i+1).' — '.$button['text'],'button_'.$i);
+            $selectors[$i]=achbotBroadcastWorkingRow($e,'#'.($i+1).' — '.$button['text'],'button_'.$i);
         }
         if ($page>0) $add(achbotMessage('purchase.catalogue.previous_page'),'button_page_'.($page-1));
         if (($page+1)*6<count($buttons)) $add(achbotMessage('purchase.catalogue.next_page'),'button_page_'.($page+1));
@@ -419,8 +428,8 @@ function achbotBroadcastWorkingView(mysqli $db,array $e,int $now): array {
     } else throw new DomainException('broadcast_draft_stale');
     $add(achbotMessage('legacy_buttons.back_button'),'back');
     $body=Rich\document([Rich\heading($title,1),...$blocks]);
-    $pages=achbotBroadcastWorkingAttachButtons($db,$visible,$now,$body,achbotBroadcastWorkingSendTime($d));
-    return [$body,achbotPromotionKeyboard($rows),$pages];
+    $pages=achbotBroadcastWorkingAttachButtons($db,$visible,$now,$body,achbotBroadcastWorkingSendTime($d),selectors:$selectors);
+    return [$body,achbotPromotionKeyboard([...$selectors,...$rows]),$pages];
 }
 function achbotBroadcastWorkingShow(array $cached,array $e,bool $callback,int $now): void {
     global $connection;
@@ -744,7 +753,8 @@ function achbotBroadcastWorkingHandle(mysqli $db,int $actor,int $primary,array $
     $own=$cb&&is_string($action)&&str_starts_with($action,'broadcastW_');
     if (!$entry&&!$own&&!$working) return false;
     $frame=\AchBot\Telegram\Conversation\source($update,$actor,$cb);
-    if (!$frame || ($cb&&!\AchBot\Telegram\Conversation\verifiedCallback($update,$actor,$frame->message_id)) ||
+    $item=$own && preg_match('/^broadcastW_[a-f0-9]{16}_button_[0-9]+$/D',$action)===1;
+    if (!$frame || ($cb&&!\AchBot\Telegram\Conversation\verifiedCallback($update,$actor,$frame->message_id,richContent:$item)) ||
         !achbotAdminCanFor($db,$actor,$primary,'operations')) return true;
     $now=time();
     try {

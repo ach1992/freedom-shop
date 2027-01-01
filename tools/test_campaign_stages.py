@@ -35,6 +35,17 @@ try {
             if (!empty($s['apply'])) {$m['apply']($db);return [$before,$m['inspect']($db),$m['rollbackCompatible']($db)];}
             return $before;
         })(),
+        'waiting_timeline'=>(function() use($db,$root,$id,$now) {
+            require_once $root.'/src/Broadcast/ComposerRoutes.php';
+            return achbotCampaignStageTimeline($db,$id,0,$now)[0];
+        })(),
+        'trial_bounds'=>(function() use($db,$root,$s,$now) {
+            require_once $root.'/src/Broadcast/ComposerRoutes.php';
+            $draft=['id'=>null,'start'=>$s['start'],'relative_duration'=>86400];
+            $anchor=$draft['start']?:$now;
+            $bounds=achbotCampaignTrialBounds($draft,['starts_at'=>$anchor,'ends_at'=>$anchor+86400]);
+            return achbotCampaignTrialReview($db,['offer_id'=>17,'offer_round'=>2],$now,null,$bounds);
+        })(),
         'review_sections'=>(function() use($db,$root,$s,$now) {
             require_once $root.'/src/Broadcast/ComposerRoutes.php';
             $stage=$s['stage'];$key=$stage['key'];
@@ -45,6 +56,20 @@ try {
             $sections=achbotCampaignStagePreviewSections($db,['items'=>[$item],'removals'=>[]],
                 ['id'=>7,'start'=>$now,'stages'=>[$stage]],$now,[$key=>null],$times,['starts_at'=>$now,'ends_at'=>$now+240]);
             return achbotPromotionRichPreviewPages($sections);
+        })(),
+        'stage_budget'=>(function() use($db,$root,$s,$now) {
+            require_once $root.'/src/Broadcast/ComposerRoutes.php';
+            $stage=$s['stage'];$draft=['id'=>null,'stages'=>[$stage]];
+            $e=['token'=>str_repeat('f',16),'guide'=>['screen'=>'campaign_stage_detail','index'=>0],'draft'=>$draft];
+            [$detail]=achbotCampaignStageListView($db,$e,$now);
+            $working=achbotBroadcastWorkingSession($stage['message'])+['campaign_stage'=>$stage,'stage_index'=>0,'campaign_parent'=>$e];
+            [$home]=achbotCampaignStageComposerView($db,$working,$now);
+            $snapshot=['kind'=>'campaign_stage','campaign_id'=>7,'stage_key'=>$stage['key'],'source'=>achbotCampaignStageSource($stage)];
+            $facts=['rule'=>['id'=>19],'job'=>achbotBroadcastWorkingJob($stage['message']),'snapshot'=>$snapshot,'count'=>null,
+                'config'=>achbotCampaignStageTiming($stage['timing'],['starts_at'=>$now]),'campaign_stages'=>[$stage]];
+            $earlier=[];$final=achbotAutomationApprovalBody($facts,$earlier);
+            $documents=[$detail,$home,...$earlier,$final];
+            return ['docs'=>$documents,'costs'=>array_map(static fn($doc)=>\AchBot\Presentation\AdminRich\cost($doc['blocks']),$documents)];
         })(),
         'title_owners'=>(function() use($db,$root) {
             require_once $root.'/src/Finance/PromotionEditor.php';
@@ -210,6 +235,11 @@ def verify_campaign_stages():
         review['message']['buttons']=[[{'kind':'trial','text':'QA','offer_id':17,'offer_round':2}]]
         rendered=review_text()
         assert 'QA <trial>' in rendered and message('fsdisplay.trial_longer') in rendered and message('fsdisplay.trial_before') not in rendered
+        sql(f'UPDATE trial_offers SET starts_at={t+172800},ends_at={t+259200} WHERE id=17')
+        assert message('fsdisplay.trial_disjoint') in call('trial_bounds',start=t,now=t)
+        floating=call('trial_bounds',start=0,now=t)
+        assert floating==call('trial_bounds',start=0,now=t+15) and message('fsdisplay.trial_disjoint') not in floating
+        assert any('فعال‌سازی' in line for line in floating),floating
         sql(f'UPDATE trial_offers SET starts_at={t},ends_at={t+60},current_round=3 WHERE id=17')
         rendered=review_text()
         assert message('fsdisplay.trial_stale',round=3) in rendered and message('fsdisplay.trial_after') in rendered
@@ -246,6 +276,8 @@ def verify_campaign_stages():
         cases.append('campaign_stage_atomic_draft_confirm_replay_and_native_queue')
         assert call('slice',now=t+180) is True
         assert occurrence(b) is None and state(b)==f'active:stage_waiting_prerequisite:{t+240}:0'
+        waiting=json.dumps(call('waiting_timeline',id=c,now=t+180),ensure_ascii=False)
+        assert message('broadcast.auto.next_evaluation') in waiting and message('payment.campaigns.stage_waiting') in waiting,waiting
         # Real journal shapes: held is not use; restored is still historical consumption.
         sql(f"""UPDATE broadcast_recipients SET delivery_state='acknowledged',attempted_at=FROM_UNIXTIME({t+80}),resolved_at=FROM_UNIXTIME({t+80}) WHERE broadcast_id={j} AND userid IN (1001,1002,1005,1006);
             UPDATE broadcast_recipients SET delivery_state='unknown',attempted_at=FROM_UNIXTIME({t+80}),resolved_at=FROM_UNIXTIME({t+80}) WHERE broadcast_id={j} AND userid=1003;
@@ -646,8 +678,8 @@ def verify_campaign_stages():
         sql("INSERT INTO setting(type,value) VALUES ('BOT_STATES','{}'),('PAYMENT_KEYS','{}') ON DUPLICATE KEY UPDATE value=VALUES(value)")
         route_driver=w/'stage-regression-routes.php';write_route_driver(route_driver)
         route_updates=itertools.count(990000)
-        def route(callback):
-            r=subprocess.run(['php','-d','allow_url_fopen=0','-d','disable_functions=curl_exec,fsockopen,pfsockopen,stream_socket_client,mail,exec,shell_exec,system,passthru,popen,proc_open',str(route_driver),str(ROOT),str(w/'mysql.sock'),DB,json.dumps(dict(op='broadcast',actor=9001,update_id=next(route_updates),callback=callback))],env=env,text=True,capture_output=True,timeout=25)
+        def route(callback,**flags):
+            r=subprocess.run(['php','-d','allow_url_fopen=0','-d','disable_functions=curl_exec,fsockopen,pfsockopen,stream_socket_client,mail,exec,shell_exec,system,passthru,popen,proc_open',str(route_driver),str(ROOT),str(w/'mysql.sock'),DB,json.dumps(dict(op='broadcast',actor=9001,update_id=next(route_updates),callback=callback,**flags))],env=env,text=True,capture_output=True,timeout=25)
             assert r.returncode==0,(callback,r.stdout,r.stderr)
             return json.loads(r.stdout)
         def buttons(r):
@@ -694,6 +726,41 @@ def verify_campaign_stages():
         assert sql(f'SELECT COUNT(*) FROM broadcast_recipients WHERE broadcast_id={j}')=='0'
         assert 'تحویل ناقص' in timeline()
         cases.append('campaign_stage_timeline_native_delivery_outcomes_and_compacted_history')
+
+        # Multiple independent user lists can exceed either native message budget.
+        # Ordinary editor views must stay compact; resume must preserve every ID.
+        large=stage('Recipient rules')
+        large['conditions']={'kind':'any','conditions':[
+            {'kind':'users','ids':list(range(first_id,first_id+10))}
+            for first_id in range(1000000000,1000002500,10)]}
+        budget=call('stage_budget',stage=large)
+        assert all(chars<=32768 and units<=500 for chars,units in budget['costs']),budget['costs']
+        detail,home,*pages=budget['docs']
+        assert len(pages)>1 and all(message('fsdisplay.stage_conditions_review') in json.dumps(doc,ensure_ascii=False) for doc in (detail,home))
+        resume=json.dumps(pages,ensure_ascii=False)
+        assert all(str(uid) in resume for uid in range(1000000000,1000002500))
+        large['conditions']['conditions']=[{'kind':'everyone'}]*501
+        units=call('stage_budget',stage=large)
+        assert len(units['docs'])>3 and all(c<=32768 and u<=500 for c,u in units['costs']),units['costs']
+        assert message('fsdisplay.stage_conditions_review') not in json.dumps(units['docs'][:2],ensure_ascii=False)
+        # Trigger at least two passive pages before the only resume control.
+        large['conditions']['conditions']=[{'kind':'users','ids':list(range(i,i+20))} for i in range(1000000000,1000005000,20)]
+        key=save(campaign([large],title='Large resume fixture'))
+        parent=apply(key,preview(key));rid=rule(parent,large)
+        assert call('stage_state',id=rid,action='pause') is True
+        check=sql('CHECKSUM TABLE send_list,broadcast_automations,broadcast_recipients')
+        refused=route(f'broadcastAutoReview_{rid}',send_results={1:None})
+        assert len([ev for ev in refused['events'] if ev[0]=='send'])==2,refused['events'][-1][0]
+        assert not any(action.startswith('broadcastAutoResume_') for action in buttons(refused))
+        approved=route(f'broadcastAutoReview_{rid}')
+        sends=[ev for ev in approved['events'] if ev[0]=='send']
+        assert len(sends)>=3 and all(ev[2] is None for ev in sends[:-1]) and sends[-1][2]
+        assert sum(action.startswith('broadcastAutoResume_') for action in buttons(approved))==1
+        assert approved['events'].count(['reply_to',501])==len(sends)
+        complete=json.dumps(sends,ensure_ascii=False)
+        assert all(str(uid) in complete for uid in range(1000000000,1000005000))
+        assert sql('CHECKSUM TABLE send_list,broadcast_automations,broadcast_recipients')==check
+        cases.append('stage_budget_full_resume_and_missing_passive_ack')
 
     cases.extend(verify_campaign_stage_routes())
     return cases
@@ -783,9 +850,14 @@ def verify_campaign_stage_routes():
         c=int(sql("SELECT id FROM discounts WHERE title='Route campaign fixture'"))
         before=business()
         r=run(callback=f'promoStageTimeline_{c}_0')
-        assert sum(1 for ev in r['events'] if ev[0] in ('send','edit') and ev[2]
-            for row in json.loads(ev[2]).get('inline_keyboard',[]) for b in row
-            if b.get('callback_data','').startswith('broadcastAutoRule_'))==2,r
+        def timeline_document(result):
+            return next(ev[1] for ev in result['events'] if ev[0] in ('send','edit') and isinstance(ev[1],dict))
+        rules=[b['text']['button']['callback_data'] for b in timeline_document(r)['blocks']
+               if isinstance(b.get('text'),dict) and b['text'].get('type')=='button']
+        assert len(rules)==2 and all(v.startswith('broadcastAutoRule_') for v in rules),r
+        assert not any(b.get('callback_data','').startswith('broadcastAutoRule_')
+            for ev in r['events'] if ev[0] in ('send','edit') and ev[2]
+            for row in json.loads(ev[2]).get('inline_keyboard',[]) for b in row),r
         assert business()==before
         # Enter the existing stage editor from the actual rule detail after
         # natural commercial expiry. The direct stage edit must not reopen,
@@ -793,7 +865,8 @@ def verify_campaign_stage_routes():
         sql(f'UPDATE discounts SET starts_at=UNIX_TIMESTAMP()-172800,ends_at=UNIX_TIMESTAMP()-86400 WHERE id={c}')
         r=run(callback=f'promoStageTimeline_{c}_0')
         rule_id=int(sql(f'SELECT id FROM broadcast_automations WHERE campaign_id={c} AND campaign_stage_position=1'))
-        r=run(callback=f'broadcastAutoRule_{rule_id}')
+        assert f'broadcastAutoRule_{rule_id}' in rules
+        r=run(callback=f'broadcastAutoRule_{rule_id}',unproven_button=True,callback_rich=timeline_document(r))
         edit=next(b['callback_data'] for ev in r['events'] if ev[0] in ('send','edit') and ev[2]
             for row in json.loads(ev[2]).get('inline_keyboard',[]) for b in row
             if b.get('callback_data','').startswith('promoStageEdit_'))

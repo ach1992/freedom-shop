@@ -92,27 +92,40 @@ function achbotAutomationSummaryBlocks(array $job,array $c,array $snapshot,?int 
     if ($w!==null && !achbotBroadcastHasPurchaseButton($job)) $blocks[]=Rich\catalogParagraph(achbotMessage('broadcast.cta.tracking_without_buy'));
     return $blocks;
 }
-function achbotAutomationApprovalBody(array $f): array {
+/** Only the final acknowledged page may carry Resume. Repeat the rule
+ * context on passive pages and leave room for the content fidelity notice. */
+function achbotAutomationApprovalBody(array $f,array &$earlier=[]): array {
+    $earlier=[];
     $blocks=[Rich\heading(achbotMessage('fsdisplay.resume_rule',['id'=>(int)$f['rule']['id']]),1),
         ...achbotAutomationSummaryBlocks($f['job'],$f['config'],$f['snapshot'],$f['count'])];
-    if (isset($f['campaign_stages'])) {
-        require_once __DIR__.'/CampaignStageRoutes.php';
-        $blocks[]=Rich\catalogParagraph(achbotMessage('fsdisplay.stage_resume_scope'));
-        foreach ([...achbotCampaignStageConditionLabel($f['snapshot']['source']['conditions'],$f['campaign_stages']),
-            ...achbotCampaignStageDependencyReview($f['snapshot']['stage_key'],$f['campaign_stages'],false)] as $line)
-            $blocks[]=Rich\paragraph($line);
+    $tail=[Rich\catalogParagraph(achbotMessage($f['job']['delivery_purpose']==='marketing'?'broadcast.auto.preview_note':'fsdisplay.resume_service')),
+        Rich\catalogParagraph(achbotMessage('fsdisplay.resume_effect'))];
+    if (!isset($f['campaign_stages'])) return Rich\document([...$blocks,...$tail]);
+    require_once __DIR__.'/ComposerRoutes.php';
+    $blocks[]=Rich\catalogParagraph(achbotMessage('fsdisplay.stage_resume_scope'));
+    $lines=achbotCampaignStageConditionLabel($f['snapshot']['source']['conditions'],$f['campaign_stages'],allIds:true);
+    array_push($lines,...achbotCampaignStageDependencyReview($f['snapshot']['stage_key'],$f['campaign_stages'],false));
+    $emoji=achbotMessage('broadcast.cta.preview_emoji');$plain=achbotMessage('broadcast.cta.preview_plain');
+    $frame=[...$blocks,...$tail,Rich\paragraph(Rich\length($emoji)>Rich\length($plain)?$emoji:$plain)];
+    $items=[];
+    foreach ($lines as $line) $items[]=['intro'=>[]]+(is_array($line)?['blocks'=>[Rich\paragraph($line)]]:['lines'=>[$line]]);
+    $pages=Rich\textPages([['intro'=>[],'items'=>$items]],[...$frame,Rich\pageIndicatorReserve()]);
+    $total=count($pages);
+    foreach ($pages as $index=>$page) {
+        if ($total>1) $page[]=Rich\catalogParagraph(achbotMessage('phone_admin.page',['page'=>$index+1,'pages'=>$total]));
+        if ($index+1<$total) $earlier[]=Rich\document([...$blocks,...$page]);
+        else return Rich\document([...$blocks,...$page,...$tail]);
     }
-    $blocks[]=Rich\catalogParagraph(achbotMessage($f['job']['delivery_purpose']==='marketing'?'broadcast.auto.preview_note':'fsdisplay.resume_service'));
-    $blocks[]=Rich\catalogParagraph(achbotMessage('fsdisplay.resume_effect'));
-    return Rich\document($blocks);
+    throw new LogicException('automation_missing_stage_conditions');
 }
 /** Reply to the exact private content ACK for inspection or approval.
  * Retire only the verified source controls after positive summary ACK. */
-function achbotBroadcastEmitPrivateContent(array $job,int $actor,string|array $body,array $rows,?int $previous=null): void {
+function achbotBroadcastEmitPrivateContent(array $job,int $actor,string|array $body,array $rows,?int $previous=null,array $earlier=[]): void {
     $identity=achbotBroadcastPresentContent($job,$actor);
     if ($identity===null) throw new DomainException('broadcast_preview_content_unconfirmed');
     if (($identity['fidelity']??null)!==null)
         $body=Rich\notice($body,achbotMessage($identity['fidelity']==='emoji'?'broadcast.cta.preview_emoji':'broadcast.cta.preview_plain'),false);
+    if ($earlier) achbotBroadcastWorkingSendPages($earlier,$actor,$identity['message_id']);
     $approval=achbotBroadcastCleanupEmit($actor,null,$body,$rows,$identity['message_id']);
     if ($approval===null) error_log('achbot_broadcast_approval_unconfirmed actor='.$actor.' preview_id='.$identity['message_id']);
     if ($approval!==null && $previous!==null && $approval!==$previous && $identity['message_id']!==$previous)
@@ -319,9 +332,10 @@ function achbotAutomationHandle(mysqli $db,int $actor,int $primary,array $cached
                 throw new RuntimeException('automation_review_begin');
             try {$f=achbotAutomationReviewFacts($db,$actor,$primary,$id,$now,false);if (!$db->commit()) throw new RuntimeException('automation_review_commit');}
             catch (Throwable $e) {$db->rollback();throw $e;}
-            achbotBroadcastEmitPrivateContent($f['job'],$actor,achbotAutomationApprovalBody($f),[
+            $earlier=[];$body=achbotAutomationApprovalBody($f,$earlier);
+            achbotBroadcastEmitPrivateContent($f['job'],$actor,$body,[
                 achbotBroadcastCleanupButton(achbotMessage('broadcast.auto.resume'),'broadcastAutoResume_'.$id.'_'.$f['token']),
-                achbotBroadcastCleanupButton(achbotMessage('legacy_buttons.back_button'),$back)],$message);
+                achbotBroadcastCleanupButton(achbotMessage('legacy_buttons.back_button'),$back)],$message,$earlier);
         } elseif (preg_match('/^broadcastAutoResume_([1-9][0-9]*)_([a-f0-9]{24})$/D',$action,$m)) {
             $id=(int)$m[1];$back=achbotAutomationRuleAction($id,achbotAutomationRuleCursor($origin,$id));$token=$m[2];
             achbotAutomationTransition($db,$actor,$primary,$cached,$update,static fn(mysqli $db)=>achbotAutomationReapproveLocked($db,$actor,$primary,$id,$token,$now));

@@ -627,6 +627,7 @@ def verify_service_modes():
         re=call('review',id=service_rule,now=t-480)
         assert re['count']==4 and re['job']['delivery_purpose']=='service',re
         body=visible_body(call('review_display',id=service_rule,now=t-480))
+        assert 'تنظیمات ارسال' in body and 'تنظیمات ارسال تبلیغاتی' not in body,body
         assert f'قانون ارسال #{service_rule}' in body and 'رضایت' not in body and 'غیرفعال کردن تبلیغات' in body,body
         assert call('reapprove',id=service_rule,token=re['token'],now=t-480) is True
         assert transition(service_rule,'pause') is True

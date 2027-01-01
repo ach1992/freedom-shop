@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 import database_fixture as owned
 from customer_route_driver import ROOT, DB, write_route_driver
+from rich_presentation_fixture import table_buttons
 
 
 def verify_cutover(w,env,db,restore):
@@ -377,12 +378,34 @@ def main():
                 tap('plan_999999')
                 assert state()==old
                 tap('plan_23')
-            call(text='Same label' if kind in ('buy','subs') else kind)
-        tap('button_0');tap('button_down')
+            listed=call(text='Same label' if kind in ('buy','subs') else kind)
+        entries=table_buttons(listed)
+        prefix='broadcastW_'+state()['token']+'_'
+        assert [b['text'] for b in entries]==['Same label','Same label','wallet','referral','url','plan']
+        assert [b['callback_data'] for b in entries]==[prefix+'button_'+str(i) for i in range(6)]
+        assert buttons(listed)==[prefix+x for x in ('button_add','button_default','button_none','back')]
+        doc=next(e[1] for e in listed['events'] if e[0]=='send' and table_buttons(e[1]))
+        prior=state()
+        callback=entries[0]['callback_data']
+        call(callback=callback,unproven_button=True,callback_rich={'blocks':[]})
+        call(callback=callback,unproven_button=True,callback_rich=doc,source_bot_id=1)
+        forged=json.loads(json.dumps(doc).replace(callback,prefix+'button_none'))
+        call(callback=prefix+'button_none',unproven_button=True,callback_rich=forged)
+        assert state()==prior
+        detail=call(callback=callback,unproven_button=True,callback_rich=doc)
+        assert state()['screen']=='button_item' and state()['button_form']['index']==0 and not table_buttons(detail)
+        current=state()
+        call(callback=callback,unproven_button=True,callback_rich=doc)
+        assert state()==current
+        tap('button_down')
         tap('button_1');tap('button_edit_label');call(text='Buy changed')
-        tap('button_add');tap('kind_url');call(text='https://example.invalid/second');call(text='Second page')
+        tap('button_add');tap('kind_url');call(text='https://example.invalid/second');listed=call(text='Second page')
         assert state()['button_page']==1
-        tap('button_6');tap('button_remove')
+        assert [b['text'] for b in table_buttons(listed)]==['Second page']
+        doc=next(e[1] for e in listed['events'] if e[0]=='send' and table_buttons(e[1]))
+        tap('button_6',unproven_button=True,callback_rich=doc)
+        assert state()['screen']=='button_item' and state()['button_form']['index']==6
+        tap('button_remove')
         tap('button_page_0');tap('button_4');tap('button_edit_url');call(text='https://example.invalid/changed')
         assert [b['kind'] for row in state()['draft']['buttons'] for b in row]==['subs','buy','wallet','referral','url','plan']
         tap('back');tap('back')
@@ -392,6 +415,7 @@ def main():
         flat=[b for row in json.loads(wire['reply_markup'])['inline_keyboard'] for b in row]
         assert flat[1]['text']=='Buy changed' and flat[4]['url']=='https://example.invalid/changed'
         assert flat[5]['url'].endswith('?start=buy_plan_23_21')
+        assert not table_buttons(r)
         summary=next(e[1]['blocks'] for e in r['events'] if e[0]=='send')
         table=next(b['cells'] for b in summary if b['type']=='table' and len(b['cells'][0])==3)
         assert [c['text'] for c in table[0]]==['عملکرد','متن دکمه','شماره']
@@ -426,7 +450,19 @@ def main():
         summary=json.dumps([e[1] for e in sends],ensure_ascii=False)
         assert all(summary.count(b['url'])==1 for row in layout for b in row)
         assert sql('CHECKSUM TABLE send_list,broadcast_automations,promotion_admin_drafts')==before
-        tap('back',message_id=508);tap('back');tap('back')
+        tap('back',message_id=508)
+        # No native item callbacks may survive in a passive continuation.
+        # The original item selector rows remain on the final keyboard.
+        edited=state()
+        edited['draft']['buttons']=[[dict(kind='url',text='A'*3000,url=f'https://example.invalid/{i}/'+'x'*3000)] for i in range(6)]
+        payload=json.dumps(edited,ensure_ascii=False).encode().hex()
+        sql(f"UPDATE users SET temp=CONVERT(UNHEX('{payload}') USING utf8mb4) WHERE userid=9001")
+        tap('content');listed=tap('buttons')
+        assert not table_buttons(listed)
+        assert any(e[0]=='send' and e[2] is None for e in listed['events'])
+        assert buttons(listed)[:6]==[f"broadcastW_{state()['token']}_button_{i}" for i in range(6)]
+        tap('button_1');assert state()['button_form']['index']==1
+        tap('back');tap('back');tap('back');tap('back');tap('back')
         cases.append('long_literal_button_summary_requires_every_ack_before_approval')
         # Exact native content shapes and wrong-recipient/unknown ACKs.
         for field,typ,method in [('photo','photo','sendPhoto'),('video','video','sendVideo'),('audio','music','sendAudio'),('voice','voice','sendVoice'),('document','document','sendDocument')]:

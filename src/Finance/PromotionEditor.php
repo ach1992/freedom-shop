@@ -970,7 +970,7 @@ function achbotPromotionPreviewSections(mysqli $db,array $draft,?array $row,arra
             $trial=$d['config']['trial'];
             $sections[]=['heading'=>achbotMessage('trial_admin.menu'),'lines'=>achbotCampaignTrialReview($db,
                 ['offer_id'=>$trial['offer_id'],'offer_round'=>$trial['round']??null],$now,null,
-                isset($d['relative_duration'])?null:$d['end'],$d['start']?:null)];
+                achbotCampaignTrialBounds($draft,$row))];
         }
     }
     if ($mode==='segment') {

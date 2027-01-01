@@ -13,13 +13,28 @@ function achbotCampaignTrialWindow(?int $start,?int $end): string {
         achbotMessage('fsdisplay.trial_range',['start'=>$date($start),'end'=>$date($end)]);
 }
 
+/** A fixed start plus a duration has a fixed end. Only suppress absolute
+ * timestamps that are still moving with the eventual confirmation time. */
+function achbotCampaignTrialBounds(array $draft,?array $candidate): array {
+    $activation=$draft['id']===null && $draft['start']===0;
+    $start=$activation?null:($candidate['starts_at']??$draft['start']);
+    $relative=$activation && isset($draft['relative_duration']);
+    $end=$relative?null:($candidate['ends_at']??$draft['end']??null);
+    if ((int)($candidate['expire_date']??0)>0) $end=min($end??PHP_INT_MAX,(int)$candidate['expire_date']);
+    return ['start'=>$start?(int)$start:null,'end'=>$end===null?null:(int)$end,
+        'duration'=>$relative?$draft['relative_duration']:null];
+}
+
 /** Read-only button destination. A selected round and an open time window
  * do not imply a customer claim. Keep the original pin even if it is stale. */
 function achbotCampaignTrialReview(mysqli $db,array $button,int $now,?int $send=null,
-        ?int $campaignEnd=null,?int $campaignStart=null): array {
+        ?array $campaign=null): array {
+    $campaignStart=$campaign['start']??null;$campaignEnd=$campaign['end']??null;
     $id=$button['offer_id']??0;$pin=$button['offer_round']??null;
     $lines=[$id===0?achbotMessage('broadcast.cta.trial_public'):
         achbotMessage('fsdisplay.trial_group',['id'=>$id]).($pin===null?'':' — '.achbotMessage('trial_admin.round',['value'=>$pin]))];
+    if (isset($campaign['duration']))
+        $lines[]=achbotMessage('fsdisplay.trial_activation',['duration'=>achbotPromotionDurationLabel($campaign['duration'])]);
     if ($campaignEnd!==null || $campaignStart!==null) {
         $lines[]=achbotMessage('fsdisplay.trial_button_window',['window'=>achbotCampaignTrialWindow($campaignStart,$campaignEnd)]);
         if ($send!==null && $campaignStart!==null && $send<$campaignStart) $lines[]=achbotMessage('fsdisplay.trial_early_campaign');
