@@ -2284,7 +2284,10 @@ def main():
         pid,h,price,_=latest(2001)
         assert int(price)>0 and 'dsc_'+h in callbacks(r),r
         assert 'pw_'+h not in callbacks(r),r
+        payment_instruction=catalog_message('renewal.renewal_checkout.choose_method')
+        assert all(payment_instruction not in e[1] for e in r['events'] if e[0]=='send'),r
         r=reject_partial(2001,r,'nomoneyrenewpartial')
+        assert all(payment_instruction not in e[1] for e in r['events'] if e[0] in ('send','edit')),r
         before=sql("SELECT COUNT(*) FROM wallet_entries")
         before_wallet=sql("SELECT wallet FROM users WHERE userid=2001")
         mid=selector(2001,pid)
@@ -2801,10 +2804,15 @@ def main():
         # Real renewal confirmation, draft, wallet admission, and replay.
         before=sql(f"SELECT * FROM pays WHERE id={original_pay}")
         original_effect=sql(f"SELECT * FROM service_effects WHERE id={effect}")
-        assert f'renewAccount{recorded}' in callbacks(run('renew',callback=f'renewAccountAsk{recorded}'))
+        confirm=run('renew',callback=f'renewAccountAsk{recorded}')
+        assert f'renewAccount{recorded}' in callbacks(confirm)
+        login=sql(f"SELECT remark FROM orders_list WHERE id={recorded}")
+        warning=catalog_message('renewal.renewal_checkout.message.7159ade06f')
+        assert any(f'<code>{login}</code>' in e[1] and warning in e[1] for e in confirm['events'] if e[0]=='send'),confirm
         r=run('renew',callback=f'renewAccount{recorded}')
         pid,h,price,_=latest(2001)
         assert price=='125' and 'pw_'+h in callbacks(r),r
+        assert any('نامحدود' in e[1] and payment_instruction in e[1] for e in r['events'] if e[0]=='send'),r
         assert sql(f"SELECT JSON_VALUE(checkout_draft_context,'$.volume') FROM pays WHERE id={pid}")=='0'
         balance=int(sql("SELECT wallet FROM users WHERE userid=2001"))
         funded=run('wallet',hash=h)['events'][0][1]

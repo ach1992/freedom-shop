@@ -4005,6 +4005,8 @@ DELIMITER ;
                     did=int(sql(f"SELECT id FROM payment_delivery_intents WHERE service_operation_id={edit_id}"))
                     assert php(mode,'deliver',id=did)=='acknowledged'
                     assert_details_button(did,order_id)
+                    login=sql(f"SELECT remark FROM orders_list WHERE id={order_id}")
+                    assert f'<code>{login}</code>' in sql(f"SELECT caption FROM fixture_telegram WHERE intent_id={did}")
                 cases.append(mode+'_wallet_edit_completion_details_exact_original_order')
                 cases.append(mode+'_alias_fence_and_lost_put_absolute_addons')
                 # Independent Native work before ANY write is not our result.
@@ -4702,6 +4704,8 @@ DELIMITER ;
                     wire=sql(f"SELECT caption,keys_json,mode FROM fixture_telegram WHERE intent_id={did}").split('	')
                     assert len(wire)==3 and wire[2]=='NULL',wire
                     assert_details_button(did,order,hosted=True)
+                    login=sql(f"SELECT remark FROM orders_list WHERE id={order}")
+                    assert login and login in wire[0] and '<code>' not in wire[0],wire
                     assert sql(f"SELECT COUNT(*) FROM payment_followup_intents WHERE service_operation_id={eid} AND stage='service_delivered'")=='2'
                     assert finance()==before and len(requests)==n
                     cases.append(mode+'_hosted_'+kind.lower()+'_original_report_and_customer_menu')

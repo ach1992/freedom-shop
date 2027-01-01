@@ -58,6 +58,13 @@ function achbotServiceEditCustomerPacketLocked(mysqli $db,array $op,array $quote
             'ADD_TIME'=>achbotMessage('renewal.extensions.message.cce260f97e',['volume'=>$q['days']]),
             'ADD_VOLUME'=>achbotMessage('renewal.extensions.message.2d27ba4eea',['volume'=>$q['volume']]),
         };
+        // Only the original verified quote identifies this completed add-on.
+        // Manual receipts already include the login. Never re-render old intents.
+        if (in_array($kind,['ADD_TIME','ADD_VOLUME'],true) && ($receipt===null || $mode==='plain')) {
+            require_once __DIR__.'/../Presentation/Commerce.php';
+            $subject=\AchBot\Presentation\Commerce\subjectText($q,$mode==='plain');
+            if ($subject!=='') $text=achbotCompose($text,"\n",$subject);
+        }
     }
     if ($kind==='ADD_TIME' && $q['volume']>0)
         $text=\achbotCompose($text, "\n", achbotMessage('renewal.extensions.cross_bonus_volume',['volume'=>$q['volume']]));

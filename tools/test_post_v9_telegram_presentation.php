@@ -1364,15 +1364,137 @@ requireSame(null,$stockDoc([['title'=>str_repeat('a',32768)]+$stockPlan]),'no tr
 $longPlan=['descr'=>str_repeat('abc ',1400)]+$plan;
 $pages=achbotCataloguePlanPresentation($longPlan,150000,null,null,true);
 requireSame(true,count($pages['pages'])>1 && !isset($pages['rich']),'retain pagination');
-$view['quote']['order_id']=1;
-$view['quote']['remark']='account-3';
-foreach (['renewal.extensions.amount','renewal.renewal_checkout.message.24ae8c4399'] as $key) {
-    $summary=Commerce\simple($view,achbotMessageHtml($key,['amount'=>'100,000']));
-    requireSame(true,str_contains($wire($summary),'account-3'),'existing subscription');
+// A promoted draft has one immutable base and one effective allowance
+// per subscription. The amount and savings apply to the whole order.
+$commercialPolicy=$achbotTelegramPresentation;
+$achbotTelegramPresentation+=['catalog_emoji_enabled'=>true,'premium_emoji_ids'=>array_fill_keys(
+    ['🧾','🔄','💵','⚠️','📦','📅','💳','💎','🌐','👇','📥','🎁'],'76')];
+foreach ([[10,0,1],[0,5,1],[10,5,3]] as [$extraVolume,$extraDays,$count]) {
+    $candidate=$view;
+    $fact=array_replace($view['context']['campaign'],['base_volume'=>20,'volume'=>20+$extraVolume,'days'=>30+$extraDays]);
+    $candidate['context']['campaign']=$fact;
+    $candidate['context']['discounts'][0]['base']=120000;
+    $candidate['quote']=array_replace($view['quote'],['volume'=>$fact['volume'],'days'=>$fact['days'],
+        'quantity'=>$count,'policy'=>$candidate['context']]);
+    $plainCard=achbotCheckoutBenefitCard($candidate,false,false,null,$comparisonCard);
+    $cells=$comparisonCard['blocks'][2]['cells'];
+    requireSame([3,3,3,3],array_map('count',$cells),'two dimensions and a separate row label');
+    foreach (['days'=>[0,30,$extraDays],'volume'=>[1,20,$extraVolume]] as $field=>[$column,$original,$extra]) {
+        $values=['base'=>achbotUnitLabel($original,$field),'gift'=>$extra?achbotUnitLabel($extra,$field):'—',
+            'final'=>achbotUnitLabel($original+$extra,$field)];
+        requireSame(true,str_contains($plainCard,achbotMessage('payment.discounts.units_comparison',$values)),'ordinary unit comparison');
+        foreach (array_values($values) as $i=>$value) {
+            $cell=$cells[$i+1][$column];
+            requireSame('center',$cell['align'],'center gift amounts');
+            requireSame(true,str_contains($wire($cell),Layout\quantity($value)),'per-subscription base / gift / total');
+        }
+    }
+    requireSame(1,substr_count($plainCard,'100,000 تومان'),'one order total');
+    requireSame($count>1,str_contains($plainCard,achbotMessage('payment.discounts.card_quantity',['count'=>$count])),'quantity independent of units');
+    requireSame(true,str_contains($wire($comparisonCard),'پلاس & <x>'),'actual plan identity');
 }
-$view['pay']['price']=0;
-$free=Commerce\simple($view,achbotMessage('renewal.free_confirmation.prompt'));
+[,, $fractional]=achbotPurchaseCardUnits(['volume'=>'b:536870912','days'=>30],['volume'=>'b:1610612736','days'=>30],true);
+requireSame([achbotUnitLabel('b:536870912','volume'),achbotUnitLabel(1,'volume'),achbotUnitLabel('b:1610612736','volume')],
+    array_values($fractional['volume']),'fractional original with whole gift');
+$discounted=$view;
+$discounted['pay']['price']=0;
+$discounted['context']['discounts'][0]['saving']=120000;
+$discounted['context']['discounts'][0]['base']=120000;
+$plainCard=achbotCheckoutBenefitCard($discounted,false,false,null,$discountedDoc);
+$button=achbotCheckoutPaymentKeyboard('standard','test',0,[],'')[0][0];
+requireSame('pw_test',$button['callback_data'],'free confirmation only');
+requireSame(true,str_contains($plainCard,$button['text']),'prompt matches the free action');
+requireSame(true,str_contains($wire($discountedDoc),'دریافت رایگان'),'free rich action');
+$renewal=$view;
+$renewal['mode']='renew';
+$renewal['quote']=array_replace($view['quote'],['kind'=>'RENEW','order_id'=>1,'remark'=>'account-3','volume'=>0]);
+$renewal['pay']+=['server_id'=>2,'order_id'=>1,'type'=>'RENEW_ACCOUNT'];
+$renewal['pay']['price']=500000;
+$renewal['context']=['volume'=>0,'days'=>30];
+$choose=achbotMessage('renewal.renewal_checkout.choose_method');
+foreach ([[false,false],[true,false],[true,true]] as [$none,$rejected]) {
+    $ordinary=achbotSimpleCheckoutCard($renewal,$none,$rejected,$summary);
+    foreach ([$ordinary,$wire($summary)] as $projection) {
+        requireSame(!$none,str_contains($projection,$choose),'no impossible instruction');
+        requireSame(true,str_contains($projection,'نامحدود') && str_contains($projection,'500,000'),'unlimited renewal with amount');
+    }
+    requireSame(true,str_contains($wire($summary),'account-3') && str_contains($ordinary,'<code>account-3</code>'),'existing subscription');
+    $icons=$wire(prepare('sendRichMessage',['rich_message'=>$summary]));
+    requireSame($none?6:5,substr_count($icons,'"custom_emoji_id"'),'warning stays marked');
+}
+$literalSubject=['order_id'=>5,'remark'=>'A<🔄&B>'];
+requireSame('',Commerce\subjectText(['order_id'=>0]+$literalSubject),'unverified subject omitted');
+requireSame(true,str_ends_with(Commerce\subjectText($literalSubject,true),'A<🔄&B>'),'hosted login literal');
+$loginPacket=prepare('sendMessage',['text'=>Commerce\subjectText($literalSubject),'parse_mode'=>'HTML']);
+requireSame(true,str_ends_with($loginPacket['text'],'<code>A&lt;🔄&amp;B&gt;</code>'),'login escaped, including literal emoji');
+$addon=$renewal;
+$addon['mode']='day';
+$addon['quote']['kind']='ADD_TIME';
+achbotSimpleCheckoutCard($addon,false,false,$summary);
+requireSame(false,str_contains($wire($summary),'نامحدود'),'absent dimension is not unlimited');
+requireSame(true,str_contains($wire($summary),'account-3'),'add-on subject');
+$renewal['pay']['price']=0;
+achbotSimpleCheckoutCard($renewal,false,false,$free);
 requireSame(['table','table'],array_column($free['blocks'],'type'),'no invented free title');
+$renewal['pay']['price']=500000;
+$offers=array_fill_keys(array_keys(achbotPromotionPaymentChoices(false)),['campaign'=>null,'coupon'=>null]);
+$renewal['pay']['checkout_draft_context']=json_encode($renewal['context']+['service_offers'=>$offers]);
+$methods=['bank_transfer'=>[],'manual_usdt'=>['TRC20'],'zarinpal'=>[]];
+$methodRows=[];
+$methodText=achbotServicePaymentOffersText($renewal['pay'],$methods,methodRows:$methodRows);
+requireSame(3,count($methodRows),'only offered methods and networks');
+foreach ([true,false] as $premium) {
+    $textPacket=prepare('sendMessage',['text'=>$methodText,'parse_mode'=>'HTML'],$premium);
+    requireSame($premium?3:0,substr_count($textPacket['text'],'<tg-emoji'),'marked method labels');
+    requireSame($methodText,preg_replace('~</?tg-emoji[^>]*>~','',$textPacket['text']),'ordinary method fallback');
+    $methodDoc=Commerce\document(static fn()=>Commerce\methodOffers($methodRows));
+    $richPacket=prepare('sendRichMessage',['rich_message'=>$methodDoc],$premium);
+    requireSame($premium?3:0,substr_count($wire($richPacket),'"custom_emoji_id"'),'matching Rich method labels');
+}
+// Exercise the same draft verifier and generator with a long legacy note,
+// stacked method-specific offers and a conditional future Wallet reward.
+$multi=$view;
+$multi['pay']+=['type'=>'BUY_SUB','server_id'=>2,'order_id'=>0,'agent_count'=>1,'day'=>0,'volume'=>0];
+$multi['pay']['price']=150000;
+$campaign=$view['context']['campaign'];
+$campaign['terms']['config']['stack']=true;
+$campaign['days']=35;
+$code=$view['context']['discounts'][0]+['base'=>120000];
+$code['terms']['config']['stack']=true;
+$code['terms']['mode']='coupon';
+$reward=['id'=>3,'base'=>100000,'saving'=>0,'reward'=>10000,'route'=>'standard','segments'=>[],
+    'revision'=>str_repeat('a',64),'terms'=>['mode'=>'reward','min'=>0,'amount'=>10000,'type'=>'amount','max'=>0,
+        'config'=>['stack'=>true,'routes'=>['standard'],'public_title'=>str_repeat('A',64)]]];
+$priorState=$GLOBALS['botState']??null;
+$note=str_repeat('ن',1600);
+$GLOBALS['botState']=['instanceMessages'=>['purchase_note'=>$note]];
+foreach ([true,false] as $shared) {
+    $offers=[];
+    foreach (achbotPromotionPaymentChoices(false) as $tag=>$choice) {
+        $campaign['volume']=50+($shared?min(1,count($offers)):count($offers));
+        $offers[$tag]=['campaign'=>$campaign,'coupon'=>$code,'reward'=>$reward];
+        $multi['payment_networks'][$choice['method']][]=$choice['network'];
+    }
+    [$multi['context']]=achbotServicePaymentOfferContext(['days'=>30,'volume'=>40],150000,$offers);
+    $multi['pay']['checkout_draft_context']=json_encode($multi['context']);
+    $full=achbotCheckoutBenefitCard($multi,false,false,null,$comparisonCard);
+    requireSame(true,\AchBot\Subscription\Presentation\textLength($full)<=4096 && str_contains($full,$note),'method summary fits alongside note');
+    requireSame(true,str_contains($full,'50 گیگابایت') && str_contains($full,'51 گیگابایت'),'retain different method gifts');
+    foreach (['100,000','30,000','20,000','10,000'] as $money)
+        requireSame(true,str_contains($full,$money) && str_contains($wire($comparisonCard),$money),'preserve payable, campaign, coupon and reward');
+    $blocks=$comparisonCard['blocks'];
+    requireSame(count($offers),count($blocks[count($blocks)-2]['cells']),'one rich price per eligible choice');
+    requireSame($shared?2:count($offers),count(array_filter($blocks,static fn($b)=>count($b['cells'][0]??[])===3)),
+        'group only identical allowances');
+    foreach (achbotCheckoutMenuMethods() as $method) foreach ($method['choices'] as $choice)
+        requireSame(true,str_contains($full,($choice['label'])()),'every method and network survives HTML fallback');
+    $multi['payment_networks']=[];
+    $unavailable=achbotCheckoutBenefitCard($multi,true,false,null,$noMethodsDoc);
+    requireSame(true,$noMethodsDoc!==null && str_contains($unavailable,'150,000') &&
+        !str_contains($unavailable,achbotMessage('payment.discounts.method_offer_heading')),'no method rows still show amount');
+}
+$GLOBALS['botState']=$priorState;
+$achbotTelegramPresentation=$commercialPolicy;
 requireSame(null,Commerce\document(static fn()=>[AdminRich\paragraph(str_repeat('a',50000))]),'retain ordinary on oversized document');
 foreach ([
     [null,1],[['ok'=>true],1],

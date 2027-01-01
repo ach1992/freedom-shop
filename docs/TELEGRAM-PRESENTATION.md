@@ -406,13 +406,27 @@ Keep native callback alerts. Successful trials point to «مشاهده اشتر�
 Unavailable offers suggest checking Home without promising a trial or
 bypassing the original campaign, round, exclusion or eligibility checks.
 
-Project the existing quote and method offers only. Distinguish initial
-price, campaign and code savings, quantities, included gifts, future
-rewards and each available method's own payable amount. A selector keeps
-its existing owner, lease, replacement and acknowledgement rules. Record
-the digest of the accepted presentation. Keep HTML available for unsupported
-content, budget overflow or definite content rejection. Missing targets
-stay with the route owner. Never repeat an ambiguous send.
+Use only the verified quote and eligible methods, in menu order. Preserve
+the actual plan label. For unit gifts, show base, gift and final values
+per subscription, in separate duration and volume columns with the row
+label on the right. Keep order quantity, initial price, campaign savings,
+code savings and the payable total distinct. Identify method-specific
+allowances and totals. When space is tight, the HTML fallback can share
+identical terms across adjacent method labels, state the base once and
+move optional reward titles to the description. Show a future Wallet reward
+as contingent on successful service, separate from checkout savings.
+
+Keep the amount and coupon guidance when no method is available and
+omit the instruction to choose one. Keep free confirmation and use the
+actual action label in a discounted checkout. Show unlimited volume only
+for a verified unlimited renewal. Identify the original subscription in
+the renewal warning and newly generated add-on results when verified.
+Do not rewrite stored delivery packets.
+
+A selector keeps its existing owner, lease, replacement and acknowledgement
+rules. Record the digest of the accepted presentation. Keep HTML available
+for unsupported content, budget overflow or definite content rejection.
+Missing targets stay with the route owner. Never repeat an ambiguous send.
 
 ### Customer payments, status and wallet top-ups
 
