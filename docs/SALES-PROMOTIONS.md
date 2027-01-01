@@ -472,7 +472,7 @@ and explicit coupon. Ordinary and prospective observations compare the
 existing payable amount, per-item effective units, conditional reward and
 payment-method evidence. Results identify the selected local request and
 distinguish add-on increments from a subscription's total entitlement;
-unlimited renewal volume is not displayed as zero. Coupon outcomes are
+standard purchases and renewals show unlimited quota explicitly. Coupon outcomes are
 shown without exposing the entered code, and conditional candidates are
 not represented as definite applications. Missing live or historical facts
 remain unknown; a conditional price is not a payable promise. Wallet
@@ -577,7 +577,8 @@ allowance/holds. Payment-method evidence distinguishes allowance,
 additional action, denial and deferral. Units include per-item purchased,
 effective and bonus duration in seconds and volume in bytes; bulk totals
 are exact decimal strings so large aggregate units do not overflow.
-Unlimited renewal volume is represented explicitly. Conditional units
+For standard purchase and renewal, `unlimited_volume` distinguishes an
+unlimited plan from an absent incremental dimension. Conditional units
 and candidate campaigns/coupons are labeled. Private coupon codes,
 provider connection data and payment hashes are not returned.
 

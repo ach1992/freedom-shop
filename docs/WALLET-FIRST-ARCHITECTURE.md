@@ -191,8 +191,11 @@ equivalent tagged value. All original hashes, payment/discount facts and
 delivery evidence remain intact; no quote rewriting. Decode once at the
 provider, arithmetic, comparison or presentation boundary. Standard
 purchase/renewal, auto renewal and trial share the catalogue; custom purchase,
-gift and add-on inputs retain their existing whole-unit contract. Existing
-zero/unlimited and route-specific eligibility semantics stay unchanged.
+gift and add-on inputs retain their existing whole-unit contract.
+[Unlimited catalogue volume](UNIFIED-SERVICE-MANAGEMENT.md) is pinned as
+integer zero in the standard purchase or renewal quote. Preserve it through
+funding, Native readback, recovery and delivery. It has no effect on the
+amount due or on the separate authorization of free purchases.
 Whole-unit promotion grants and ratio-floor policy are unchanged: calculate
 additional whole GB/days from exact base quantities, then add exactly in
 native units, with existing price, cap and stacking rules.

@@ -834,6 +834,14 @@ case 'commercial_quote_probe':
         r=tap(r,'preview')
         assert message('operational_reports.unlimited_volume') in rich(r),r
         r=tap(r,'eval_open','eval_input_customer_id');r=run(text='1001')
+        r=evaluate_route(r,'standard',plan_id=7)
+        r=tap(r,'eval_run')
+        q=assert_quote(r,dict(customer_id=1001,route='standard',plan_id=7,quantity=1),scenario)
+        for key,price in [('ordinary',1000000),('prospective',800000)]:
+            assert q[key]['unlimited_volume'] and q[key]['final_price_toman']==price,q
+        assert result_label(r,'evaluation_result_volume')==message('operational_reports.unlimited_volume')
+        assert evaluation_snapshot()==before
+        r=tap(r,'eval_form')
         r=evaluate_route(r,'auto_renew',order_id=oid)
         r=tap(r,'eval_run')
         q=assert_quote(r,dict(customer_id=1001,route='auto_renew',order_id=oid),scenario)

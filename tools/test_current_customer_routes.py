@@ -523,6 +523,9 @@ def main():
                     continue
                 assert line.startswith('[AChBot] '),(op,line)
                 diagnostic=json.loads(line[len('[AChBot] '):])
+                if op=='standard' and kw.get('expect_invalid_plan'):
+                    assert diagnostic['event']=='achbot.finance.draft_creation_deferred' and diagnostic['reason']=='checkout_displayed_plan_changed',diagnostic
+                    continue
                 assert (op in ('discount_admin','promotion_admin') and diagnostic['event']=='achbot.finance.discount_history_invalid'
                     and diagnostic.get('discount_id')==990 and diagnostic.get('reason')=='discount_history_invalid') or (op=='addon_admin' and diagnostic['event']=='achbot.addon.admin_scope_deferred') or (op=='addon_admin' and kw.get('expected_addon_conflict') and diagnostic['event']=='achbot.addon.admin_write_deferred' and diagnostic['reason']=='addon_admin_duplicate_scope') or (
                     op=='extensions' and diagnostic['event']=='achbot.addon.route_deferred' and
@@ -2049,6 +2052,50 @@ def main():
         free_checkout(2002,run('standard',actor=2002,text='3'),3)
         free_checkout(9001,run('standard',actor=9001,callback='selectPlan7_1_none'),1)
         cases.append('actual_zero_agent_single_bulk_and_primary_commercial_no_money_or_trial')
+        # The customer amount is a list-only reference for the primary
+        # admin. An agency's actual 100% price must still read as free.
+        def price_button(uid):
+            listing=run('catalogue',actor=uid,callback='selectCategory1_2_none')
+            keys=next(json.loads(e[2]) for e in listing['events'] if e[0] in ('edit','send'))
+            return next(b for row in keys['inline_keyboard'] for b in row
+                        if b.get('callback_data') in ('catalogueDetail7_1_none_standard_0','selectPlan7_1_none'))
+        for description in ('','description'):
+            sql(f"UPDATE server_plans SET descr='{description}',volume_bytes=0,price=6000000 WHERE id=7")
+            admin_button=price_button(9001)
+            assert admin_button==price_button(2001) and admin_button['text'].endswith('6,000,000'+catalog_message('labels.currency_toman_suffix'))
+            assert price_button(2002)['text'].endswith(catalog_message('labels.free_price'))
+            assert admin_button['callback_data']==('catalogueDetail7_1_none_standard_0' if description else 'selectPlan7_1_none')
+        for rich in (False,True):
+            detail=run('catalogue',actor=9001,callback=admin_button['callback_data'],rich_customer=rich)
+            assert 'نامحدود' in str(detail['events']) and catalog_message('labels.free_price') in str(detail['events'])
+            assert callbacks(detail)==['selectPlan7_1_none','selectCategory1_2_none']
+            r=run('standard',actor=9001,callback=callbacks(detail)[0],rich_customer=rich)
+            assert 'نامحدود' in str(r['events']) and sum(e[0]=='alert' for e in r['events'])==1,r
+            free_checkout(9001,r,1)
+        cases.append('admin_list_price_unlimited_free_confirm_and_no_debit_both_presentations')
+        # A price-only campaign may be the sole reason a details button
+        # exists. Use the same projected discount, then the real free quote.
+        cfg=json.dumps(dict(routes=['standard'],stack=False,scope=dict(plans=[7])))
+        sql(f"""INSERT INTO discounts(hash_id,rule_mode,title,rule_config,type,amount,expire_date,expire_count,can_use)
+            VALUES ('admin-list','campaign','List','{cfg}','percent',20,0,-1,-1)""")
+        sql("UPDATE server_plans SET descr='' WHERE id=7")
+        discounted=price_button(9001)
+        assert discounted==price_button(2001) and discounted['text'].endswith('4,800,000'+catalog_message('labels.currency_toman_suffix')),discounted
+        detail=run('catalogue',actor=9001,callback=discounted['callback_data'])
+        assert callbacks(detail)[0]=='selectPlan7_1_none' and catalog_message('labels.free_price') in str(detail['events']),detail
+        free_checkout(9001,run('standard',actor=9001,callback=callbacks(detail)[0]),1)
+        assert sql("SELECT COUNT(*) FROM discount_redemptions WHERE discount_id=(SELECT id FROM discounts WHERE hash_id='admin-list')")=='0'
+        sql("DELETE FROM discounts WHERE hash_id='admin-list'; UPDATE server_plans SET descr='description' WHERE id=7")
+        cases.append('admin_list_campaign_price_only_unchanged_free_quote')
+        # Invalid duration still fails closed. Only the failure may answer
+        # this click, so a progress toast cannot obscure it.
+        before=sql('SELECT COUNT(*) FROM pays')
+        sql('UPDATE server_plans SET duration_seconds=0 WHERE id=7')
+        r=run('standard',callback='selectPlan7_1_none',expect_invalid_plan=True)
+        assert r['events']==[['alert',catalog_message('purchase.catalogue.alert.201380d8bf'),True]],r
+        assert sql('SELECT COUNT(*) FROM pays')==before
+        sql('UPDATE server_plans SET duration_seconds=2592000,volume_bytes=2147483648,price=100 WHERE id=7')
+        cases.append('invalid_standard_plan_single_failure_answer_no_draft')
         # An originally authorized zero commercial draft is not a grant after
         # its configured agency entitlement changes before reservation.
         r=run('standard',actor=2002,callback='selectPlan7_1_one')

@@ -286,7 +286,7 @@ function achbotCheckoutSealDraftLocked(mysqli $db,int $id,array $pay,array $disp
         $plan=achbotProviderRow($db,'SELECT duration_seconds,volume_bytes FROM server_plans WHERE id=? FOR UPDATE','i',[(int)$pay['plan_id']]);
         $server=achbotProviderRow($db,'SELECT remark FROM server_info WHERE id=? FOR UPDATE','i',[(int)$pay['server_id']]);
         $days=achbotPlanUnit($display,'days');
-        $volume=achbotPlanUnit($display,'volume',!$standard);
+        $volume=achbotPlanUnit($display,'volume',true);
         if (!$plan || !$server || $days===null || $volume===null ||
             !achbotPlanUnitsMatch($plan,['days'=>$days,'volume'=>$volume]))
             throw new DomainException('checkout_displayed_plan_changed');
@@ -387,10 +387,8 @@ function achbotCheckoutHistoricalContext(array $pay): bool {
             $keys=array_merge($keys,['category_id','buyer_was_agent','labels']);
         }
         if (in_array($mode,['standard','renew'],true)) {
-            $d=achbotCheckoutReadDraftContext($pay);
-            if (!achbotUnitValid($d['days'],'days',false,0) ||
-                !achbotUnitValid($d['volume'],'volume',$mode==='renew',0) ||
-                (int)$pay['day']!==0 || (int)$pay['volume']!==0) return false;
+            achbotCheckoutReadDraftContext($pay);
+            if ((int)$pay['day']!==0 || (int)$pay['volume']!==0) return false;
             $keys=array_merge($keys,['days','volume','naming_mode','prefix']);
         } elseif ($mode==='custom') {
             if (achbotWholeServiceUnits($pay['day'],achbotServiceDaysMax(0))===null ||

@@ -48,13 +48,20 @@ if(preg_match('/\AselectCategory(?<categoryId>[1-9][0-9]*)_(?<serverId>[1-9][0-9
         alert(\achbotMessage('legacy_messages.receive_plans'));
         $keyboard = [achbotCatalogueContextRow($respd[0])];
         require_once __DIR__.'/../Finance/PromotionRules.php';
-        $offers=achbotPromotionCatalogue($connection,(int)$from_id,(int)$admin,$userInfo,$botState,$respd,$match['buyType'],'standard',time());
-        foreach($respd as $file){
-            $id = $file['id'];
-            $price=achbotStandardPurchasePrice($userInfo,$botState,(int)$id,(int)$sid,(int)$file['price'],1,(int)$from_id,(int)$admin);
-            if ($price===null) continue;
-            $offer=$offers[(int)$id]??null;
-            $view=achbotCataloguePlanPresentation($file,$price,$offer);
+        // Project ordinary prices for the primary admin only on this list.
+        // Campaign audience, history and availability still use the real actor.
+        $actor=(int)$from_id;
+        $prices=[];
+        foreach ($respd as $plan) {
+            $id=(int)$plan['id'];
+            $prices[$id]=$actor===(int)$admin && $actor>0 ? (int)$plan['price'] :
+                achbotStandardPurchasePrice($userInfo,$botState,$id,(int)$sid,(int)$plan['price'],1,$actor,(int)$admin);
+        }
+        $offers=achbotPromotionCatalogue($connection,$actor,(int)$admin,$userInfo,$botState,$respd,$match['buyType'],'standard',time(),$prices);
+        foreach ($respd as $file) {
+            $id=(int)$file['id'];
+            if ($prices[$id]===null) continue;
+            $view=achbotCataloguePlanPresentation($file,$prices[$id],$offers[$id]??null);
             $callback=$view['pages'] ?
                 "catalogueDetail{$id}_{$call_id}_{$match['buyType']}_standard_0" :
                 "selectPlan{$id}_{$call_id}_{$match['buyType']}";
@@ -100,7 +107,10 @@ if (preg_match('/\AcatalogueDetail([1-9][0-9]*)_([1-9][0-9]*)_(none|one|much)_(s
     if (!\AchBot\Telegram\Conversation\verifiedCallback($update,$actor,(int)$message_id)) return;
     $facts=achbotCatalogueDetailFacts($connection,$userInfo,$botState,$actor,(int)$admin,$pid,$cid,$mode,$variant,time());
     if (!$facts) {alert(achbotMessage('purchase.catalogue.alert.67fda139df'),true);return;}
-    [$body,$keys,$rich]=achbotCatalogueDetailProjection($facts,$mode,$variant,(int)$detail[5]);
+    // A customer discount alone can open details from the primary admin's
+    // list. Fall back to the current free plan if that offer does not apply.
+    $adminPreview=$actor===(int)$admin && $variant==='standard';
+    [$body,$keys,$rich]=achbotCatalogueDetailProjection($facts,$mode,$variant,(int)$detail[5],$adminPreview);
     if ($rich!==null && \AchBot\Presentation\Customer\deliver([$rich['blocks'],$keys,'skip_entity_detection'=>true],$actor,(int)$message_id,true)!==null) return;
     \AchBot\Telegram\Conversation\replaceTransient($actor,(int)$message_id,$body,$keys);
     return;

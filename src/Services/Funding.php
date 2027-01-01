@@ -34,7 +34,7 @@ function achbotServiceQuoteRequest(array $r): array {
     if ($q['server_id']===0 || $q['quantity']===0 ||
         ($kind!=='BUY' && $q['quantity']!==1) ||
         ($kind==='BUY' && ($q['order_id']!==0 || $q['plan_id']===0 ||
-            $q['days']===0 || $q['volume']===0 || ($variant==='custom' && $q['quantity']!==1))) ||
+            $q['days']===0 || ($variant==='custom' && ($q['volume']===0 || $q['quantity']!==1)))) ||
         ($kind==='RENEW' && ($q['plan_id']===0 || $q['days']===0 ||
             $q['order_id']===0)) ||
         ($kind==='ADD_VOLUME' && ($q['order_id']===0 || $q['volume']===0)) ||

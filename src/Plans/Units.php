@@ -144,6 +144,12 @@ function achbotUnitLabel(mixed $value,string $field,bool $short=false,bool $grou
     $number=$group?\AchBot\Presentation\Text\groupedInteger($p['value']):(string)$p['value'];
     return achbotUnitFormatParts($p['key'],$number);
 }
+/** A verified subscription quota is distinct from an absent add-on dimension. */
+function achbotSubscriptionVolumeLabel(int|string $volume,bool $short=false): string {
+    if ($volume!==0) return achbotUnitLabel($volume,'volume',$short);
+    require_once __DIR__.'/../../messages/loader.php';
+    return achbotMessage('subscription.account_deletion.no_dont_delete.text.5e6ee5eaa1');
+}
 function achbotUnitTransitionLabel(mixed $before,mixed $after,string $field): string {
     $a=achbotUnitDisplayParts($before,$field);$b=achbotUnitDisplayParts($after,$field);
     if ($a['key']===$b['key']) {

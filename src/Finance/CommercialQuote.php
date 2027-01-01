@@ -135,7 +135,7 @@ function achbotCommercialQuoteBase(mysqli $db,array $r,array $u,array $states,in
         $catalogue=(int)$plan['price'];
         if ($route==='standard') {
             $price=achbotStandardPurchasePrice($u,$states,$pid,$sid,$catalogue,$quantity,$uid,$primary);
-            $days=achbotPlanUnit($plan,'days',false,$now);$volume=achbotPlanUnit($plan,'volume',false,$now);
+            $days=achbotPlanUnit($plan,'days',false,$now);$volume=achbotPlanUnit($plan,'volume',true,$now);
         } else {
             $days=$r['days'];$volume=$r['volume'];
             $price=achbotCustomPurchasePrice($u,$states,$pid,$sid,$volume,$days);
@@ -179,7 +179,7 @@ function achbotCommercialQuoteBase(mysqli $db,array $r,array $u,array $states,in
         'order_id'=>$order===null?0:(int)$order['id'],'quantity'=>$quantity,'days'=>$days,'volume'=>$volume];
     if ($order!==null) $q['_subject']=achbotServiceSubjectLocalContext($order,$subjectClock);
     if (!achbotQuoteUnitValid($q,$days,'days',$now)||!achbotQuoteUnitValid($q,$volume,'volume',$now)||
-        ($buy&&($days===0||$volume===0))||($kind==='RENEW'&&$days===0))
+        (($buy||$kind==='RENEW')&&$days===0)||($route==='custom'&&$volume===0))
         throw new DomainException('checkout_units_invalid');
     $type=match($kind){'BUY'=>'BUY_SUB','RENEW'=>'RENEW_ACCOUNT','ADD_TIME'=>'INCREASE_DAY_'.$q['order_id'].'_'.$r['offer_id'],
         'ADD_VOLUME'=>'INCREASE_VOLUME_'.$q['order_id'].'_'.$r['offer_id']};
@@ -579,7 +579,7 @@ function achbotCommercialQuoteTerms(mysqli $db,array $r,array $u,array $base,arr
         'plan_revision'=>hash('sha256',achbotServiceJson(array_intersect_key($base['plan'],
             array_flip(['id','catid','server_id','price','duration_seconds','volume_bytes','active','provider_group_ids'])))),
         'units'=>$units,'units_qualification'=>$uncertainPrice?'conditional':'known_under_stated_terms',
-        'unlimited_volume'=>$original['kind']==='RENEW'&&$original['volume']===0,'campaign'=>$campaignProjection,'coupon'=>$couponProjection,'coupon_reason'=>$couponReason,
+        'unlimited_volume'=>achbotQuotePlanBacked($original)&&$original['volume']===0,'campaign'=>$campaignProjection,'coupon'=>$couponProjection,'coupon_reason'=>$couponReason,
         'campaigns_considered'=>$considered,'reward'=>$reward['reward'],'reward_qualification'=>$reward['qualification'],
         'reward_progress'=>$reward['progress'],
         'rewards_considered'=>$reward['considered'],'reward_conditional_reasons'=>$reward['reasons'],

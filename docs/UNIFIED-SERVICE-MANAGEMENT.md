@@ -137,11 +137,13 @@ unsettled, trial and foreign evidence must not grant it. This is read-only
 origin validation of an existing entitlement, never execution or replay of
 a historical purchase, fabricated adoption, or financial migration.
 
-The existing selected finite-day plan may have unlimited volume (zero).
-Manual renewal, automatic consent/renewal and eligible time extensions
-share that plan rule. Actual Native entitlement controls add-on admission;
-zero-volume new catalogue purchase and zero incremental units remain
-invalid. No volume extension is allowed against unlimited actual quota.
+A paid catalogue plan with positive, representable duration can have
+unlimited volume (`volume_bytes=0`). Standard purchase, manual renewal,
+automatic consent/renewal and eligible time extensions share that plan
+rule. Zero never substitutes for missing or malformed units. Custom
+purchases require both positive dimensions. Add-ons require a positive
+increment and compatible Native entitlement. No volume extension is
+allowed against unlimited actual quota.
 
 Planless imports can use supported management actions and a later plan
 selection; new automatic renewal requires an eligible paid plan. Existing

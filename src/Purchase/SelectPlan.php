@@ -74,12 +74,16 @@ if(($planSelectionCallback ||
      
     $id = $match[1]; 
 	$call_id = $match[2]; 
-    alert(\achbotMessage('legacy_messages.receving_information'));
     $sid=(int)$respd['server_id'];
     $price=achbotStandardPurchasePrice($userInfo,$botState,(int)$id,$sid,(int)$respd['price'],
         $accountCount??1,(int)$from_id,(int)$admin);
     $agentBought=$match['buyType']!=='none';
-    if ($price===null) return;
+    $draftFailure=static function() use ($planSelectionCallback): void {
+        $message=achbotMessage('purchase.catalogue.alert.201380d8bf');
+        if ($planSelectionCallback) alert($message,true);
+        else sendMessage($message,null,'HTML');
+    };
+    if ($price===null) {$draftFailure();return;}
     $hash_id=RandomString();$time=time();
     if (isset($accountCount)) {
         $stmt=$connection->prepare("INSERT INTO pays(hash_id,user_id,type,plan_id,server_id,volume,day,price,request_date,state,agent_bought,agent_count)
@@ -92,9 +96,9 @@ if(($planSelectionCallback ||
     }
     $rowId=achbotPayUxInsertDraft($connection,(int)$from_id,$stmt,achbotAgencyQuotePolicy($userInfo,$botState,(int)$id,$sid),false,$respd,$botState,$planSelectionCallback?null:$userInfo);
     $stmt->close();
-    if ($rowId<=0) {
-        alert(achbotMessage('purchase.catalogue.alert.201380d8bf'),true);return;
-    }
+    if ($rowId<=0) {$draftFailure();return;}
+    // Answer once, after the local transaction can confirm the draft.
+    if ($planSelectionCallback) alert(achbotMessage('legacy_messages.receving_information'));
     require_once __DIR__.'/CheckoutPresentation.php';
     if (!$planSelectionCallback)
         \AchBot\Telegram\Conversation\removeReplyKeyboard(achbotMessage('legacy_messages.saved_successfuly'));

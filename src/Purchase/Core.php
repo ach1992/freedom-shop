@@ -421,7 +421,7 @@ function achbotPurchaseCardSections(array $sections): string {
 /**
  * Unit grants are per subscription. Compare the original and effective
  * dimensions of the same verified quote, including fractional base plans.
- * Zero is unlimited only on an actual renewal, never a missing add-on.
+ * Zero is unlimited only for a plan-backed subscription, never an absent add-on.
  */
 function achbotPurchaseCardUnits(array $base,array $total,bool $checkout=false): array {
     $units=[];$gifts=[];$comparison=[];
@@ -430,9 +430,9 @@ function achbotPurchaseCardUnits(array $base,array $total,bool $checkout=false):
         $value=$total[$field];$original=$base[$field];
         if ($value===null || $original===null) continue;
         $unlimited=$field==='volume' && $original===0 && $value===0 &&
-            ($total['kind']??null)==='RENEW' && ($total['order_id']??0)>0;
+            achbotQuotePlanBacked($total) && ($total['kind']!=='RENEW' || ($total['order_id']??0)>0);
         if ($value===0 && $original===0 && !$unlimited) continue;
-        $final=$unlimited?achbotMessage('subscription.account_deletion.no_dont_delete.text.5e6ee5eaa1'):achbotUnitLabel($value,$field);
+        $final=$field==='volume'?achbotSubscriptionVolumeLabel($value):achbotUnitLabel($value,$field);
         $bonus=achbotUnitWholeDelta($value,$original,$field);
         if ($compare) {
             $comparison[$field]=[
@@ -532,7 +532,8 @@ function achbotCataloguePlanPresentation(array $plan,int $price,?array $offer,?a
     } else {
         $base=['volume'=>$fact['base_volume']??achbotPlanUnit($plan,'volume',true,0),
             'days'=>$fact['base_days']??achbotPlanUnit($plan,'days',true,0)];
-        $total=['volume'=>$fact['volume']??$base['volume'],'days'=>$fact['days']??$base['days']];
+        $total=['kind'=>'BUY','variant'=>'standard',
+            'volume'=>$fact['volume']??$base['volume'],'days'=>$fact['days']??$base['days']];
         [$units,$gifts]=achbotPurchaseCardUnits($base,$total);
         if ($fact!==null && $fact['saving']>0) {
             $prices[]=achbotMessageHtml('purchase.catalogue.detail_base',['price'=>achbotPurchaseCardMoney($fact['base'])]);
