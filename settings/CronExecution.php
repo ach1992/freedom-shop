@@ -6,6 +6,10 @@ if (!function_exists('proc_open') || !is_file(PHP_BINARY) || !is_executable(PHP_
     exit(78);
 }
 
+// Charge the gift child and bootstrap to this minute too. Reserve the
+// tail for the observed slow services turn (~45 s), reward/exit overhead
+// and both cleanup lanes (up to 3 s). This is admission, never a timeout.
+$batchStarted=hrtime(true);
 // A per-installation flock covers the ENTIRE four-worker batch. Never unlink
 // the lock: replacing its inode would let overlapping invocations run at once.
 //
@@ -138,6 +142,7 @@ if ($workerMode!==null) {
     // No LOCK_UN here or in a child finally block. Closing one inherited
     // reference must leave the coordinator (or an orphan child) holding it.
     if ($workerMode==='broadcast') {
+        define('ACHBOT_BULK_UNTIL_NS',(int)getenv('ACHBOT_BULK_UNTIL_NS'));
 
 include_once __DIR__ . '/../baseInfo.php';
 include_once __DIR__ . '/../config.php';
@@ -363,7 +368,11 @@ foreach ($jobs as $job) {
         $process=proc_open(
             array_merge([PHP_BINARY,$file],$job['arguments']),
             $descriptors,
-            $pipes
+            $pipes,
+            null,
+            $job['name']==='broadcast'
+                ?array_replace(getenv(),['ACHBOT_BULK_UNTIL_NS'=>(string)($batchStarted+11_000_000_000)])
+                :null
         );
     } catch (Throwable $exception) {$process=false;}
     if (!is_resource($process)) {
@@ -371,6 +380,8 @@ foreach ($jobs as $job) {
         ++$failures;continue;
     }
     $status=proc_close($process);
+    if ($job['name']==='services' && hrtime(true)-$batchStarted>=60_000_000_000)
+        fwrite(STDERR,"AChBot Cron: batch overran minute elapsed_ms=".intdiv(hrtime(true)-$batchStarted,1_000_000)."\n");
     if ($status!==0) {
         fwrite(STDERR,"AChBot Cron: worker {$job['name']} exited with status {$status}\n");
         ++$failures;

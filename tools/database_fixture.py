@@ -290,10 +290,14 @@ def apply_v0191_to_current_migration(work:Path,env:dict,dbname:str):
     v0191=git_file('v0.19.1','database/current-schema.sql')
     previous=json.loads(git_file('v0.19.1','update/transition.json'))
     adjacent=json.loads((ROOT/'update/transition.json').read_text())
-    schema=git_file('v0.21.0','database/current-schema.sql')
+    schema=git_file('v0.22.0','database/current-schema.sql')
+    assert schema==git_file('v0.21.0','database/current-schema.sql')
+    assert json.loads(git_file('v0.22.0','update/transition.json'))==dict(
+        predecessor='v0.21.0',predecessor_schema_sha256=hashlib.sha256(schema).hexdigest(),
+        migration=None,rollback_compatible=True)
     assert schema==(ROOT/'database/current-schema.sql').read_bytes()
-    assert adjacent==dict(predecessor='v0.21.0',predecessor_schema_sha256=hashlib.sha256(schema).hexdigest(),
-                          migration=None,rollback_compatible=True)
+    assert adjacent==dict(predecessor='v0.22.0',predecessor_schema_sha256=hashlib.sha256(schema).hexdigest(),
+                          migration=None,rollback_compatible=False)
     current=json.loads(git_file('v0.21.0','update/transition.json'))
     assert v0190==v0191
     assert previous['predecessor']=='v0.19.0' and previous['migration'] is None

@@ -279,12 +279,16 @@ GROUPS = (
     # fixture includes Maintenance.php rather than its internal dependencies.
     ("src/Storage/Maintenance.php src/Storage/Policy.php src/Storage/DomainLease.php",
      "storage_maintenance wallet_first_service_execution wallet_first_fresh_schema wallet_first_manual wallet_first_hosted broadcast_delivery broadcast_automation operational_report_outbox agency_current native_import_alias_duplicate nonpaid_trial_bulk current_wallet_promotions"),
+    ("settings/cronRunner.php settings/CronExecution.php src/Jobs/* src/Broadcast/Storage.php src/Broadcast/Content.php",
+     "broadcast_cadence cron_financial_load"),
+    ("src/Subscription/AutomaticDeletion.php src/Admin/DeletionSettings.php",
+     "current_referral_settings delete_reconfirmation_cron cron_financial_load"),
     ("src/Jobs/Checkpoint.php",
      "broadcast_delivery"),
     ("settings/cronRunner.php settings/CronExecution.php src/Updater/Gate.php src/Updater/CronQualification.php",
      "cron_runner"),
     ("src/Notifications/Warnings.php",
-     "delete_reconfirmation_cron"),
+     "delete_reconfirmation_cron cron_financial_load"),
     ("settings/rewardReport.php src/Finance/ServiceHistory.php src/Finance/ServiceReports.php src/Finance/PromotionReports.php",
      "current_sales_discount wallet_first_service_execution current_promotion_commerce current_referral_settings"),
     # Actual operations of the shared customer-route driver. A path used
@@ -717,6 +721,7 @@ def make_plan(*, roster, native, runtime, changed, sources, full=False, base=Non
                 direct = {name for name, command, _ in roster
                           if name not in NO_PHP and name != "ci_impact" and
                           (name != "cron_runner" or path in CRON_FIXTURE_RUNTIME) and
+                          (name != "broadcast_cadence" or path != "src/Notifications/Warnings.php") and
                           any(path in sources[p] for p in command if p in sources)}
                 if not owners and not direct:
                     reason = "unmapped_runtime:" + path

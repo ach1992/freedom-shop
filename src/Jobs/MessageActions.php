@@ -86,7 +86,13 @@ function achbotMessageActions(mysqli $connection): void {
     $claimed=false;
     $claim=null;
     try {
-        $job=achbotJobTake($connection,'bc_jobs');
+        // Share the same deadline with scheduled admission and sends.
+        $now=hrtime(true);
+        $sliceUntil=$now+intdiv(achbotBulkDeadline()-$now,3);
+        if ($sliceUntil<=$now || achbotBulkCooldownUs($connection)>0) return;
+        $identity=achbotNextMessageAction($connection);
+        if (!$identity || hrtime(true)>=$sliceUntil) return;
+        $job=achbotJobTake($connection,'bc_jobs',$identity);
         if (!$job) return;
         $jobId=(int)$job['id'];
         $broadcastId=(int)$job['broadcast_id'];
@@ -133,7 +139,6 @@ function achbotMessageActions(mysqli $connection): void {
         }
         $next='0';
         $claim=achbotJobClaimStatement($connection,'bc_jobs',$next,$jobId,$offset);
-        $sliceUntil=achbotJobSliceDeadline();
         while ($row=$rows->fetch_assoc()) {
             if (hrtime(true)>=$sliceUntil) break;
             $next=(string)$row['id'];$uid=(int)$row['userid'];$mid=(int)$row['message_id'];
@@ -206,7 +211,7 @@ function achbotMessageActions(mysqli $connection): void {
                     ' acknowledged='.(int)$ok.' class='.get_class($error).' code='.(int)$error->getCode());
             }
             if ($outcome['code']===429) {
-                $delay=$outcome['retry_after']??0;
+                $delay=$outcome['retry_after']??\AchBot\Telegram\Response\retryBackoff(1);
                 error_log('achbot_message_action_rate_deferred job_id='.$jobId.' row_id='.$next.' retry_after='.$delay);
                 return;
             }

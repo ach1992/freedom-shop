@@ -1069,6 +1069,10 @@ purchase attribution; selecting service explicitly clears incompatible
 tracking settings while retaining the common schedule. Marketing eligibility
 and consent remain independent of financial audience criteria.
 
+Text broadcasts and their operator previews suppress the Telegram link
+card, including queued text and plain fallback. Links stay clickable.
+This setting does not change buttons, media, copy, forward or other messages.
+
 The private preview first sends the actual original content to the operator.
 Only a positive identity-bound content ACK permits a separate native Rich
 Message summary replying to that exact message. The summary includes the
@@ -1158,6 +1162,38 @@ separate accepted delivery, verified entry, admitted/funded/completed
 orders, paid and zero orders, refunds and net value. Rates have explicit
 denominators; unknown/unmeasurable is not zero. Attribution is observational,
 not proof of causation.
+
+### Dispatch timing and recovery
+
+Keep the [single Cron lease](FRESH-INSTALL.md#6-configure-cron-and-its-private-lock)
+and the gift → broadcast → reward report → services order. The coordinator
+passes a monotonic deadline measured from the start of the batch. New bulk
+claims use the first 11 seconds, including time spent by the gift job.
+The rest of the minute leaves room for cleanup (3 seconds), the observed
+slow services workload (about 45 seconds) and reward/exit overhead.
+Message actions get up to one third of the remaining bulk time. Automation
+admission and both cleanup lanes still get a turn when sending must yield.
+A slow external call can overrun a soft deadline. Check private Cron logs
+for batch overruns, skipped ticks and individual worker failures. Never
+start a competing worker to catch up.
+
+The sender shares the remaining time among ready dispatches. Interrupted
+work is reconciled first, then the oldest ready dispatch gets priority.
+Keep successive occurrences of one rule, stages of one campaign and edits
+on one original ordered. The existing stage admission, expiry, audience
+and authorization rules still apply. No scheduler tick extends an offer.
+Cancellation stops new claims without erasing an in-flight result.
+
+A definite Telegram 429 pauses both bulk lanes until the database deadline.
+Round the wait up to the stored timestamp precision. A missing or malformed
+hint uses the shared backoff. A second rejection of the same deferred
+recipient raises its minimum wait. At most one short wait can fit in a
+batch, followed by fresh selection and all normal checks. A proven local
+pre-send failure delays only its own dispatch. Existing message actions
+keep their own original cursor and failure counts. Interactive requests
+and financial jobs never wait on this bulk scheduler. If a recipient
+claim has no durable result on restart, retain it as unknown. Reconcile
+evidence before any operator intervention.
 
 ## Explicit history storage management
 

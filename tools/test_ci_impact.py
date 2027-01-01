@@ -172,7 +172,9 @@ class ImpactTests(unittest.TestCase):
                             ("src/Jobs/Checkpoint.php","broadcast_delivery"),
                             ("src/Notifications/Warnings.php","delete_reconfirmation_cron")):
             plan=self.plan(("M",path))
-            expected={suite}
+            expected={suite,"cron_financial_load"}
+            if path!="src/Notifications/Warnings.php":
+                expected.add("broadcast_cadence")
             if path=="settings/cronRunner.php":
                 expected.update({"updater_foundation","updater_database"})
             elif path=="settings/CronExecution.php":

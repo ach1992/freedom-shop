@@ -41,7 +41,7 @@ function achbotNotifyAdmins($method,$payload,$options) {
     $target=$GLOBALS['actionMode']?'bc_jobs':'send_list';
     $id=$GLOBALS['actionMode']?18:8;
     file_put_contents($GLOBALS['trace'].'.notices',json_encode([
-        'method'=>$method,'phase'=>$phase,'text'=>$payload['text'],
+        'method'=>$method,'phase'=>$phase,'ref'=>$options['report_ref'],'text'=>$payload['text'],
         'state'=>(int)$GLOBALS['connection']->query("SELECT state FROM $target WHERE id=$id")->fetch_row()[0]
     ],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)."\n",FILE_APPEND|LOCK_EX);
     if ($GLOBALS['mode']==='cancel_before_claim' && $phase==='started')
@@ -62,7 +62,8 @@ function bot($method,$payload) {
 }
 function fixtureWire($method,$payload) {
     $uid=(int)$payload['chat_id'];
-    $event=['method'=>$method,'uid'=>$uid,'payload'=>$payload];
+    $event=['method'=>$method,'uid'=>$uid,'payload'=>$payload,
+        'broadcast'=>$GLOBALS['achbotTelegramDiagnosticContext']['broadcast_id']??null];
     if ($GLOBALS['actionMode']) {
         // Read from a second connection before the fake external effect:
         // the claim must already be visible as an exact committed identity.
@@ -121,6 +122,9 @@ function fixtureWire($method,$payload) {
     if ($mode==='rate_limited' && $uid===1001)
         return (object)['ok'=>false,'error_code'=>429,'description'=>'Too Many Requests',
             'parameters'=>(object)['retry_after'=>120]];
+    if ($mode==='bad_wait' && $uid===1001)
+        return (object)['ok'=>false,'error_code'=>429,'description'=>'Too Many Requests',
+            'parameters'=>(object)['retry_after'=>'-2 seconds']];
     if ($mode==='rate_without_wait' && $uid===1001)
         return (object)['ok'=>false,'error_code'=>429,'description'=>'Too Many Requests'];
     if ($GLOBALS['actionMode']) {
@@ -384,7 +388,7 @@ def main():
             assert admit(op='domain_confirm',id=8,token=preview['token'])=='confirmed'
         def completed(count,kind='text'):
             finished=[json.loads(line) for line in notices.read_text().splitlines()
-                      if json.loads(line)['phase']=='completed']
+                      if json.loads(line)['ref']=='broadcast:8:completed']
             title='فوروارد' if kind=='forwardall' else 'ارسال'
             expected=(f'📣 پردازش {title} همگانی به پایان رسید.\n\n'
                       f'✅ تعداد گیرندگان با پاسخ موفق ثبت‌شده از تلگرام: {count} نفر\n\n'
@@ -778,9 +782,11 @@ def main():
         sql('UPDATE send_list SET updated_at=NOW() WHERE id=8')
         run();run()
         completed(3)
-        assert [e['uid'] for e in events()]==[1001]+users
+        assert [e['uid'] for e in events() if e['broadcast']==8]==[1001]+users
+        assert [e['uid'] for e in events() if e['broadcast']==9]==users
         assert outcomes()['counts']['acknowledged']==3
-        assert sql('SELECT state FROM send_list WHERE id=9')=='1'
+        assert sql('SELECT state FROM send_list WHERE id=9')=='3'
+        assert sql('SELECT COUNT(*) FROM bc_messages WHERE broadcast_id=9')=='3'
         cases.append('rate_limit_checkpoint_survives_ticks_and_retries_exact_recipient')
         seed();freeze()
         log=run('prewire')
@@ -804,14 +810,22 @@ def main():
                 assert sql("SELECT content_fidelity FROM broadcast_recipients WHERE broadcast_id=8 AND userid=1001")==fidelity
                 e=[e['payload'] for e in events() if e['uid']==1001]
                 field='text' if kind=='text' else 'caption'
+                for payload in e:
+                    if kind=='text':
+                        assert json.loads(payload['link_preview_options'])=={'is_disabled':True}
+                    else:
+                        assert 'link_preview_options' not in payload
+                    assert payload.get('reply_markup')==e[0].get('reply_markup')
                 assert e[-1][field]==('<b>A &amp; B</b>' if fidelity=='emoji' else 'A & B'),e
                 assert outcomes()['downgraded']==1
         cases.append('definite_format_rejection_emoji_and_plain_text_media_fallback')
         seed();freeze()
         log=run('rate_without_wait')
-        assert 'rate_deferred broadcast_id=8 user_id=1001 retry_after=0' in log
+        assert 'rate_deferred broadcast_id=8 user_id=1001 retry_after=5' in log
         assert [e['uid'] for e in events()]==[1001]
         assert outcomes()=={'total':3,'counts':dict(pending=2,sending=0,deferred=1,acknowledged=0,rejected=0,unknown=0,skipped=0,cancelled=0)}
+        assert int(sql('SELECT TIMESTAMPDIFF(SECOND,NOW(),updated_at) FROM send_list WHERE id=8'))>0
+        sql('UPDATE send_list SET updated_at=NOW() WHERE id=8')
         run();run()
         completed(3)
         assert [e['uid'] for e in events()]==[1001]+users
@@ -819,6 +833,26 @@ def main():
         sql("UPDATE bc_messages SET deleted=1 WHERE broadcast_id=8")
         assert outcomes()['counts']['acknowledged']==3
         cases.append('explicit_rate_limit_without_wait_yields_one_tick_and_retries')
+        seed();freeze()
+        # SQL fails once while committing the definitive 429. Reconcile and
+        # finish only this checkpoint; a missing hint must not spin.
+        sql("""DELIMITER //\nCREATE TRIGGER fixture_once BEFORE UPDATE ON broadcast_recipients FOR EACH ROW
+            BEGIN IF NEW.delivery_state='deferred' AND @defer_failed IS NULL THEN
+            SET @defer_failed=1; SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='checkpoint'; END IF; END//\nDELIMITER ;\n""")
+        try:
+            log=run('bad_wait')
+        finally:
+            sql('DROP TRIGGER fixture_once')
+        assert 'checkpoint_retry broadcast_id=8' in log and 'retry_after=5' in log,log
+        assert outcomes()['counts']['deferred']==1 and len(events())==1
+        sql('UPDATE send_list SET updated_at=NOW() WHERE id=8')
+        log=run('bad_wait')
+        assert 'retry_after=10' in log and len(events())==2,log
+        sql('UPDATE send_list SET updated_at=NOW() WHERE id=8')
+        run();run()
+        assert [e['uid'] for e in events()]==[1001,1001]+users
+        completed(3)
+        cases.append('malformed_and_repeated_429_reconciled_checkpoint_no_extra_send')
         seed();freeze()
         run('mixed');run()
         assert outcomes()=={'total':3,'counts':dict(pending=0,sending=0,deferred=0,acknowledged=1,rejected=2,unknown=0,skipped=0,cancelled=0)}
