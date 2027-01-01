@@ -440,6 +440,94 @@ def case_atomic_claim_rollback():
 
 
 
+def deletion_settings(sql,raw):
+    sql("DELETE FROM setting WHERE type='BOT_STATES';"
+        "INSERT INTO setting(type,value) VALUES ('BOT_STATES',"+api.quote_sql(raw)+")")
+
+
+def case_cron_policy():
+    """Trigger the real warning/deletion passes with an isolated Native peer."""
+    clock=r"""
+require $argv[1].'/src/Subscription/AutomaticDeletion.php';
+$order=['date'=>1700000000,'notif'=>1800000000];
+echo json_encode([achbotAutoDeleteDue($order,1800000000),achbotAutoDeleteDue($order,1800000001),
+    achbotAutoDeleteDeadline(1,2147483647-86400),achbotAutoDeleteDeadline(1,2147483648-86400),
+    achbotAutoDeleteDeadline(PHP_INT_MAX,1800000000),achbotAutoDeleteDeadline(0,1800000000),
+    achbotAutoDeleteAllowed(['autoDeleteDays'=>10]),achbotAutoDeleteDeadline(10,2147483647)]);
+"""
+    assert json.loads(subprocess.check_output(['php','-r',clock,str(ROOT)]))==[False,True,2147483647,None,None,None,True,None]
+    off='{"autoDeleteDays":7,"autoDeleteEnabled":"off"}'
+    on='{"autoDeleteDays":7,"autoDeleteEnabled":"on"}'
+    for imported in (True,False):
+        with api.sandbox(imported_empty=imported) as (sql,run,provider,epoch):
+            if not imported:
+                setup(sql,sql('SELECT panel_url FROM server_config WHERE id=2'),epoch)
+            def scan():
+                result=driver(run,'fixture-scheduled')
+                assert outcome(result)=='cron_done',result
+                return [e for e in result['events'] if e['type']=='message']
+            def deadline():
+                return int(sql("SELECT notif FROM orders_list WHERE id=41"))
+            def observe(days,warnings):
+                before=int(sql("SELECT UNIX_TIMESTAMP()"))
+                assert len(scan())==warnings
+                after=int(sql("SELECT UNIX_TIMESTAMP()"))
+                assert before+days*86400<=deadline()<=after+days*86400
+                assert provider.write_count==0
+            sql('UPDATE orders_list SET date=1700000000,expire_date=1700000000,notif=0 WHERE id=41')
+            provider.user.update(status='expired',expire='2025-01-01T00:00:00Z')
+            observe(10,1)  # Imported and paid service, fresh default.
+            original_due=deadline()
+            deletion_settings(sql,off)
+            assert scan()==[] and deadline()==original_due
+            if imported: continue
+            sql('UPDATE orders_list SET notif=0 WHERE id=41')
+            observe(7,1)
+            sql('UPDATE orders_list SET amount=0,notif=0 WHERE id=41')
+            provider.user.update(status='limited',expire=None,used_traffic=provider.user['data_limit'])
+            observe(7,0)  # Trial, quota exhaustion, no warning.
+            sql('UPDATE orders_list SET amount=100,notif=1700000001 WHERE id=41')
+            assert scan()==[] and deadline()==1700000001 and provider.write_count==0
+            provider.user.update(status='active',expire='2100-01-01T00:00:00Z',used_traffic=0)
+            assert scan()==[] and deadline()==0 and provider.write_count==0
+            provider.user.update(expire='2025-01-01T00:00:00Z')
+            deletion_settings(sql,on)
+            for status in ('disabled','on_hold'):
+                provider.user['status']=status
+                assert scan()==[] and deadline()==0 and provider.write_count==0
+            provider.user['status']='expired'
+            sql('UPDATE orders_list SET notif=1700000001 WHERE id=41')
+            for raw in ('null','true','[]','{','{"autoDeleteDays":0}','{"autoDeleteDays":-1}',
+                        '{"autoDeleteDays":999999}','{"autoDeleteDays":9223372036854775808}',
+                        '{"autoDeleteEnabled":null}','{"autoDeleteEnabled":"off","autoDeleteEnabled":"on"}'):
+                deletion_settings(sql,raw)
+                assert scan()==[] and deadline()==1700000001 and provider.write_count==0
+            deletion_settings(sql,on)
+            sql("INSERT INTO setting(type,value) VALUES ('BOT_STATES','{}')")
+            assert scan()==[] and provider.write_count==0
+            # Pause after selection, on the same provider GET that verifies
+            # this expired target. The stale scan must not create a new fence.
+            deletion_settings(sql,on)
+            original=api.DriftHandler.handle_request
+            changed=[]
+            def pause_before_claim(self):
+                if self.command=='GET' and '/api/user/' in self.path and not changed:
+                    deletion_settings(sql,off)
+                    changed.append(True)
+                return original(self)
+            api.DriftHandler.handle_request=pause_before_claim
+            try: assert scan()==[]
+            finally: api.DriftHandler.handle_request=original
+            assert changed and provider.write_count==0 and deadline()==1700000001
+            assert sql("SELECT status FROM orders_list WHERE id=41")=='1'
+            assert sql("SELECT provider_state FROM service_effects WHERE id=1")=='linked'
+            deletion_settings(sql,on)
+            assert len(scan())==1 and provider.write_count==1
+            assert sql('SELECT COUNT(*) FROM orders_list WHERE id=41')=='0'
+            assert scan()==[] and provider.write_count==1
+    return ['automatic_deletion_policy_deadlines_pause_race_and_resume']
+
+
 def case_scheduled_vs_manual():
     """Cron owns the original physical lock while its DELETE is in flight.
 
@@ -490,6 +578,8 @@ def case_scheduled_vs_manual():
                         snap=json.loads(sql('SELECT provider_mutation_snapshot FROM service_effects WHERE id=1'))
                         assert snap['delete_restore_capacity'] is False,(mode,snap)
                         assert sql("SELECT JSON_UNQUOTE(JSON_EXTRACT(provider_mutation_snapshot,'$.phase')) FROM service_effects WHERE id=1")=='dispatching'
+                        # Pausing cannot undo a dispatched request or authorize retries.
+                        deletion_settings(sql,'{"autoDeleteEnabled":"off"}')
                         callback='yesDeleteUserConfig41' if mode=='delete_lie' else 'yesDeleteConfig41'
                         actor=9001 if mode=='delete_lie' else 1001
                         pending=pool.submit(driver,run,callback,actor)
@@ -820,6 +910,11 @@ def case_shared_expired_reference():
                 sql("DELIMITER //\nCREATE TRIGGER fixture_block_peer_delete BEFORE DELETE ON orders_list "
                     "FOR EACH ROW BEGIN IF OLD.id=42 THEN SIGNAL SQLSTATE '45000' "
                     "SET MESSAGE_TEXT='fixture_block_peer_delete'; END IF; END//\nDELIMITER ;")
+            if mode=='ok':
+                deletion_settings(sql,'{"autoDeleteEnabled":"off"}')
+                assert outcome(driver(run,'fixture-scheduled'))=='cron_done'
+                assert provider.write_count==0 and sql('SELECT COUNT(*) FROM orders_list WHERE status=1 AND id IN (41,42)')=='2'
+                deletion_settings(sql,'{"autoDeleteEnabled":"on"}')
             original=api.DriftHandler.handle_request
             reads=[0]
             def reactivate_before_write(self):
@@ -999,7 +1094,7 @@ SECTIONS = {
     'callback': ('owner','admin','legacy','unauthorized','concurrent'),
     'recovery': ('local','drift','authority','readback_identity','shared','native_finality'),
     'claims': ('claimed','capacity_claims','old_unpinned'),
-    'cron': ('cron_race','cron_drift','cron_finality','shared_expired'),
+    'cron': ('cron_policy','cron_race','cron_drift','cron_finality','shared_expired'),
 }
 
 
@@ -1036,6 +1131,8 @@ def main():
         checks.extend(case_delete_readback_foreign_identity())
     if 'concurrent' in selected:
         checks.extend(case_concurrent())
+    if 'cron_policy' in selected:
+        checks.extend(case_cron_policy())
     if 'cron_race' in selected:
         checks.extend(case_scheduled_vs_manual())
     if 'claimed' in selected:
