@@ -107,10 +107,12 @@ if (preg_match('/\AcatalogueDetail([1-9][0-9]*)_([1-9][0-9]*)_(none|one|much)_(s
     if (!\AchBot\Telegram\Conversation\verifiedCallback($update,$actor,(int)$message_id)) return;
     $facts=achbotCatalogueDetailFacts($connection,$userInfo,$botState,$actor,(int)$admin,$pid,$cid,$mode,$variant,time());
     if (!$facts) {alert(achbotMessage('purchase.catalogue.alert.67fda139df'),true);return;}
-    // A customer discount alone can open details from the primary admin's
-    // list. Fall back to the current free plan if that offer does not apply.
-    $adminPreview=$actor===(int)$admin && $variant==='standard';
-    [$body,$keys,$rich]=achbotCatalogueDetailProjection($facts,$mode,$variant,(int)$detail[5],$adminPreview);
+    // A price-only offer can open details on the admin list but disappear
+    // at the actual free price. Keep the verified plan units on that card.
+    if ($actor===(int)$admin && $variant==='standard' && !$facts['view']['pages']) {
+        $facts['view']=achbotCataloguePlanPresentation($facts['plan'],$facts['price'],null,detail:true,includeBasePlan:true);
+    }
+    [$body,$keys,$rich]=achbotCatalogueDetailProjection($facts,$mode,$variant,(int)$detail[5]);
     if ($rich!==null && \AchBot\Presentation\Customer\deliver([$rich['blocks'],$keys,'skip_entity_detection'=>true],$actor,(int)$message_id,true)!==null) return;
     \AchBot\Telegram\Conversation\replaceTransient($actor,(int)$message_id,$body,$keys);
     return;
@@ -133,7 +135,9 @@ if(preg_match('/\AselectCustomePlan(?<planId>[1-9][0-9]*)_(?<categoryId>[1-9][0-
 if(isset($update->message->text) && \AchBot\Telegram\Conversation\source($update,(int)$from_id,false)!==null &&
     (($achbotCustomVolumeStep=preg_match('/\AselectCustomPlanGB(?<planId>[1-9][0-9]*)_(?<categoryId>[1-9][0-9]*)_(?<buyType>none|one)\z/D',$userInfo['step'],$match)===1) ||
         preg_match('/\AselectCustomPlanDay(?<planId>[1-9][0-9]*)_(?<categoryId>[1-9][0-9]*)_(?<accountCount>[1-9][0-9]*)_(?<buyType>none|one)\z/D',$userInfo['step'],$match)) &&
-    achbotCustomerSaleAllowed($botState,(int)$from_id,(int)$admin) && $text != \achbotMessage('legacy_buttons.cancel')){
+    $text != \achbotMessage('legacy_buttons.cancel')){
+    // The current catalogue also checks sales and agency access. A closed
+    // sale must still reach the unavailable-plan response for an open editor.
     $plan=achbotCustomerCustomPlan($connection,$userInfo,$botState,$match['buyType'],(int)$from_id,(int)$admin,
         (int)$match['categoryId'],(int)$match['planId']);
     if (!$plan) {
@@ -180,7 +184,7 @@ if(isset($update->message->text) && \AchBot\Telegram\Conversation\source($update
 }
 
 if(isset($update->message->text) && \AchBot\Telegram\Conversation\source($update,(int)$from_id,false)!==null && preg_match('/\AenterCustomPlanName([1-9][0-9]*)_([1-9][0-9]*)_([1-9][0-9]*)_([1-9][0-9]*)_(?<buyType>none|one)\z/D',$userInfo['step'],$match) &&
-    achbotCustomerSaleAllowed($botState,(int)$from_id,(int)$admin) && $text!=achbotMessage('legacy_buttons.cancel')){
+    $text!=achbotMessage('legacy_buttons.cancel')){
     $id=(int)$match[1];
     $category=(int)$match[2];
     $respd=achbotCustomerCustomPlan($connection,$userInfo,$botState,$match['buyType'],(int)$from_id,(int)$admin,$category,$id);

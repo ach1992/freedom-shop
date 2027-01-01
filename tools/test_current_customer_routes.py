@@ -213,6 +213,14 @@ def check_shared_commerce_operations(sql, run):
     state(sellState='off')
     r=run('catalogue',callback=start);assert not r['events'] and r['user']['step']=='none',r
     capture('custom_sale_closed',r,2001)
+    for step,value in [(gb,'2'),(day,'3'),(name,'buyer123')]:
+        state()
+        editor(2001,step)
+        state(sellState='off')
+        r=run('catalogue',text=value)
+        assert r['events']==[['send',catalog_message('purchase.catalogue.alert.10fd7f4fa9'),None,'HTML']],r
+        assert r['user']['step']==step and commercial()==original,r
+        assert not run('catalogue',text=cancel)['events']
     state()
     for step,kind in [(gb,'gb'),(day,'day')]:
         prefix='purchase.catalogue.message.'
@@ -2134,9 +2142,12 @@ def main():
         sql("UPDATE server_plans SET descr='' WHERE id=7")
         discounted=price_button(9001)
         assert discounted==price_button(2001) and discounted['text'].endswith('4,800,000'+catalog_message('labels.currency_toman_suffix')),discounted
-        detail=run('catalogue',actor=9001,callback=discounted['callback_data'])
-        assert callbacks(detail)[0]=='selectPlan7_1_none' and catalog_message('labels.free_price') in str(detail['events']),detail
-        free_checkout(9001,run('standard',actor=9001,callback=callbacks(detail)[0]),1)
+        for rich in (False,True):
+            detail=run('catalogue',actor=9001,callback=discounted['callback_data'],rich_customer=rich)
+            body=next(e[1] for e in detail['events'] if e[0]=='edit')
+            assert isinstance(body,dict)==rich and 'نامحدود' in str(body) and catalog_message('labels.free_price') in str(body),detail
+            assert '4,800,000' not in str(body) and callbacks(detail)==['selectPlan7_1_none','selectCategory1_2_none'],detail
+            free_checkout(9001,run('standard',actor=9001,callback=callbacks(detail)[0],rich_customer=rich),1)
         assert sql("SELECT COUNT(*) FROM discount_redemptions WHERE discount_id=(SELECT id FROM discounts WHERE hash_id='admin-list')")=='0'
         sql("DELETE FROM discounts WHERE hash_id='admin-list'; UPDATE server_plans SET descr='description' WHERE id=7")
         cases.append('admin_list_campaign_price_only_unchanged_free_quote')

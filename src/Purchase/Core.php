@@ -504,7 +504,7 @@ function achbotCatalogueContextLines(?string $service,?string $category,array $p
             'category'=>Authored::html($category,Authored::get('category',(int)($plan['catid']??0)))])
     ];
 }
-function achbotCataloguePlanPresentation(array $plan,int $price,?array $offer,?array $rates=null,bool $detail=false): array {
+function achbotCataloguePlanPresentation(array $plan,int $price,?array $offer,?array $rates=null,bool $detail=false,bool $includeBasePlan=false): array {
     $name=(string)$plan['title'];
     $description=trim((string)($plan['descr']??''));
     $conditional=$offer!==null && ($offer['conditional']??true);
@@ -513,7 +513,7 @@ function achbotCataloguePlanPresentation(array $plan,int $price,?array $offer,?a
     $marker=$fact!==null?'🎁 ':($hasDetails?'📃 ':'');
     $final=$fact!==null?$fact['base']-$fact['saving']:$price;
     $suffix=$rates===null?' - '.achbotPurchaseCardMoney($final):'';
-    if (!$hasDetails) return ['prefix'=>$marker,'suffix'=>$suffix,'pages'=>[]];
+    if (!$hasDetails && !$includeBasePlan) return ['prefix'=>$marker,'suffix'=>$suffix,'pages'=>[]];
     $planId=(int)($plan['id']??0);
     $promoId=(int)($fact['id']??0);
     $title=achbotMessage('purchase.catalogue.detail_title',['name'=>Authored::html($name,Authored::get('plan',$planId))]);
