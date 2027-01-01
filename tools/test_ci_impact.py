@@ -153,7 +153,7 @@ class ImpactTests(unittest.TestCase):
         variants=ci_impact.DELETE_VARIANTS
         cron=self.plan(("M","src/Notifications/Warnings.php"))
         self.assertEqual(set(cron["selected"]) - ci_impact.SOURCE_AUDITS,
-                         {"delete_reconfirmation_cron"})
+                         {"delete_reconfirmation_cron","cron_financial_load"})
         for path in ("src/Subscription/AccountDeletion.php","tools/test_post_v9_delete_recovery.py"):
             self.assertTrue(set(variants)<=set(self.plan(("M",path))["selected"]))
         for name,section in variants.items():

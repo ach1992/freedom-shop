@@ -126,7 +126,20 @@ def measure(mode, actions):
             if k=='429':
                 assert all(t2-t>=3000 for t2,k2,_,_ in events[i+1:] if k2!='services')
         delay=[(e[0]-s)/1000 for e,s in zip((e for e in events if e[1]=='services'),starts,strict=True)]
-        return dict(mode=mode,actions=sum(e[1]=='action' for e in events),
+        # Ready until transport starts (clock immediately before the fake
+        # 150 ms call). Include the idle end of the window. A shared 429
+        # excludes its minimum server wait from every backlogged queue.
+        waits=[]
+        for queue in (8,9,10):
+            since=longest=0
+            for t,kind,dispatch,_ in events:
+                if t>=360000:
+                    break
+                if kind=='429' or kind=='ack' and dispatch==queue:
+                    longest=max(longest,t-(150 if dispatch==queue else 0)-since)
+                    since=t+(3000 if kind=='429' else 0)
+            waits.append(max(longest,360000-since)/1000)
+        return dict(ready_wait=waits,mode=mode,actions=sum(e[1]=='action' for e in events),
                     ack=list(map(len,times)), first=[x[0]/1000 if x else None for x in times],
                     gap=[max(b-a for a,b in zip([0]+x,x+[360000]))/1000 for x in times],
                     rate=sum(e[1]=='429' for e in events), skipped=6-len(starts),
