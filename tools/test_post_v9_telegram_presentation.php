@@ -1481,6 +1481,22 @@ $draft=array_replace($pay,['checkout_draft_context'=>json_encode(['wallet_bonus_
 $options=['bank_transfer'=>[],'manual_usdt'=>['TRC20'],'zarinpal'=>[]];
 $offers=achbotWalletTopupMethodOffersText($draft,$options,null,null,$rows);
 $selector=Payment\selector(500000,null,$rows,achbotMessage('payment.select_method'));
+$methodPolicy=$achbotTelegramPresentation;
+$achbotTelegramPresentation=['premium_emoji_enabled'=>true,'catalog_emoji_enabled'=>true,
+    'premium_emoji_ids'=>['💳'=>'710','💎'=>'720','🌐'=>'730','📌'=>'740','✅'=>'750']];
+$walletOffers=achbotWalletTopupMethodOffersText($draft,$options);
+requireSame($offers,$walletOffers,'unchanged literal Wallet amounts and labels');
+$walletPayload=['text'=>$walletOffers,'parse_mode'=>'HTML'];
+requireSame(3,substr_count(prepare('sendMessage',$walletPayload)['text'],'<tg-emoji'),'all visible Wallet method labels');
+requireSame($walletPayload,prepare('sendMessage',$walletPayload,false),'Wallet method fallback');
+$actionName=achbotCompose('<&> ',achbotMessage('broadcast.routes.pm_noop.text.f9b5a56317'));
+$notice=achbotMessageHtml('jobs.message_actions.button.8ece62920c',
+    ['bc_jobId'=>12,'broadcastId'=>$actionName,'action'=>$actionName],['action']);
+$actionHtml=prepare('sendMessage',['text'=>$notice,'parse_mode'=>'HTML'])['text'];
+requireSame(2,substr_count($actionHtml,'<tg-emoji'),'mark only catalog heading and approved fragment');
+requireSame(2,substr_count($actionHtml,'&lt;&amp;&gt; '),'escape values exactly once');
+requireSame(1,substr_count($actionHtml,'&lt;&amp;&gt; 📌'),'opaque literal has equal bytes');
+$achbotTelegramPresentation=$methodPolicy;
 requireSame([3,3,3,3],array_map('count',$selector['blocks'][3]['cells']),'three columns');
 foreach (['525,000','575,000','550,000'] as $total)
     requireSame(true,str_contains($offers,$total)&&str_contains($wire($selector),$total),'method total '.$total);

@@ -39,7 +39,10 @@ achbotMessageTopics(); // Logical sections; independent of physical filenames.
 Substitution is explicit and one-pass. Missing/extra parameters and unknown keys are programming errors. Existing callers retain escaping and dynamic expressions. `achbotMessageHtml` escapes every supplied value and is suitable only when all parameters are untrusted; already escaped display values use `achbotMessage` to avoid double escaping. The loader never rewrites stored text. With catalog decoration enabled it
 records the positions of template glyphs before substitution. Compose
 rendered fragments with `achbotCompose` and use `achbotInlineButton` for
-a bot-owned control. Supply user data as literal parameters. Use the
+a bot-owned control. Supply user data as literal parameters. When a value
+is itself a rendered catalog fragment, list only its parameter name in
+the optional third argument of `achbotMessage` or `achbotMessageHtml`.
+An HTML call escapes all values exactly once, including those fragments. Use the
 [managed display helpers](../docs/TELEGRAM-PRESENTATION.md#operator-choices-and-delayed-delivery)
 for operator copy, keeping explicit selections and native fallback.
 

@@ -52,7 +52,7 @@ function achbotMessages(string $topic): array {
  * and dynamic expressions; replacement values cannot introduce new slots.
  * Missing/extra slots fail as internal programming errors, never silent text.
  */
-function achbotMessage(string $key, array $values = []): string {
+function achbotMessage(string $key, array $values = [], array $fragments = []): string {
     $parts = explode('.', $key, 2);
     if (count($parts) !== 2) throw new InvalidArgumentException('message_key_invalid');
     $entries = achbotMessages($parts[0]);
@@ -61,14 +61,23 @@ function achbotMessage(string $key, array $values = []): string {
     $text = is_array($entry) ? $entry['text'] : $entry;
     $expected = is_array($entry) ? $entry['parameters'] : [];
     if (!is_string($text) || !is_array($expected)) throw new UnexpectedValueException('message_entry_invalid:' . $key);
-    if (count($values) !== count($expected) || array_diff($expected, array_keys($values))) {
+    if (count($values) !== count($expected) || array_diff($expected, array_keys($values)) || array_diff($fragments,$expected)) {
         throw new InvalidArgumentException('message_parameters_mismatch:' . $key);
     }
     $replace = [];
     foreach ($expected as $name) $replace['{' . $name . '}'] = (string)$values[$name];
+    $marked=($GLOBALS['achbotTelegramPresentation']['catalog_emoji_enabled']??false)===true &&
+        ($GLOBALS['achbotTelegramPresentation']['premium_emoji_enabled']??false)===true;
+    if ($marked && $fragments) {
+        // Only named, already rendered catalog fragments carry positions.
+        // Ordinary substitutions stay opaque, even with identical spelling.
+        require_once __DIR__.'/../src/Telegram/Presentation.php';
+        \AchBot\Telegram\Presentation\CatalogOffsets::record($text,[],$text);
+        return \AchBot\Telegram\Presentation\CatalogOffsets::replace($text,$replace,
+            array_map(static fn($name)=>'{'.$name.'}',$fragments));
+    }
     $rendered=$replace ? strtr($text, $replace) : $text;
-    if (($GLOBALS['achbotTelegramPresentation']['catalog_emoji_enabled']??false)===true &&
-        ($GLOBALS['achbotTelegramPresentation']['premium_emoji_enabled']??false)===true) {
+    if ($marked) {
         require_once __DIR__.'/../src/Telegram/Presentation.php';
         \AchBot\Telegram\Presentation\CatalogOffsets::record($text,$replace,$rendered);
     }
@@ -100,11 +109,14 @@ function achbotInlineButton(string $text,string $target,bool $url=false): array 
 }
 
 /** For new HTML callers whose explicit parameters are entirely untrusted. */
-function achbotMessageHtml(string $key, array $values = []): string {
+function achbotMessageHtml(string $key, array $values = [], array $fragments = []): string {
+    if ($fragments) require_once __DIR__.'/../src/Telegram/Presentation.php';
     foreach ($values as $name => $value) {
-        $values[$name] = htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $values[$name] = in_array($name,$fragments,true)
+            ? \AchBot\Telegram\Presentation\CatalogOffsets::escape((string)$value)
+            : htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
-    return achbotMessage($key, $values);
+    return achbotMessage($key, $values, $fragments);
 }
 
 /** Lazy access to per-installation and runtime-dependent copy.

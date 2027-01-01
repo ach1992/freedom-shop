@@ -36,9 +36,9 @@ function achbotCreditMethodRegistry(): array {
         'manual_usdt'=>$manual+['manual_configuration'=>'achbotManualUsdtOptions','label'=>static fn()=>achbotMessage('manual_payment.receipt_helpers.manual_label.text.2f1fd66193'),
             'checkout'=>['policy_since'=>1,'policy_default'=>'everyone','admin_order'=>60,'menu_order'=>30,'flags'=>['default'=>'manualUsdtState'],'group'=>'crypto',
                 'choices'=>[
-                    'b'=>achbotCheckoutChoiceMeta('BEP20',static fn()=>achbotMessage('manual_payment.receipt_helpers.manual_crypto_options.u_s_d_t.1974a6095a').'BEP20','mc_b_'),
-                    'c'=>achbotCheckoutChoiceMeta('TRC20',static fn()=>achbotMessage('manual_payment.receipt_helpers.manual_crypto_options.u_s_d_t.1974a6095a').'TRC20','mc_c_'),
-                    'e'=>achbotCheckoutChoiceMeta('ERC20',static fn()=>achbotMessage('manual_payment.receipt_helpers.manual_crypto_options.u_s_d_t.1974a6095a').'ERC20','mc_e_')]]],
+                    'b'=>achbotCheckoutChoiceMeta('BEP20',static fn()=>achbotCompose(achbotMessage('manual_payment.receipt_helpers.manual_crypto_options.u_s_d_t.1974a6095a'),'BEP20'),'mc_b_'),
+                    'c'=>achbotCheckoutChoiceMeta('TRC20',static fn()=>achbotCompose(achbotMessage('manual_payment.receipt_helpers.manual_crypto_options.u_s_d_t.1974a6095a'),'TRC20'),'mc_c_'),
+                    'e'=>achbotCheckoutChoiceMeta('ERC20',static fn()=>achbotCompose(achbotMessage('manual_payment.receipt_helpers.manual_crypto_options.u_s_d_t.1974a6095a'),'ERC20'),'mc_e_')]]],
         'manual_trx'=>$manual+['manual_configuration'=>'achbotManualTrxOptions','label'=>static fn()=>achbotMessage('manual_payment.receipt_helpers.manual_label.text.ea9faa7b63'),
             'checkout'=>['policy_since'=>1,'policy_default'=>'everyone','admin_order'=>70,'menu_order'=>31,'flags'=>['default'=>'manualUsdtState'],'group'=>'crypto',
                 'choices'=>['t'=>achbotCheckoutChoiceMeta('TRON',static fn()=>achbotMessage('manual_payment.receipt_helpers.manual_crypto_options.t_r_x__t_r_o_n.e3a2653517'),'mc_t_')]]],
