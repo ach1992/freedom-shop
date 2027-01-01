@@ -124,15 +124,13 @@ function achbotPromotionListView(mysqli $db,string $mode,int $after,?string $sea
     $q=achbotProviderStatement($db,$sql,$types,$params);$list=$q->get_result()->fetch_all(MYSQLI_ASSOC);$q->close();
     $more=count($list)>20;if ($more) array_pop($list);
     $keys=[];
-    foreach ($list as $row) {
-        $id=(int)$row['id'];$name=(string)($row['title']??$row['hash_id']);
-        $label=$segment?achbotPromotionEditorLabel('#'.$id.' '.$name,64):
-            achbotPromotionListLabel('#'.$id.' '.$name,achbotPromotionAdminHealth($db,$row,time()));
+    if ($segment) foreach ($list as $row) {
+        $id=(int)$row['id'];$label=achbotPromotionEditorLabel('#'.$id.' '.$row['title'],64);
         $keys[]=[achbotPromotionButton($label,
             'promoO_'.$mode.'_'.$id.'_'.$after.'_'.($token??($archived?'a':'n')))];
     }
     $prefix=$token!==null?'promoSearchPage_'.$token.'_':($archived?'promoArchive_':'promoList_').$mode.'_';
-    if ($more) $keys[]=[achbotPromotionButton(achbotMessage('payment.promotions.next'),$prefix.$id)];
+    if ($more) $keys[]=[achbotPromotionButton(achbotMessage('payment.promotions.next'),$prefix.$list[array_key_last($list)]['id'])];
     if ($after>0) $keys[]=[achbotPromotionButton(achbotMessage('payment.promotions.first'),$prefix.'0')];
     if ($segment) {
         if (!$archived) $keys[]=[achbotPromotionButton(achbotMessage('payment.customer_groups.create'),'promoEdit_segment_0_'.$after.'_'.($token??'n'))];
@@ -161,15 +159,8 @@ function achbotPromotionListView(mysqli $db,string $mode,int $after,?string $sea
             $keys[]=[achbotPromotionButton(achbotMessage('payment.campaigns.archive'),'promoArchive_campaign_0')];
         }
         $keys[]=[achbotPromotionButton(achbotMessage('payment.customer_groups.back'),$archived?'promoList_campaign_0':'promoHome')];
-        $title=achbotMessage($archived?'payment.campaigns.archive':'payment.promotions.campaigns');
-        if (!$archived) $title=\achbotCompose($title, "\n\n", achbotMessage('payment.campaigns.list_help'));
-        if (!$list) $title=\achbotCompose($title, "\n", achbotMessage($search!==null?'payment.campaigns.list_no_match':
-            ($after>0?'payment.campaigns.list_page_empty':($archived?'payment.campaigns.archive_empty':'payment.campaigns.list_empty'))));
-        if ($search!==null) {
-            $fixed=$title."\n".achbotMessageHtml('payment.promotions.search_results',['query'=>'']);
-            $title=\achbotCompose($title, "\n", achbotMessageHtml('payment.promotions.search_results',['query'=>achbotPromotionLiteralExcerpt($search,achbotPromotionMessageRoom($fixed))]));
-        }
-        return [$title,achbotPromotionKeyboard($keys)];
+        $blocks=achbotCampaignListBlocks($db,$list,$after,$search,$token,$archived);
+        return [\AchBot\Presentation\AdminRich\document($blocks),achbotPromotionKeyboard($keys)];
     }
     throw new LogicException('promotion_editor_kind');
 }
@@ -297,7 +288,7 @@ function achbotPromotionReportView(mysqli $db,array $e): array {
     $label=static fn(string $key)=>\AchBot\Presentation\AdminRich\label($key);
     $reportTitle=$coupon?achbotMessage('payment.coupons.report'):($campaign?achbotMessage('payment.campaigns.report'):
         $label($gift?'gift_report_title':($wallet?'wallet_report_title':'promotion_report_title')));
-    $blocks=[\AchBot\Presentation\AdminRich\reportHeading($reportTitle,' — '.$args['name'])];
+    $blocks=[\AchBot\Presentation\AdminRich\reportHeading($reportTitle,($campaign?' #'.$id:'').' — '.$args['name'])];
     if ($coupon||$gift) $blocks[]=\AchBot\Presentation\AdminRich\facts([
         [achbotMessage($gift?'payment.promotions.guide_gift_code':'payment.promotions.guide_code'),(string)$r['hash_id']],
         [achbotMessage('payment.promotions.title'),(string)$args['name']]
@@ -477,7 +468,10 @@ function achbotPromotionReturnView(mysqli $db,array $nav,int $actor,int $primary
 }
 $promoActor=(int)$from_id;$promoPrimary=(int)$admin;$promoCallback=isset($update->callback_query);$promoNow=time();
 if (!\AchBot\Telegram\Conversation\source($update,$promoActor,$promoCallback) ||
-    ($promoCallback && !\AchBot\Telegram\Conversation\verifiedCallback($update,$promoActor,(int)$message_id)) ||
+    // Only list navigation can originate in table cells. Mutating controls
+    // still require the exact original Inline keyboard.
+    ($promoCallback && !\AchBot\Telegram\Conversation\verifiedCallback($update,$promoActor,(int)$message_id,
+        preg_match('/\A(?:promoO_campaign_[1-9][0-9]*_[0-9]+_(?:a|n|[a-f0-9]{16})|promoSC_[a-f0-9]{16}_stage_open_[0-9]+)\z/D',$data)===1)) ||
     !achbotAdminCanFor($connection,$promoActor,$promoPrimary,'operations')) {
     achbotAdminDeny();return;
 }
@@ -782,7 +776,16 @@ try {
     if ($promoCallback && preg_match('/^promoAsk_(campaign|gift|topup|reward)_(archive|end)_([1-9][0-9]*)_([a-f0-9]{24})$/D',$data,$m)) {
         $id=achbotPromotionInputInt($m[3],1);
         $action='promoState_'.$m[2].'_'.$id.'_'.$m[4];
-        achbotPromotionEmit([achbotMessage($m[1]==='campaign'?($m[2]==='end'?'payment.campaigns.confirm_end':'payment.campaigns.confirm_archive'):(in_array($m[1],['gift','topup'],true)?'payment.promotions.wallet_confirm_permanent':'payment.promotions.confirm_permanent')),achbotPromotionKeyboard([
+        if ($m[1]==='campaign') {
+            $campaign=achbotPromotionAdminRule($connection,$id,'campaign');
+            if (!$campaign || !hash_equals(substr(achbotPromotionRuleRevision($campaign),0,24),$m[4]))
+                throw new DomainException('promotion_editor_stale');
+            $prompt=\achbotCompose(achbotMessageHtml($m[2]==='end'?'fsdisplay.end_title':'fsdisplay.archive_title',
+                ['name'=>$campaign['title']??$campaign['hash_id'],'id'=>$id]),"\n\n",
+                achbotMessage($m[2]==='end'?'payment.campaigns.confirm_end':'payment.campaigns.confirm_archive'));
+        } else $prompt=achbotMessage(in_array($m[1],['gift','topup'],true)?
+            'payment.promotions.wallet_confirm_permanent':'payment.promotions.confirm_permanent');
+        achbotPromotionEmit([$prompt,achbotPromotionKeyboard([
             [achbotPromotionButton(achbotMessage('payment.promotions.confirm'),$action)],
             [achbotPromotionButton(achbotMessage('legacy_buttons.back_button'),'promoView_'.$m[1].'_'.$id)]
         ])],true);return;

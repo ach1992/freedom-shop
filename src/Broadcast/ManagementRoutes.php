@@ -48,7 +48,7 @@ function achbotBroadcastDispatchRead(mysqli $db,int $id,bool $editEvidence=false
     $fields=$editEvidence?',e.id AS edit_id,e.state AS edit_state,
         e.ok_cnt AS edit_ok,e.fail_cnt AS edit_fail,e.unknown_markup_cnt AS edit_unknown':'';
     $join=$editEvidence?" LEFT JOIN bc_jobs e ON e.id=(SELECT MAX(j.id) FROM bc_jobs j WHERE j.broadcast_id=s.id AND j.action='edit')":'';
-    return achbotProviderRow($db,'SELECT s.*'.$fields.' FROM send_list s'.$join.' WHERE s.id=? AND s.state IN (1,2,3,4) AND NOT '.achbotBroadcastDiscardedDraftSql('s.'),'i',[$id]);
+    return achbotProviderRow($db,'SELECT s.*,UNIX_TIMESTAMP(s.created_at) AS created_epoch'.$fields.' FROM send_list s'.$join.' WHERE s.id=? AND s.state IN (1,2,3,4) AND NOT '.achbotBroadcastDiscardedDraftSql('s.'),'i',[$id]);
 }
 function achbotBroadcastDispatchContentBlocks(array $job): array {
     $blocks=[Rich\catalogParagraph(achbotMessage('broadcast.manage.dispatch_content_note'))];
@@ -63,15 +63,33 @@ function achbotBroadcastDispatchContentBlocks(array $job): array {
     }
     return $blocks;
 }
+function achbotBroadcastDispatchHeading(array $job): array {
+    $prefix=achbotMessage('fsdisplay.dispatch_id',['id'=>(int)$job['id']]).' — ';
+    return Rich\heading(achbotBroadcastRichTitle($job,$prefix,(string)($job['title']??'')===''?
+        achbotMessage('payment.promotions.draft_untitled'):$job['title']),1);
+}
 function achbotBroadcastDispatchDetail(mysqli $db,int $actor,?int $message,int $id,string $back): void {
     $job=achbotBroadcastDispatchRead($db,$id);
     if (!$job) throw new DomainException('broadcast_report_missing');
-    $blocks=[Rich\heading(achbotBroadcastRichTitle($job,'#'.$id.' — ',$job['title']?:achbotMessage('payment.promotions.draft_untitled')),1),
-        Rich\facts([[Rich\label('status'),stateFa((int)$job['state'])],
-            [Rich\label('type'),achbotBroadcastDispatchPurpose($job)],
-            [Rich\label('mode'),achbotBroadcastDispatchMode($job)],
-            [Rich\label('audience'),achbotBroadcastJobLabel($job)],
-            [Rich\label('date'),Rich\dateTime($job['occurrence_at']===null?(string)$job['created_at']:achbotAutomationDate((int)$job['occurrence_at']))]],'right'),
+    $snapshot=achbotBroadcastDraftSnapshot($job);
+    $facts=[[Rich\label('status'),stateFa((int)$job['state'])],
+        [Rich\label('type'),achbotBroadcastDispatchPurpose($job)],
+        [Rich\label('mode'),achbotBroadcastDispatchMode($job)],
+        [Rich\label('audience'),$snapshot===null?achbotBroadcastJobLabel($job):achbotBroadcastAudienceDisplay($snapshot)]];
+    if ($job['occurrence_at']!==null) {
+        $facts[]=[achbotMessage('fsdisplay.dispatch_rule'),(string)$job['automation_id']];
+        $facts[]=[achbotMessage('fsdisplay.dispatch_scheduled'),Rich\dateTime(achbotAutomationDate((int)$job['occurrence_at'],true))];
+    }
+    // created_at is a SQL TIMESTAMP. Render its epoch independent of the
+    // connection time zone, never as proof of actual delivery.
+    $facts[]=[achbotMessage('fsdisplay.dispatch_created'),Rich\dateTime(achbotAutomationDate((int)$job['created_epoch'],true))];
+    $seen=$snapshot['observations']??null;
+    if (isset($seen['matched'],$seen['excluded'],$seen['unknown'])) {
+        $facts[]=[achbotMessage('fsdisplay.dispatch_match'),number_format($seen['matched'])];
+        $facts[]=[achbotMessage('fsdisplay.dispatch_excluded'),number_format($seen['excluded'])];
+        $facts[]=[achbotMessage('fsdisplay.dispatch_uncertain'),number_format($seen['unknown'])];
+    }
+    $blocks=[achbotBroadcastDispatchHeading($job),Rich\facts($facts,'right'),
         ...achbotBroadcastOutcomeBlocks(achbotBroadcastOutcomeCounts($db,$id))];
     $messages=achbotBroadcastMessageManagementCounts($db,$id);
     $management=achbotBroadcastHistoryManagementState($db,$id);
@@ -87,7 +105,6 @@ function achbotBroadcastDispatchDetail(mysqli $db,int $actor,?int $message,int $
     if ($cleanup!==null) $blocks[]=Rich\paragraph(Rich\catalogLiteral(achbotBroadcastCleanupStatusText($cleanup)));
     $rows=[achbotBroadcastCleanupButton(achbotMessage('broadcast.auto.refresh_status'),'broadcastDispatch_'.$id)];
     if (achbotBroadcastDispatchContentAvailable($job)) $rows[]=achbotBroadcastCleanupButton(achbotMessage('broadcast.manage.view_content'),'broadcastViewContent_'.$id);
-    $snapshot=achbotBroadcastDraftSnapshot($job);
     if (($snapshot['kind']??null)==='campaign_stage') $rows[]=achbotBroadcastCleanupButton(achbotMessage('payment.campaigns.view'),'promoView_campaign_'.$snapshot['campaign_id']);
     else $rows[]=achbotBroadcastCleanupButton(achbotMessage('payment.promotions.copy_to_draft'),'broadcastCopyDispatch_'.$id.'_'.achbotBroadcastCopyFingerprint($job));
     if (in_array((int)$job['state'],[1,2],true))
@@ -129,12 +146,12 @@ function achbotBroadcastDispatchList(mysqli $db,int $actor,?int $message,string 
     if ($query!=='') $blocks[]=Rich\catalogParagraph(achbotMessage('payment.promotions.search_results',['query'=>$query]));
     $rows=[];$facts=[];
     foreach ($items as $job) {
-        $name='#'.$job['id'].' — '.($job['title']?:achbotMessage('payment.promotions.draft_untitled'));
+        $title=achbotBroadcastRichTitle($job,'#'.$job['id'].' — ',(string)($job['title']??'')===''?
+            achbotMessage('payment.promotions.draft_untitled'):$job['title']);
         $facts[]=[stateFa((int)$job['state']),achbotBroadcastDispatchPurpose($job)."\n".achbotBroadcastDispatchMode($job),
-            achbotBroadcastRichTitle($job,'#'.$job['id'].' — ',$job['title']?:achbotMessage('payment.promotions.draft_untitled'))];
-        $rows[]=achbotBroadcastCleanupButton(mb_strimwidth($name,0,64,'…','UTF-8'),'broadcastDispatch_'.$job['id'].'_'.($scope==='current'?'c':'h').$page);
+            Rich\itemButton($title,'broadcastDispatch_'.$job['id'].'_'.($scope==='current'?'c':'h').$page)];
     }
-    if ($facts) $blocks[]=Rich\table([Rich\label('status'),Rich\label('type'),Rich\label('title')],$facts,['center','right','right']);
+    if ($facts) $blocks[]=Rich\table([Rich\label('status'),Rich\label('type'),Rich\label('title')],$facts);
     else $blocks[]=Rich\catalogParagraph(achbotMessage($query===''?'broadcast.auto.empty':'broadcast.manage.no_match'));
     if ($page>0) $rows[]=achbotBroadcastCleanupButton(achbotMessage('purchase.catalogue.previous_page'),$prefix.($page-1));
     if (($page+1)*10<$count) $rows[]=achbotBroadcastCleanupButton(achbotMessage('purchase.catalogue.next_page'),$prefix.($page+1));
@@ -145,10 +162,12 @@ function achbotBroadcastDispatchList(mysqli $db,int $actor,?int $message,string 
     $rows[]=achbotBroadcastCleanupButton(achbotMessage('legacy_buttons.back_button'),achbotBroadcastRootAction($db,$actor));
     achbotBroadcastCleanupEmit($actor,$message,Rich\document($blocks),$rows);
 }
-function achbotAdReportView(mysqli $db,int $actor,?int $message,int $id,string $back): void {
+function achbotAdReportView(mysqli $db,int $actor,?int $message,array $job,string $back): void {
+    $id=(int)$job['id'];
     $report=achbotAdReport($db,$id);
     $label=static fn(string $key)=>Rich\label($key);
-    $blocks=[Rich\heading(achbotMessage('broadcast.auto.report'),1),...achbotBroadcastOutcomeBlocks($report['outcome'])];
+    $blocks=[Rich\heading(achbotMessage('broadcast.auto.report'),1),achbotBroadcastDispatchHeading($job),
+        ...achbotBroadcastOutcomeBlocks($report['outcome'])];
     if (!$report['measurable']) $blocks[]=Rich\catalogParagraph(achbotMessage('broadcast.auto.unmeasurable'));
     else {
         $c=$report['conversion'];
@@ -163,7 +182,8 @@ function achbotAdReportView(mysqli $db,int $actor,?int $message,int $id,string $
         $blocks[]=Rich\heading($label('execution'));
         $facts=[];
         foreach (['admitted'=>'admitted','funded'=>'funded','unique_funded'=>'unique_funded','paid_orders'=>'paid_operations',
-            'zero_orders'=>'zero_operations','completed'=>'completed','unique_completed'=>'unique_completed'] as $name=>$key)
+            'zero_orders'=>'zero_operations','completed'=>'completed','unique_completed'=>'unique_completed',
+            'recorded'=>'recorded','acknowledged'=>'acknowledged'] as $name=>$key)
             $facts[]=[$label($name),number_format($c[$key])];
         $blocks[]=Rich\facts($facts,'right');
         $blocks[]=Rich\heading($label('financial'));
@@ -192,7 +212,10 @@ function achbotBroadcastManagementHandle(mysqli $db,int $actor,int $primary,arra
     $route=$cb&&is_string($action)&&preg_match('/^(?:broadcastHistory_|broadcastCurrent_|broadcastDispatch_|broadcastOutcome_|broadcastList(?:Search|Reset)_|broadcastViewContent_|broadcastRuleContent_)/D',$action);
     if (!$input&&!$route&&!$dispatchAction) return false;
     $frame=\AchBot\Telegram\Conversation\source($update,$actor,$cb);
-    if (!$frame || ($cb&&!\AchBot\Telegram\Conversation\verifiedCallback($update,$actor,$frame->message_id)) ||
+    // A list row can open its own detail. No mutating action accepts
+    // Rich body proof, which may survive markup-only retirement.
+    $item=$route && preg_match('/^broadcastDispatch_[1-9][0-9]*_[ch][0-9]+$/D',$action)===1;
+    if (!$frame || ($cb&&!\AchBot\Telegram\Conversation\verifiedCallback($update,$actor,$frame->message_id,$item)) ||
         !achbotAdminCanFor($db,$actor,$primary,'operations')) return true;
     if (!\AchBot\Telegram\Conversation\editorAcceptsUpdate($cached,$actor,$update)) return true;
     $message=$cb?$frame->message_id:null;$origin=achbotBroadcastListOrigin($cached);
@@ -269,9 +292,9 @@ function achbotBroadcastManagementHandle(mysqli $db,int $actor,int $primary,arra
             ],$message);
         } elseif (preg_match('/^broadcastAutoStopAsk_([1-9][0-9]*)$/D',$action,$m)) {
             $id=(int)$m[1];
-            $job=achbotProviderRow($db,'SELECT state,automation_id FROM send_list WHERE id=?','i',[$id]);
+            $job=achbotProviderRow($db,'SELECT id,state,title FROM send_list WHERE id=?','i',[$id]);
             if (!$job || !in_array((int)$job['state'],[1,2],true)) throw new DomainException('automation_state_stale');
-            achbotBroadcastCleanupEmit($actor,$message,achbotMessage('broadcast.auto.confirm_stop'),[
+            achbotBroadcastCleanupEmit($actor,$message,achbotBroadcastConfirmText($job,achbotMessage('broadcast.auto.confirm_stop')),[
                 achbotBroadcastCleanupButton(achbotMessage('broadcast.auto.confirm_transition'),'broadcastAutoStop_'.$id),
                 achbotBroadcastCleanupButton(achbotMessage('legacy_buttons.back_button'),'broadcastDispatch_'.$id)]);
         } elseif (preg_match('/^broadcastAutoStop_([1-9][0-9]*)$/D',$action,$m)) {
@@ -279,8 +302,9 @@ function achbotBroadcastManagementHandle(mysqli $db,int $actor,int $primary,arra
             achbotAutomationTransition($db,$actor,$primary,$cached,$update,static fn(mysqli $db)=>achbotBroadcastCancelLocked($db,$actor,$primary,$id));
             achbotBroadcastDispatchDetail($db,$actor,$message,$id,achbotBroadcastDispatchBack($db,$actor,$id));
         } elseif (preg_match('/^broadcastAdReport_([1-9][0-9]*)_(h[0-9]+|r[1-9][0-9]*(?:_[0-9]+)?)$/D',$action,$m)) {
-            if (!achbotBroadcastDispatchRead($db,(int)$m[1])) throw new DomainException('broadcast_report_missing');
-            achbotAdReportView($db,$actor,$message,(int)$m[1],'broadcastDispatch_'.$m[1]);
+            $job=achbotBroadcastDispatchRead($db,(int)$m[1]);
+            if (!$job) throw new DomainException('broadcast_report_missing');
+            achbotAdReportView($db,$actor,$message,$job,'broadcastDispatch_'.$m[1]);
         } elseif ($dispatchAction) throw new DomainException('broadcast_draft_stale');
     } catch (Throwable $e) {
         if ($dispatchAction) {

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import database_fixture as owned
 from catalog_fixture import message as catalog_message
-from rich_presentation_fixture import visible_body
+from rich_presentation_fixture import visible_body, table_buttons, rich_text
 
 ROOT = Path(__file__).resolve().parents[1]
 DB = owned.DBS[1]
@@ -261,6 +261,7 @@ def check_action_progress_routes(sql, run, events, trace):
         ','.join(f"({jid},{8 if jid<200 else 9 if jid==201 else 999},'{actions[(jid-101)%4]}',"
                  f"{state},{2**64-1 if jid==122 else jid},{jid-100},2)"
                  for jid,state in states.items()))
+    sql("UPDATE bc_jobs SET unknown_markup_cnt=1 WHERE id=120")
     before=sql("SELECT * FROM bc_jobs ORDER BY id")
     before_broadcast=sql("SELECT * FROM send_list ORDER BY id")
     reports={}
@@ -293,10 +294,21 @@ def check_action_progress_routes(sql, run, events, trace):
         if any(jid<200 for jid in ids):
             assert 'Fixture &lt;tag&gt; &amp; title' in body and 'Fixture <tag>' not in body,payload
         if 122 in ids:
-            assert '18446744073709551615' in body,payload
+            assert 'شناسهٔ آخرین ردیف رزروشده برای پردازش: 18446744073709551615' in body,payload
+        if 120 in ids:
+            assert 'موفق: 20 | ناموفق یا تأییدنشده: 2' in body,payload
+            assert 'از موارد ناموفق یا تأییدنشده، 1 پیام' in body,payload
         reports[callback]=payload
     assert sql("SELECT * FROM bc_jobs ORDER BY id")==before
     assert sql("SELECT * FROM send_list ORDER BY id")==before_broadcast
+    # A full page of valid upper-bound titles must retain every row in one
+    # native message, with exactly the same cancellation and paging actions.
+    sql("UPDATE send_list SET title=REPEAT('ت',255) WHERE id=8")
+    trace.write_text('')
+    run('jobsStatusBid_8_0')
+    page=events()[0]['payload']
+    assert isinstance(page['text'],dict) and visible_body(page['text']).count('ت'*255)==10,page
+    assert page['reply_markup']==reports['jobsStatusBid_8_0']['reply_markup']
     return reports
 
 
@@ -1229,9 +1241,9 @@ def main():
         sql("INSERT INTO setting(type,value) SELECT 'PAYMENT_KEYS','{}' WHERE NOT EXISTS (SELECT 1 FROM setting WHERE type='PAYMENT_KEYS')")
         sql("UPDATE users SET step='none',temp=NULL WHERE userid=9001")
         mgmt=work/'broadcast-management.php';write_route_driver(mgmt)
-        def management(callback,update_id):
+        def management(callback,update_id,**kw):
             result=subprocess.run(['php',str(mgmt),str(ROOT),str(work/'mysql.sock'),DB,
-                json.dumps(dict(op='broadcast',actor=9001,callback=callback,update_id=update_id,sent_id=900001))],
+                json.dumps(dict(op='broadcast',actor=9001,callback=callback,update_id=update_id,sent_id=900001,**kw))],
                 env=env,text=True,capture_output=True,timeout=25)
             assert result.returncode==0 and not result.stderr,(result.stdout,result.stderr)
             out=json.loads(result.stdout)
@@ -1269,10 +1281,14 @@ def main():
         original=outcomes()
         # The dispatch report belongs to management, not a rule lifecycle.
         # Exercise the actual registered action and exact Back projection.
-        _,detail=inspect_dispatch('broadcastDispatch_8')
+        body,detail=inspect_dispatch('broadcastDispatch_8')
+        assert 'ارسال #8' in body and 'Fixture 8' in body,body
+        assert catalog_message('fsdisplay.dispatch_created') in body and catalog_message('fsdisplay.dispatch_scheduled') not in body,body
         callbacks=[b['callback_data'] for row in json.loads(detail['reply_markup'])['inline_keyboard'] for b in row]
         assert 'broadcastAdReport_8_h0' in callbacks,detail
         body,report=inspect_dispatch('broadcastAdReport_8_h0')
+        assert 'ارسال #8' in body and 'Fixture 8' in body,body
+        assert catalog_message('admin_rich.recorded')+': 0' in body and catalog_message('admin_rich.acknowledged')+': 0' in body,body
         assert catalog_message('admin_rich.tracked_ack')+': 3' in body,body
         assert catalog_message('admin_rich.unique_entry')+': 0' in body,body
         callbacks=[b['callback_data'] for row in json.loads(report['reply_markup'])['inline_keyboard'] for b in row]
@@ -1322,6 +1338,8 @@ def main():
                 assert catalog_message('broadcast.routes.cleanup_management_'+phase) in body,body
             assert outcomes()==original
             assert sql('CHECKSUM TABLE broadcast_ad_entries,broadcast_ad_attributions,pays,wallet_entries')==attribution
+        body,_=inspect_dispatch('broadcastAutoStopAsk_9')
+        assert 'ارسال #9' in body and 'Fixture 9' in body and catalog_message('broadcast.auto.confirm_stop') in body,body
         body,_=inspect_dispatch('broadcastDispatch_9')
         assert '#322' in body and 'Shared title fixture' in body and '#321' not in body,body
         check_counts(3,1)
@@ -1418,12 +1436,12 @@ def main():
                 assert cursor()==str(ids[-1]) and flags()==['0\t0','1\t0','1\t0']
                 cases.append('message_action_unsigned_kill_recovery_no_replay_'+label)
         # Both actual admin progress routes must preserve the same exact
-        # unsigned decimal identity in the existing approved wording.
+        # unsigned decimal identity with the claim cursor explicitly labelled.
         for callback in ('jobsStatus_0','jobsStatusBid_8_0'):
             trace.write_text('')
             run(callback)
             assert len(events())==1 and events()[0]['method']=='sendMessage'
-            assert 'پردازش:18446744073709551615' in events()[0]['payload']['text'],events()
+            assert 'شناسهٔ آخرین ردیف رزروشده برای پردازش: 18446744073709551615' in events()[0]['payload']['text'],events()
         cases.append('message_action_unsigned_progress_routes_preserve_exact_identity')
         progress_reports=check_action_progress_routes(sql,run,events,trace)
         cases.append('message_action_progress_scope_navigation_escaping_and_readonly')
@@ -1435,11 +1453,13 @@ def main():
         sql("UPDATE users SET step='none',temp=NULL WHERE userid=9001")
         p=management('broadcastHistory_0',700001);rows=json.loads(p['reply_markup'])['inline_keyboard']
         assert all(b['callback_data']!='pmNoop' for row in rows for b in row),p
-        assert any(b['callback_data']=='broadcastDispatch_30_h0' and 'Named <fixture> & item' in b['text'] for row in rows for b in row),p
+        assert all(b['callback_data']!='broadcastDispatch_30_h0' for row in rows for b in row),p
+        assert any(b['callback_data']=='broadcastDispatch_30_h0' and 'Named <fixture> & item' in rich_text(b['text'])
+                   for b in table_buttons(p['text'])),p
         body=visible_body(p['text'])
         assert isinstance(p['text'],dict) and 'Named <fixture> & item' in body and '#30' in body,p
         assert any(b['callback_data']=='jobsStatus_0' for row in rows for b in row),p
-        p=management('broadcastDispatch_30_h0',700002);rows=json.loads(p['reply_markup'])['inline_keyboard']
+        p=management('broadcastDispatch_30_h0',700002,unproven_button=True,callback_rich=p['text']);rows=json.loads(p['reply_markup'])['inline_keyboard']
         assert any(b['callback_data']=='pinManageSelect_30' for row in rows for b in row),p
         body=visible_body(p['text'])
         assert 'پین‌شده: 1' in body and 'حذف‌شده: 1' in body,body

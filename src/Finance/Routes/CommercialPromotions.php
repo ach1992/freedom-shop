@@ -47,6 +47,8 @@ function achbotCommercialPreviewFacts(mysqli $db,int $actor,int $primary,array $
         achbotPromotionPreviewSections($db,$e['draft'],$facts['candidate'],$facts,$now,
             $resume?achbotPromotionStatusLabel(achbotPromotionAdminStatus($facts['candidate'],$now)):
                 achbotMessage($e['draft']['mode']==='coupon' && $e['draft']['id']===null?'payment.coupons.creation_status':'payment.promotions.guide_draft_status'),true);
+    if ($resume && $e['draft']['mode']==='campaign' && achbotPromotionAdminStatus($facts['candidate'],$now)==='ended')
+        $sections[0]['lines'][]=achbotMessage('fsdisplay.expired_resume');
     $trialAudience=null;
     if (!empty($facts['config']['trial']['offer_id']) && empty($e['draft']['stage_only'])) {
         $id=$facts['config']['trial']['offer_id'];
@@ -70,9 +72,10 @@ function achbotCommercialPreviewFacts(mysqli $db,int $actor,int $primary,array $
             // The displayed estimates belong to the original preview. The
             // activation-relative definition is resolved again at approval.
             $stageTimes[$key]=$measure?['start'=>$start,'relative'=>$relative,'elapsed'=>$start<$now,
+                'past_grace'=>$now>$start+$item['config']['grace_seconds'],
                 'after_end'=>$end!==null && $start>=(int)$end]:($e['preview']['stage_times'][$key]??throw new DomainException('promotion_preview_stale'));
         }
-        array_push($sections,...achbotCampaignStagePreviewSections($db,$facts['stage_plan'],$e['draft'],$now,$stageCounts,$stageTimes));
+        array_push($sections,...achbotCampaignStagePreviewSections($db,$facts['stage_plan'],$e['draft'],$now,$stageCounts,$stageTimes,$facts['candidate']));
         foreach ($facts['stage_plan']['items'] as $item) if (!$item['terminal']) $jobs[]=$item['job'];
     }
     $pages=achbotPromotionRichPreviewPages($sections);

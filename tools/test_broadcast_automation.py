@@ -7,6 +7,7 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import database_fixture as owned
+from rich_presentation_fixture import visible_body
 
 ROOT=Path(__file__).resolve().parents[1]
 DB=owned.NAMES[1]
@@ -55,6 +56,13 @@ try {
         'manage'=>locked($db,fn()=>achbotBroadcastQueueActionLocked($db,$actor,$primary,$id,$spec['action'],$spec['input']??null,$spec['html']??null)),
         'draft_preview'=>fixtureBroadcastPrepare($db,$actor,$primary,$id,$spec['purpose']??'marketing'),
         'review'=>achbotAutomationReviewFacts($db,$actor,$primary,$id,$now,false),
+        'review_display'=>(function() use($db,$actor,$primary,$id,$now,$root) {
+            require_once $root.'/src/Presentation/Labels.php';
+            require_once $root.'/src/Broadcast/AutomationRoutes.php';
+            function groupFa($g) {return \AchBot\Presentation\Labels\audience($g);}
+            $facts=achbotAutomationReviewFacts($db,$actor,$primary,$id,$now,false);
+            return achbotAutomationApprovalBody($facts);
+        })(),
         'reapprove'=>locked($db,function() use($db,$actor,$primary,$id,$spec,$now) {
             achbotAutomationReapproveLocked($db,$actor,$primary,$id,$spec['token'],$now);return true;
         }),
@@ -169,6 +177,9 @@ def main():
         assert len(ids(i))==2
         assert sql(f'SELECT skipped_occurrences FROM broadcast_automations WHERE id={i}')=='7'
         assert transition(i,'pause') is True
+        body=visible_body(call('review_display',id=i,now=t+900))
+        assert f'قانون ارسال #{i}' in body and 'رضایت' in body and '15 ثانیه' in body,body
+        assert 'نوبت‌های منقضی' in body and 'غیرفعال کردن تبلیغات' not in body,body
         cases.append('recurrence_grace_pause_resume_latest_slot_only')
         # Exact current named condition. One per observed continuous true
         # episode, regardless of a deleted historical message.
@@ -615,6 +626,8 @@ def verify_service_modes():
         sql(f"UPDATE send_list SET button_definition=NULL WHERE id={template}")
         re=call('review',id=service_rule,now=t-480)
         assert re['count']==4 and re['job']['delivery_purpose']=='service',re
+        body=visible_body(call('review_display',id=service_rule,now=t-480))
+        assert f'قانون ارسال #{service_rule}' in body and 'رضایت' not in body and 'غیرفعال کردن تبلیغات' in body,body
         assert call('reapprove',id=service_rule,token=re['token'],now=t-480) is True
         assert transition(service_rule,'pause') is True
         editor=call('working_stage',id=service_rule,revision=revision(service_rule))

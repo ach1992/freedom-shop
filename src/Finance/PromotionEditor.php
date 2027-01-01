@@ -702,6 +702,8 @@ function achbotPromotionCurrentRuleQuota(array $row,int $now): string {
 function achbotPromotionSample(mysqli $db,array $row,array $config,int $now): string {
     $terms=achbotPromotionTerms($row,$now);
     if ($terms===null) throw new DomainException('promotion_policy_invalid');
+    if ($terms['mode']==='campaign' && isset($config['trial']) && !achbotPromotionHasCheckoutBenefit($terms['amount'],$config))
+        return achbotMessage('fsdisplay.trial_only');
     if (achbotBenefitPatternHistory($config)!==null) return achbotMessage('payment.promotions.pattern_history_sample');
     if ($terms['mode']==='reward') {
         $base=['price'=>max(100000,$terms['min']),'quantity'=>1,'days'=>30,'volume'=>10];
@@ -947,17 +949,29 @@ function achbotPromotionPreviewSections(mysqli $db,array $draft,?array $row,arra
                     $v.=achbotMessage('labels.currency_toman_suffix');
                 if ($commercial && in_array($field,['title','publictitle','publicdescription'],true))
                     $lines[]=achbotPromotionDisplayField($d,$field,$v,$label.': ');
-                elseif (($savedCampaignFacts!==null||$coupon) && $key!=='copy') $scalarFacts[]=[$label,$v];
+                elseif (($savedCampaignFacts!==null||$coupon) && $key!=='copy') {
+                    $scalarFacts[]=[$label,$v];
+                    if ($mode==='campaign' && $field==='remaining' && $d['id']!==null) {
+                        $quota=achbotDiscountQuotaFacts($db,$d['id']);
+                        if ($quota!==null) array_push($scalarFacts,...achbotCampaignReservationFacts($quota));
+                    }
+                }
                 else $lines[]=$label.': '.$v;
             }
         }
-        if ($key==='benefits' && isset($d['config']['trial']))
-            $lines[]=\achbotCompose(achbotMessage('trial_admin.menu'), ' — ', achbotCampaignTrialLabel($d['config']['trial']));
+        if ($mode==='campaign' && $key==='schedule') $lines[]=achbotMessage('fsdisplay.time_basis');
         if ($key==='scope' && array_intersect($fs,['servers','plans','categories']))
             $lines[]=achbotMessage('phone_admin.scope_and');
         if ($scalarFacts) $sections[]=achbotPromotionSavedFactSection($heading,$scalarFacts,$lines);
         elseif ($lines) $sections[]=['heading'=>$heading,'lines'=>$lines];
         if ($key==='benefits'&&isset($d['config']['benefit_pattern'])) $sections[]=achbotBenefitPatternPreviewSection($d['config']['benefit_pattern']);
+        if ($key==='benefits' && isset($d['config']['trial'])) {
+            require_once __DIR__.'/CampaignTrialReview.php';
+            $trial=$d['config']['trial'];
+            $sections[]=['heading'=>achbotMessage('trial_admin.menu'),'lines'=>achbotCampaignTrialReview($db,
+                ['offer_id'=>$trial['offer_id'],'offer_round'=>$trial['round']??null],$now,null,
+                isset($d['relative_duration'])?null:$d['end'],$d['start']?:null)];
+        }
     }
     if ($mode==='segment') {
         if (isset($facts['dependencies']))
@@ -1141,7 +1155,7 @@ function achbotPromotionDetailSnapshot(mysqli $db,string $mode,int $id,int $page
         }
         $draftTitle=(string)($r['title']??$r['hash_id']);
         $savedCampaignFacts=in_array($mode,['campaign','coupon','gift','topup','reward'],true)?[
-            [achbotMessage('payment.promotions.title'),achbotPromotionDisplayField(['id'=>$id,'code'=>$r['hash_id']??null],'title',$draftTitle)],
+            [achbotMessage($mode==='campaign'?'fsdisplay.internal':'payment.promotions.title'),achbotPromotionDisplayField(['id'=>$id,'code'=>$r['hash_id']??null],'title',$draftTitle)],
             [\AchBot\Presentation\AdminRich\label('id'),'#'.$id],
             [\AchBot\Presentation\AdminRich\label('status'),$health]
         ]:null;
@@ -1161,6 +1175,11 @@ function achbotPromotionDetailSnapshot(mysqli $db,string $mode,int $id,int $page
                 $count=$preview['count_available']?($tag===null?$preview['count']:$capturedCount):null;
                 $preview['count']=$count;$identity=$preview['identity'];
                 $sections=achbotPromotionPreviewSections($db,$draft,$r,$preview,$now,achbotPromotionPreviewLiteral($body),savedCampaignFacts:$savedCampaignFacts);
+                if ($mode==='campaign') {
+                    if ($postEnd) $sections[0]['items'][]=['intro'=>[],'lines'=>[achbotMessage('fsdisplay.after_sales')]];
+                    elseif ($stageCount>0 && (int)$r['is_active'] && in_array($status,['active','scheduled'],true))
+                        $sections[0]['items'][]=['intro'=>[],'lines'=>[achbotMessage('fsdisplay.campaign_pause_scope')]];
+                }
                 if ($mode==='coupon') {
                     $quota=achbotDiscountQuotaFacts($db,$id);
                     if ($quota!==null) {

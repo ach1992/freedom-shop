@@ -1,5 +1,8 @@
 <?php
 declare(strict_types=1);
+use AchBot\Presentation\AdminRich as Rich;
+use AchBot\Telegram\Presentation\Authored;
+use AchBot\Telegram\Presentation\RichLabel;
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
 require_once __DIR__.'/../../messages/loader.php';
 
@@ -123,4 +126,67 @@ function achbotPromotionDurationLabel(int $seconds): string {
         if ($value>0) $parts[]=achbotMessage(match($scale){86400=>'payment.promotions.duration_days',3600=>'payment.promotions.duration_hours',60=>'payment.promotions.duration_minutes',default=>'payment.promotions.rich_seconds'},['value'=>number_format($value)]);
     }
     return $parts?implode(achbotMessage('payment.promotions.guide_separator'),$parts):achbotMessage('payment.promotions.rich_seconds',['value'=>'0']);
+}
+
+function achbotCampaignReservationFacts(array $quota): array {
+    return [
+        [achbotMessage('payment.campaigns.quota_reserved'),number_format($quota['held'])],
+        [achbotMessage('payment.campaigns.quota_available'),$quota['available']===-1?
+            achbotMessage('payment.promotions.none'):number_format($quota['available'])]
+    ];
+}
+
+/** The column describes configured benefits, never a checkout quote. */
+function achbotCampaignListBenefit(?array $terms): array {
+    if ($terms===null) return [achbotMessage('payment.promotions.guide_unset'),false];
+    $config=$terms['config'];$parts=[];
+    if (isset($config['benefit_pattern'])) $parts[]=achbotMessage('payment.promotions.benefit_pattern');
+    else {
+        if ($terms['amount']>0) $parts[]=number_format($terms['amount']).($terms['type']==='percent'?'%':achbotMessage('labels.currency_toman_suffix'));
+        if (isset($config['volume'])) $parts[]=achbotMessage('fsdisplay.gift_volume');
+        if (isset($config['days'])) $parts[]=achbotMessage('fsdisplay.gift_days');
+    }
+    if (isset($config['trial'])) $parts[]=achbotMessage('fsdisplay.trial');
+    return [implode("\n",$parts),count($parts)===1 && $terms['amount']>0 && !isset($config['benefit_pattern'])];
+}
+
+function achbotCampaignListBlocks(mysqli $db,array $list,int $after,?string $search,?string $token,bool $archived): array {
+    $blocks=[Rich\heading(achbotMessage($archived?'payment.campaigns.archive':'payment.promotions.campaigns'),1)];
+    if (!$archived) $blocks[]=Rich\catalogParagraph(achbotMessage('payment.campaigns.list_help'));
+    if ($search!==null) $blocks[]=Rich\catalogParagraph(achbotMessage('payment.promotions.search_results',['query'=>$search]));
+    if (!$list) {
+        $blocks[]=Rich\paragraph(achbotMessage($search!==null?'payment.campaigns.list_no_match':
+            ($after>0?'payment.campaigns.list_page_empty':($archived?'payment.campaigns.archive_empty':'payment.campaigns.list_empty'))));
+        if (!$archived && $search===null && $after===0) $blocks[]=Rich\paragraph(achbotMessage('fsdisplay.list_first'));
+        return $blocks;
+    }
+    $rows=[];$discounts=true;$now=time();
+    foreach ($list as $row) {
+        $id=(int)$row['id'];
+        $health=achbotPromotionAdminHealth($db,$row,$now);
+        $label=$health['state']==='ended'?achbotMessage('fsdisplay.ended'):achbotPromotionHealthLabel($health);
+        $status=achbotMessage(match($health['state']) {
+            'active'=>'fsdisplay.state_active',
+            'paused'=>'fsdisplay.state_paused',
+            'ended'=>'fsdisplay.state_ended',
+            'draft'=>'fsdisplay.state_draft',
+            'archived'=>'fsdisplay.state_archived',
+            'scheduled'=>'fsdisplay.state_scheduled'
+        },['label'=>$label]);
+        [$benefit,$onlyMoney]=achbotCampaignListBenefit(achbotPromotionTerms($row,$now));
+        $discounts=$discounts && $onlyMoney;
+        $end=$row['ends_at']===null?null:(int)$row['ends_at'];
+        if ((int)$row['expire_date']>0) $end=min($end??PHP_INT_MAX,(int)$row['expire_date']);
+        $date=achbotPromotionEditorValue(['end'=>$end],'end');
+        if ($end!==null) $date="\u{200E}".str_replace("\n","\u{200E}\n\u{200E}",Rich\dateTime($date))."\u{200E}";
+        $name=isset($row['title'])?Authored::display($row['title'],Authored::get('promotion',$id),'#'.$id.' '):
+            '#'.$id.' '.$row['hash_id'];
+        $action='promoO_campaign_'.$id.'_'.$after.'_'.($token??($archived?'a':'n'));
+        $rows[]=[$date,$benefit,RichLabel::catalog($status),Rich\itemButton($name,$action)];
+    }
+    $blocks[]=Rich\table([achbotMessage('fsdisplay.deadline'),achbotMessage($discounts?'fsdisplay.discount':'fsdisplay.benefits'),
+        Rich\label('status'),achbotMessage('fsdisplay.campaign')],$rows);
+    $blocks[]=Rich\catalogParagraph(achbotMessage('fsdisplay.time_basis'));
+    $blocks[]=Rich\catalogParagraph(achbotMessage('fsdisplay.list_open'));
+    return $blocks;
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Campaign stages share the native draft, automation and recipient owners.
 All DB effects are on private socket-only synthetic fixtures; no transport."""
-from rich_presentation_fixture import promotion_section_group
+from rich_presentation_fixture import promotion_section_group, table_buttons
 from catalog_fixture import message
 import argparse
 import json
@@ -34,6 +34,17 @@ try {
             $m=require $root.'/tools/fixtures/migration_v0_19_0.php';$before=$m['inspect']($db);
             if (!empty($s['apply'])) {$m['apply']($db);return [$before,$m['inspect']($db),$m['rollbackCompatible']($db)];}
             return $before;
+        })(),
+        'review_sections'=>(function() use($db,$root,$s,$now) {
+            require_once $root.'/src/Broadcast/ComposerRoutes.php';
+            $stage=$s['stage'];$key=$stage['key'];
+            $item=['stage'=>$stage,'position'=>0,'terminal'=>$s['terminal'],
+                'record'=>['rule'=>['state'=>'finished']],'snapshot'=>['stage_references'=>[]]];
+            $times=[$key=>['start'=>$stage['timing']['value'],'relative'=>false,'after_end'=>false,
+                'past_grace'=>$s['past_grace']??false,'elapsed'=>$s['elapsed']??false]];
+            $sections=achbotCampaignStagePreviewSections($db,['items'=>[$item],'removals'=>[]],
+                ['id'=>7,'start'=>$now,'stages'=>[$stage]],$now,[$key=>null],$times,['starts_at'=>$now,'ends_at'=>$now+240]);
+            return achbotPromotionRichPreviewPages($sections);
         })(),
         'title_owners'=>(function() use($db,$root) {
             require_once $root.'/src/Finance/PromotionEditor.php';
@@ -175,6 +186,36 @@ def verify_campaign_stages():
         def campaign(stages,title='Campaign fixture',start=t+60,end=t+240):
             d=call('new');d.update(title=title,type='percent',amount=10,start=start,end=end,remaining=8,stages=stages)
             return d
+        # Stage review shows the source and actual condition targets, not just their size.
+        review=stage('Window fixture',anchor='absolute',value=t+60,grace=0)
+        review['conditions']={'kind':'all','conditions':[
+            {'kind':'users','ids':list(range(9020,9032))},
+            {'kind':'trial_claimed','offer_id':17,'round':2,'negated':True}]}
+        def review_text(terminal=False,**flags):
+            pages=call('review_sections',stage=review,terminal=terminal,**flags)
+            assert isinstance(pages,list),pages
+            return json.dumps(pages,ensure_ascii=False)
+        rendered=review_text(True)
+        assert all(str(i) in rendered for i in range(9020,9032)),rendered
+        assert message('fsdisplay.stage_trial_unclaimed',id=17,round=2) in rendered,rendered
+        assert message('fsdisplay.stage_terminal') in rendered and message('payment.campaigns.stage_count_pending') not in rendered
+        assert message('fsdisplay.no_grace') in rendered and rendered.count('2023-11-15 01:44')==1,rendered
+        assert message('fsdisplay.stage_elapsed') in review_text(elapsed=True)
+        assert message('payment.campaigns.stage_expired') in review_text(elapsed=True,past_grace=True)
+        review['conditions']['conditions'][0]['ids']=list(range(9040,9052))
+        rendered=review_text()
+        assert '9040' in rendered and '9020' not in rendered and message('payment.campaigns.stage_count_pending') in rendered
+        sql(f"""INSERT INTO trial_offers(id,name,group_id,plan_id,server_id,volume_bytes,duration_seconds,eligibility,status,starts_at,ends_at,current_round,revision)
+            VALUES(17,'QA <trial>',1,2,3,1024,60,'both','open',{t+60},{t+241},2,REPEAT('a',32))""")
+        review['message']['buttons']=[[{'kind':'trial','text':'QA','offer_id':17,'offer_round':2}]]
+        rendered=review_text()
+        assert 'QA <trial>' in rendered and message('fsdisplay.trial_longer') in rendered and message('fsdisplay.trial_before') not in rendered
+        sql(f'UPDATE trial_offers SET starts_at={t},ends_at={t+60},current_round=3 WHERE id=17')
+        rendered=review_text()
+        assert message('fsdisplay.trial_stale',round=3) in rendered and message('fsdisplay.trial_after') in rendered
+        sql('DELETE FROM trial_offers WHERE id=17')
+        assert message('fsdisplay.trial_missing') in review_text()
+        cases.append('stage_review_terminal_absolute_time_exact_targets_trial_round_and_window')
         first=stage('Initial')
         reminder=stage('Reminder',value=120,previous=first['key'])
         after=stage('After expiry',anchor='end',value=60)
@@ -633,6 +674,8 @@ def verify_campaign_stages():
         assert 'تحویل کامل (تأیید تلگرام)' in timeline()
         sql(f"UPDATE broadcast_recipients SET delivery_state='unknown' WHERE broadcast_id={j} AND userid=1001; UPDATE broadcast_recipients SET delivery_state='rejected',error_code=403 WHERE broadcast_id={j} AND userid=1002")
         rendered=timeline();assert 'تحویل ناقص' in rendered and 'نتیجه تحویل نامعلوم' in rendered,rendered
+        for field,n in [('telegram_ack',4),('rejected',1),('delivery_unknown',1)]:
+            assert message('admin_rich.'+field)+': '+str(n) in rendered,rendered
         sql(f"UPDATE broadcast_recipients SET delivery_state='unknown',error_code=NULL WHERE broadcast_id={j}")
         rendered=timeline();assert 'نتیجه تحویل نامعلوم' in rendered and 'تحویل کامل' not in rendered
         sql(f"UPDATE broadcast_recipients SET delivery_state='skipped' WHERE broadcast_id={j}")
@@ -669,8 +712,10 @@ def verify_campaign_stage_routes():
             assert p.returncode==0,(kw,p.stdout[-3000:],p.stderr[-3000:])
             return json.loads(p.stdout)
         def actions(r):
-            return {b['callback_data'].split('_',2)[2]:b['callback_data'] for ev in r['events'] if ev[0] in ('send','edit') and ev[2]
-                for row in json.loads(ev[2]).get('inline_keyboard',[]) for b in row if b.get('callback_data','').startswith(('promoSC_','promoSG_','broadcastW_'))}
+            buttons=[b for ev in r['events'] if ev[0] in ('send','edit') and ev[2]
+                for row in json.loads(ev[2]).get('inline_keyboard',[]) for b in row]
+            return {b['callback_data'].split('_',2)[2]:b['callback_data'] for b in buttons+table_buttons(r)
+                if b.get('callback_data','').startswith(('promoSC_','promoSG_','broadcastW_'))}
         def tap(r,*aa):
             for a in aa:
                 group=promotion_section_group(a)
@@ -691,12 +736,28 @@ def verify_campaign_stage_routes():
         r=tap(r,'stage_reminder','stage_reminder_0','title');r=run(text='Reminder fixture')
         r=tap(r,'content','content_input');r=run(text='Reminder message')
         r=tap(r,'back','stage_schedule','stage_anchor_start','stage_offset_after','stage_unit_hour')
-        r=run(text='24');r=tap(r,'stage_grace','stage_unit_hour');r=run(text='2')
+        offset=message('fsdisplay.stage_after',anchor=message('payment.campaigns.stage_start'))
+        assert offset in json.dumps(r,ensure_ascii=False)
+        assert offset in json.dumps(run(text='invalid'),ensure_ascii=False)
+        r=run(text='24');r=tap(r,'stage_grace','stage_unit_hour')
+        assert message('payment.campaigns.stage_admission_window') in json.dumps(r,ensure_ascii=False)
+        r=run(text='2')
         window=message('payment.campaigns.stage_admission_window')+': '+message('payment.promotions.duration_hours',value=2)
         assert window in json.dumps(r,ensure_ascii=False),r
         r=tap(r,'back','stage_conditions','conditions','add','stage_no_success','stage_ack_0','stage_metric_buy','stage_metrics_confirm','add','campaign_eligible','back','stage_conditions_apply')
         assert state()['campaign_stage']['timing']['value']==86400,state()
-        r=tap(r,'save','stage_open_0')
+        r=tap(r,'save')
+        assert [b['callback_data'].split('_',2)[2] for b in table_buttons(r)]==['stage_open_0','stage_open_1'],r
+        stage_open=actions(r)['stage_open_0']
+        document=next(ev[1] for ev in r['events'] if ev[0] in ('send','edit') and isinstance(ev[1],dict) and table_buttons(ev[1]))
+        unchanged=state()
+        run(callback=stage_open,unproven_button=True,callback_rich={'blocks':[]})
+        assert state()==unchanged and business()==original
+        r=run(callback=stage_open,unproven_button=True,callback_rich=document)
+        assert state()['guide']['screen']=='campaign_stage_detail',r
+        current=state()
+        run(callback=stage_open,unproven_button=True,callback_rich=document)
+        assert state()==current and business()==original
         assert 'تأثیر تغییر محتوا' in json.dumps(r,ensure_ascii=False),r
         r=tap(r,'stage_edit')
         assert 'تأثیر تغییر محتوا' in json.dumps(r,ensure_ascii=False),r

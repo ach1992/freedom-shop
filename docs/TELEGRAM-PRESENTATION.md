@@ -559,6 +559,26 @@ dynamic names and identifiers; only bot-owned HTML templates may be converted
 to literal paragraphs. Keep short prompts, tracked financial evidence and
 confirmation flows in their appropriate existing presentation.
 
+Campaign and broadcast administration uses the data on each screen to
+choose the layout. The sales list keeps its introduction, a centered table
+(campaign, status, discount or benefits, deadline), Tehran date note and
+selection hint. The short ended label is local to this list. Stage selection
+pairs a stage with its time and state. Dispatch and automation lists associate
+the title with its type and status. Only item navigation uses a callback
+inside the row. Match the exact callback in the original bot message and
+retain the actor, role, cursor, revision and editor checks. A body button
+cannot authorize approval, pause, archive or any other lifecycle change.
+Keep general actions under the message.
+
+Separate current capacity from draft values and stage admission from
+Telegram delivery. Report checkout effects only when configured. Present
+the operator's button label separately from its action and destination.
+Keep long URLs out of comparison columns. Oversized private explanations
+use the shared Rich budget, repeat item context and require every preceding
+page to be acknowledged before emitting the final controls. Customer content
+and its keyboard are still previewed separately. Preserve original approval
+and consent checks.
+
 Policy previews distinguish mandatory rules and alternative access paths.
 Saved detail and quick numeric-ID exemption previews are Rich Messages;
 quick exemptions change only a selected simple access path. Use full-width headings for rule identity and

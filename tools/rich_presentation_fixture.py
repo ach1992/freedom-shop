@@ -4,7 +4,21 @@ def rich_text(value):
         return value
     if isinstance(value, list):
         return ''.join(map(rich_text, value))
+    if value.get('type') == 'button':
+        return rich_text(value['button']['text'])
+    if value.get('type') == 'custom_emoji':
+        return value['alternative_text']
     return rich_text(value['text'])
+
+
+def table_buttons(result):
+    """Actual item callbacks in table cells, in visible row order."""
+    documents = [event[1] for event in result.get('events', []) if event[0] in ('send', 'edit')]
+    return [value['button'] for doc in documents or [result] if isinstance(doc, dict)
+            for block in doc.get('blocks', []) if block['type'] == 'table'
+            for row in block['cells'] for cell in row
+            for value in [cell['text']] if isinstance(value, dict) and value.get('type') == 'button'
+            and 'callback_data' in value['button']]
 
 def visible_body(body):
     if isinstance(body, str):
