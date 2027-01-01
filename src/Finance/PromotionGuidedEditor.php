@@ -744,11 +744,25 @@ function achbotPromoGuideView(mysqli $db,array $e): array {
             $rich[]=\AchBot\Presentation\AdminRich\paragraph($line);
         if ($d['mode']!=='segment' && $d['id']!==null) {
             $current=achbotPromotionAdminRule($db,$d['id'],$d['mode']);
-            if ($commercial && $current!==null) $rich[]=\AchBot\Presentation\AdminRich\paragraph(
-                achbotPromotionHealthLabel(achbotPromotionAdminHealth($db,$current,time())));
-            $rich[]=\AchBot\Presentation\AdminRich\paragraph($current!==null?
-                \AchBot\Presentation\AdminRich\catalogLiteral(achbotPromotionCurrentRuleQuota($current,time())):
-                achbotMessage('payment.promotions.missing_target'));
+            if ($current===null) $rich[]=\AchBot\Presentation\AdminRich\paragraph(achbotMessage('payment.promotions.missing_target'));
+            elseif ($campaign) {
+                $rich[]=\AchBot\Presentation\AdminRich\heading(achbotMessage('fsdisplay.current').' #'.$d['id']);
+                $live=[[achbotMessage('fsdisplay.internal'),achbotPromotionSummaryTitle($current,'')],
+                    [\AchBot\Presentation\AdminRich\label('status'),achbotPromotionHealthLabel(achbotPromotionAdminHealth($db,$current,time()))]];
+                $quota=achbotDiscountQuotaFacts($db,$d['id']);
+                if ($quota!==null) {
+                    $live[]=[achbotMessage('payment.promotions.remaining'),$quota['remaining']===-1?
+                        achbotMessage('payment.promotions.none'):number_format($quota['remaining'])];
+                    array_push($live,...achbotCampaignReservationFacts($quota));
+                }
+                $rich[]=\AchBot\Presentation\AdminRich\facts($live,'right');
+                if ($sections) $rich[]=\AchBot\Presentation\AdminRich\heading(achbotMessage('fsdisplay.draft'));
+            } else {
+                if ($commercial) $rich[]=\AchBot\Presentation\AdminRich\paragraph(
+                    achbotPromotionHealthLabel(achbotPromotionAdminHealth($db,$current,time())));
+                $rich[]=\AchBot\Presentation\AdminRich\paragraph(
+                    \AchBot\Presentation\AdminRich\catalogLiteral(achbotPromotionCurrentRuleQuota($current,time())));
+            }
         }
         if (($coupon||$d['mode']==='gift') && $d['id']!==null) $rich[]=\AchBot\Presentation\AdminRich\facts([[achbotMessage($d['mode']==='gift'?'payment.promotions.guide_gift_code':'payment.promotions.guide_code'),$d['code']]],'right');
         if ($commercial && $sections) {
@@ -787,11 +801,17 @@ function achbotPromoGuideView(mysqli $db,array $e): array {
             // including the intrinsic one-use default of a Wallet gift.
             foreach (['remaining','limit','subjectlimit','min','cap','priority','stack','campaignlink'] as $f) {
                 if (!isset($fields[$f])||in_array($f,$benefitFields,true)) continue;
+                if ($campaign && $f==='remaining' && $d['id']!==null) {
+                    if ($d['remaining_changed']) $schedule[]=[achbotMessage('payment.campaigns.quota_proposed'),achbotPromoGuideValue($db,$d,$f)];
+                    continue;
+                }
                 $value=achbotPromotionChangeValue($d,$f);
                 if (in_array($f,['remaining','limit'],true)?$value===-1:($f==='subjectlimit'?$value===null:(!$value))) continue;
                 $schedule[]=[$fields[$f],achbotPromotionLiteralExcerpt(achbotPromoGuideValue($db,$d,$f),160)];
             }
             $rich[]=\AchBot\Presentation\AdminRich\facts($schedule,'right');
+            if ($campaign && ($d['start']>0 || ($d['end']!==null && !isset($d['relative_duration']))))
+                $rich[]=\AchBot\Presentation\AdminRich\catalogParagraph(achbotMessage('fsdisplay.time_basis'));
             $rows[]=achbotPromoGuideRow($e,$sections['benefits'][0],'section_benefits');
             foreach ($groups as $key=>[$label]) $rows[]=achbotPromoGuideRow($e,$label,'group_'.$key);
         } elseif (!$commercial) foreach ($sections as $key=>[$label,$fs]) {

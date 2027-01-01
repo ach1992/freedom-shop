@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 import database_fixture as owned
 from customer_route_driver import ROOT, DB, write_route_driver
+from rich_presentation_fixture import table_buttons
 
 
 def verify_cutover(w,env,db,restore):
@@ -179,7 +180,11 @@ def main():
         assert state()['screen']=='home',r
         empty()
         tap('title');call(text='Fixture service notice')
-        tap('content');tap('content_input');call(text='Fixture content')
+        tap('content');tap('content_input');r=call(text='Fixture content')
+        content_view=next(e[1] for e in r['events'] if e[0]=='send')
+        content_text=json.dumps(content_view,ensure_ascii=False)
+        assert 'متن وارد شده' in content_text and 'Fixture service notice' in content_text
+        assert 'Fixture content' not in content_text and 'ذخیره شده' not in content_text
         assert state()['screen']=='content'
         tap('back');tap('audience');tap('pick_all');tap('audience_confirm')
         tap('purpose');tap('pick_service');tap('purpose_confirm')
@@ -284,7 +289,12 @@ def main():
                 assert state()['draft']['schedule']['start_at']==start
             if mode=='repeat':
                 assert state()['draft']['schedule']['period_seconds']==86400
-                tap('duration_period');tap('unit_hour');call(text='۱۲')
+                tap('duration_period');prompt=tap('unit_hour')
+                assert 'فاصلهٔ تکرار را به ساعت' in json.dumps(prompt['events'],ensure_ascii=False)
+                prior=state()
+                correction=call(text='-1')
+                assert state()==prior and 'فاصلهٔ تکرار را به ساعت' in json.dumps(correction['events'],ensure_ascii=False)
+                call(text='۱۲')
                 assert state()['draft']['schedule']['period_seconds']==43200
             if mode in ('once','repeat'):
                 assert state()['draft']['schedule']['grace_seconds']==300
@@ -300,12 +310,18 @@ def main():
                 new_draft(title);configure_mode(mode)
                 tap('tracking');tap('toggle_tracking')
                 assert state()['draft']['tracking']==state()['draft']['attribution']==604800
-                tap('duration_track');tap('unit_hour');call(text='۲')
-                tap('duration_attribute');tap('unit_day');call(text='۳')
+                tap('duration_track');prompt=tap('unit_hour')
+                assert 'اعتبار لینک خرید پس از ارسال موفق را به ساعت' in json.dumps(prompt['events'],ensure_ascii=False)
+                call(text='۲')
+                tap('duration_attribute');prompt=tap('unit_day')
+                assert 'مهلت انتساب خرید پس از آخرین ورود معتبر را به روز' in json.dumps(prompt['events'],ensure_ascii=False)
+                call(text='۳')
                 tap('back')
                 if purpose=='service':
                     old=state()['draft']['schedule']
                     tap('purpose');r=tap('pick_service')
+                    pending=json.dumps(r['events'],ensure_ascii=False)
+                    assert 'انتخاب فعلی' in pending and 'انتخاب پیشنهادی' in pending
                     assert state()['draft']['purpose']=='marketing'
                     tap('purpose_confirm')
                     assert state()['draft']['schedule']==old
@@ -362,12 +378,34 @@ def main():
                 tap('plan_999999')
                 assert state()==old
                 tap('plan_23')
-            call(text='Same label' if kind in ('buy','subs') else kind)
-        tap('button_0');tap('button_down')
+            listed=call(text='Same label' if kind in ('buy','subs') else kind)
+        entries=table_buttons(listed)
+        prefix='broadcastW_'+state()['token']+'_'
+        assert [b['text'] for b in entries]==['Same label','Same label','wallet','referral','url','plan']
+        assert [b['callback_data'] for b in entries]==[prefix+'button_'+str(i) for i in range(6)]
+        assert buttons(listed)==[prefix+x for x in ('button_add','button_default','button_none','back')]
+        doc=next(e[1] for e in listed['events'] if e[0]=='send' and table_buttons(e[1]))
+        prior=state()
+        callback=entries[0]['callback_data']
+        call(callback=callback,unproven_button=True,callback_rich={'blocks':[]})
+        call(callback=callback,unproven_button=True,callback_rich=doc,source_bot_id=1)
+        forged=json.loads(json.dumps(doc).replace(callback,prefix+'button_none'))
+        call(callback=prefix+'button_none',unproven_button=True,callback_rich=forged)
+        assert state()==prior
+        detail=call(callback=callback,unproven_button=True,callback_rich=doc)
+        assert state()['screen']=='button_item' and state()['button_form']['index']==0 and not table_buttons(detail)
+        current=state()
+        call(callback=callback,unproven_button=True,callback_rich=doc)
+        assert state()==current
+        tap('button_down')
         tap('button_1');tap('button_edit_label');call(text='Buy changed')
-        tap('button_add');tap('kind_url');call(text='https://example.invalid/second');call(text='Second page')
+        tap('button_add');tap('kind_url');call(text='https://example.invalid/second');listed=call(text='Second page')
         assert state()['button_page']==1
-        tap('button_6');tap('button_remove')
+        assert [b['text'] for b in table_buttons(listed)]==['Second page']
+        doc=next(e[1] for e in listed['events'] if e[0]=='send' and table_buttons(e[1]))
+        tap('button_6',unproven_button=True,callback_rich=doc)
+        assert state()['screen']=='button_item' and state()['button_form']['index']==6
+        tap('button_remove')
         tap('button_page_0');tap('button_4');tap('button_edit_url');call(text='https://example.invalid/changed')
         assert [b['kind'] for row in state()['draft']['buttons'] for b in row]==['subs','buy','wallet','referral','url','plan']
         tap('back');tap('back')
@@ -377,10 +415,55 @@ def main():
         flat=[b for row in json.loads(wire['reply_markup'])['inline_keyboard'] for b in row]
         assert flat[1]['text']=='Buy changed' and flat[4]['url']=='https://example.invalid/changed'
         assert flat[5]['url'].endswith('?start=buy_plan_23_21')
+        assert not table_buttons(r)
+        summary=next(e[1]['blocks'] for e in r['events'] if e[0]=='send')
+        table=next(b['cells'] for b in summary if b['type']=='table' and len(b['cells'][0])==3)
+        assert [c['text'] for c in table[0]]==['عملکرد','متن دکمه','شماره']
+        assert [c['text'] for c in table[4]]==['باز کردن بخش کسب درآمد','referral','4']
+        assert [r[1]['text'] for r in table[1:]]==[b['text'] for b in flat]
+        assert any(b.get('cells',[[]])[-1][0].get('text')==flat[4]['url'] for b in summary if b['type']=='table')
+        details=json.dumps(summary,ensure_ascii=False)
+        assert all(name in details for name in ('Fixture plan','Fixture server','Fixture catalogue'))
         assert not any('buy_ad_' in b.get('url','') for b in flat)
         assert sql('CHECKSUM TABLE send_list,broadcast_ad_entries')==before
         tap('confirm',message_id=502)
         cases.append('registered_cta_editor_duplicate_labels_order_pages_exact_plan_preview')
+        # A large existing layout must not silently truncate a destination,
+        # nor authorize the final confirmation after a partial preview.
+        new_draft('Long link review')
+        layout=[[dict(kind='url',text=f'پیوند {i} — Details',url=f'https://example.invalid/{i}/'+'x'*550)] for i in range(60)]
+        edited=state()
+        edited['draft']['buttons']=layout
+        payload=json.dumps(edited,ensure_ascii=False).encode().hex()
+        sql(f"UPDATE users SET temp=CONVERT(UNHEX('{payload}') USING utf8mb4) WHERE userid=9001")
+        before=sql('CHECKSUM TABLE send_list,broadcast_automations,promotion_admin_drafts')
+        for failure in ({0:None},{1:None}):
+            r=tap('preview',send_results=failure)
+            assert state()==edited and not any(e[0]=='markup' for e in r['events'])
+            if 0 in failure:
+                assert not any(x.endswith('_confirm') for x in buttons(r))
+        r=tap('preview',sent_ids=[507,508])
+        sends=[e for e in r['events'] if e[0]=='send']
+        assert len(sends)==2 and sends[0][2] is None and sends[1][2]
+        assert state()['preview_message']==508 and r['events'].count(['reply_to',501])==2
+        assert sum(x.endswith('_confirm') for x in buttons(r))==1
+        summary=json.dumps([e[1] for e in sends],ensure_ascii=False)
+        assert all(summary.count(b['url'])==1 for row in layout for b in row)
+        assert sql('CHECKSUM TABLE send_list,broadcast_automations,promotion_admin_drafts')==before
+        tap('back',message_id=508)
+        # No native item callbacks may survive in a passive continuation.
+        # The original item selector rows remain on the final keyboard.
+        edited=state()
+        edited['draft']['buttons']=[[dict(kind='url',text='A'*3000,url=f'https://example.invalid/{i}/'+'x'*3000)] for i in range(6)]
+        payload=json.dumps(edited,ensure_ascii=False).encode().hex()
+        sql(f"UPDATE users SET temp=CONVERT(UNHEX('{payload}') USING utf8mb4) WHERE userid=9001")
+        tap('content');listed=tap('buttons')
+        assert not table_buttons(listed)
+        assert any(e[0]=='send' and e[2] is None for e in listed['events'])
+        assert buttons(listed)[:6]==[f"broadcastW_{state()['token']}_button_{i}" for i in range(6)]
+        tap('button_1');assert state()['button_form']['index']==1
+        tap('back');tap('back');tap('back');tap('back');tap('back')
+        cases.append('long_literal_button_summary_requires_every_ack_before_approval')
         # Exact native content shapes and wrong-recipient/unknown ACKs.
         for field,typ,method in [('photo','photo','sendPhoto'),('video','video','sendVideo'),('audio','music','sendAudio'),('voice','voice','sendVoice'),('document','document','sendDocument')]:
             new_draft('Media '+field)

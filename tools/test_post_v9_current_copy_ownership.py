@@ -174,12 +174,14 @@ def finite_dynamic_keys(sources: dict[str, str]) -> set[str]:
     view=php_function(composer,"achbotBroadcastWorkingView")
     check("achbotMessage('broadcast.composer.'.$key)" in view,"broadcast_field_label_sink")
     keys |= {"broadcast.composer."+field for field in re.findall(r"\$msg\('([a-z_]+)'\)",view)}
-    modes=re.search(r"foreach \(\[(.*?)\] as \$choice=>\$label\)",view,re.S)
-    check(modes is not None and "achbotMessage('broadcast.auto.'.$label)" in view,"broadcast_mode_label_sink")
+    modes=re.search(r"\$modes=\[([^]]+)\];",view)
+    check(modes is not None and "foreach ($modes as $choice=>$label)" in view and
+          "achbotMessage('broadcast.auto.'.$modes[$selected])" in view and
+          "achbotMessage('broadcast.auto.'.$label)" in view,"broadcast_mode_label_sink")
     keys |= {"broadcast.auto."+field for field in re.findall(r"=>'([a-z_]+)'",modes.group(1))}
     duration=php_function(composer,"achbotBroadcastWorkingDurations")
     check("achbotMessage('broadcast.composer.unit_'.$unit)" in view and
-          "achbotMessage('broadcast.composer.unit_'.$e['unit'])" in view,"broadcast_unit_label_sinks")
+          "achbotMessage('broadcast.composer.unit_'.$e['unit'])" in php_function(composer,"achbotBroadcastWorkingDurationPrompt"),"broadcast_unit_label_sinks")
     keys |= {"broadcast.composer.unit_"+unit for unit in re.findall(r"'([a-z_]+)'\s*=>\s*[0-9]+",duration)}
     content=sources["src/Broadcast/Content.php"]
     normal=php_function(content,"achbotBroadcastContentFields")
@@ -187,12 +189,14 @@ def finite_dynamic_keys(sources: dict[str, str]) -> set[str]:
     types=re.search(r"in_array\(\$type,\[(.*?)\],true\)",normal,re.S)
     copies=re.search(r"in_array\(\$candidate\['kind'\]\?\?null,\[(.*?)\],true\)",copy,re.S)
     check(types is not None and copies is not None and
-          "achbotMessage('broadcast.composer.type_'.$job['type'])" in composer,
+          "achbotMessage('broadcast.composer.type_'.$type)" in php_function(composer,"achbotBroadcastWorkingContentLabel"),
           "broadcast_content_type_label_sink")
     keys |= {"broadcast.composer.type_"+kind for kind in php_literals(types.group(1))|php_literals(copies.group(1))}
     registry=php_function(sources["src/Broadcast/Buttons.php"],"achbotBroadcastButtonRegistry")
-    check("achbotMessage($descriptor['label'])" in view and
-          "achbotMessage(achbotBroadcastButtonRegistry()[$button['kind']]['label'])" in composer,
+    descriptions=php_function(composer,"achbotBroadcastWorkingButtonPages")
+    kinds=set(re.findall(r"'([a-z_]+)'=>\['label'=>",registry))
+    check("achbotMessage($descriptor['label'])" in view and kinds and
+          kinds==set(re.findall(r"'([a-z_]+)'=>achbotMessage\(",descriptions)),
           "broadcast_button_registry_label_sinks")
     keys |= set(re.findall(r"'label'\s*=>\s*'([^']+)'",registry))
     # The preset editor derives callback IDs and catalog labels from the

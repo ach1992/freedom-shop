@@ -7,7 +7,7 @@ from pathlib import Path
 import database_fixture as owned
 from customer_route_driver import DRIVER,write_route_driver
 from catalog_fixture import message
-from rich_presentation_fixture import visible_body, promotion_section_group
+from rich_presentation_fixture import visible_body, promotion_section_group, table_buttons
 
 ROOT=Path(__file__).resolve().parents[1]
 DB=owned.NAMES[1]
@@ -218,7 +218,7 @@ case 'commercial_quote_probe':
         r=follow(r,'promoView_campaign_')
         ident=sql("SELECT id FROM discounts WHERE rule_mode='campaign'")
         facts=saved_facts(r)
-        assert facts[message('payment.promotions.title')]=='Campaign one'
+        assert facts[message('fsdisplay.internal')]=='Campaign one'
         assert facts[message('admin_rich.id')]=='#'+ident
         assert facts[message('admin_rich.status')]==message('payment.promotions.active')
         assert facts[message('payment.promotions.money')]=='35%'
@@ -250,7 +250,18 @@ case 'commercial_quote_probe':
         r=run(callback=back)
         assert state()['screen']=='draft_list' and state()['query']=='',r
         assert message('payment.campaigns.draft_empty') in body(r),r
-        assert any(b['callback_data'].startswith('promoO_campaign_') for b in controls(tap(r,'back')))
+        listing=tap(r,'back')
+        assert [b['callback_data'] for b in table_buttons(listing)]==[f'promoO_campaign_{ident}_0_n']
+        assert [b['callback_data'] for b in controls(listing)]==['promoEdit_campaign_0_0_n','promoSearch_campaign',
+            'promoCampaignDrafts','promoArchive_campaign_0','promoHome']
+        grid=next(b for b in rich_payload(listing)['blocks'] if b['type']=='table')['cells']
+        assert [c['text'] for c in grid[0]]==[message('fsdisplay.deadline'),message('fsdisplay.benefits'),
+            message('admin_rich.status'),message('fsdisplay.campaign')]
+        assert all(c['align']=='center' for row in grid for c in row)
+        assert all(message(k) in rich(listing) for k in ('payment.campaigns.list_help','fsdisplay.time_basis',
+            'fsdisplay.list_open','fsdisplay.gift_volume')) and '35%' in rich(listing)
+        assert grid[1][3]['text']['button']['style']=='primary'
+        assert 'Campaign one' in rich(listing)
         r=run(callback=f'promoView_campaign_{ident}')
         r=follow(r,'promoState_pause_')
         assert sql(f"SELECT is_active FROM discounts WHERE id={ident}")=='0'
@@ -267,7 +278,16 @@ case 'commercial_quote_probe':
         assert sql(f"SELECT is_active,ended_at IS NOT NULL FROM discounts WHERE id={ident}")=='0\t1'
         assert saved_facts(r)[message('admin_rich.status')]==message('payment.promotions.ended')
         assert not any(b['callback_data'].startswith(('promoEdit_','promoState_enable_','promoState_pause_')) for b in controls(r))
+        listing=run(callback='promoList_campaign_0')
+        assert '🔴 '+message('fsdisplay.ended') in rich(listing)
+        assert message('payment.promotions.ended') not in rich(listing)
+        item=table_buttons(listing)[0]['callback_data']
+        denied=run(callback=item,unproven_button=True,callback_rich=dict(rich_payload(listing),blocks=[]))
+        assert not controls(denied)
+        r=run(callback=item,unproven_button=True,callback_rich=rich_payload(listing))
         r=follow(r,'promoAsk_campaign_archive_')
+        assert 'Campaign one' in body(r) and ident in body(r)
+        assert message('payment.campaigns.confirm_archive') in body(r)
         r=follow(r,'promoState_archive_')
         assert sql(f"SELECT archived_at IS NOT NULL FROM discounts WHERE id={ident}")=='1'
         assert saved_facts(r)[message('admin_rich.status')]==message('payment.promotions.archived')
@@ -401,7 +421,11 @@ case 'commercial_quote_probe':
         assert {x['id']:x['revision'] for x in attr['segments']}=={x['id']:x['revision'] for x in quote['request']['policy']['campaign']['segments']}
         assert sql(f"SELECT state FROM discount_redemptions WHERE discount_id={rid}")=='held'
         before=business()
-        r=run(callback=f'promoEdit_campaign_{rid}');r=tap(r,'section_limits')
+        r=run(callback=f'promoEdit_campaign_{rid}')
+        assert message('fsdisplay.current') in rich(r) and message('fsdisplay.draft') in rich(r)
+        assert message('payment.campaigns.quota_reserved')+': 1' in rich(r)
+        assert message('payment.campaigns.quota_available')+': 2' in rich(r)
+        r=tap(r,'section_limits')
         live=rich(r)
         assert message('payment.campaigns.quota_reserved')+': 1' in live,live
         assert message('payment.campaigns.quota_available')+': 2' in live,live
@@ -876,6 +900,28 @@ case 'commercial_quote_probe':
         assert sql(f"SELECT is_active FROM discounts WHERE id={sid}")=='0'
         assert evaluation_snapshot()==before
         cases.append('commercial_native_evaluation_stale_original_returns_without_approval')
+
+        # A full cursor page, literal mixed-direction search and a trial-only
+        # offer must not inherit the discount heading from adjacent pages.
+        config=json.dumps(dict(routes=['standard'],stack=False))
+        trial=json.dumps(dict(routes=['standard'],stack=False,trial=dict(offer_id=0,round=0)))
+        tag='List <QA> & فروش'
+        values=','.join(f"('list-test-{i}','campaign','{tag} {i}','{trial if i==20 else config}',"
+            f"'percent',{0 if i==20 else 15},0,{-1 if i else 0},-1,1,0,UTC_TIMESTAMP(6))" for i in range(21))
+        sql("INSERT INTO discounts(hash_id,rule_mode,title,rule_config,type,amount,expire_date,expire_count,can_use,is_active,starts_at,enabled_at) VALUES "+values)
+        before=business()
+        run(callback='promoSearch_campaign')
+        r=run(text=tag)
+        assert len(table_buttons(r))==20 and tag in rich(r)
+        assert message('fsdisplay.discount') in rich(r) and message('payment.promotions.health_exhausted') in rich(r)
+        r=follow(r,'promoSearchPage_')
+        assert len(table_buttons(r))==1 and message('fsdisplay.benefits') in rich(r)
+        assert message('fsdisplay.trial') in rich(r)
+        item=table_buttons(r)[0]['callback_data']
+        detail=run(callback=item,unproven_button=True,callback_rich=rich_payload(r))
+        assert message('fsdisplay.trial_only') in rich(detail) and '100,000' not in rich(detail)
+        assert business()==before
+        cases.append('campaign_cursor_trial_only_literal_status_and_native_callback')
 
     return cases
 

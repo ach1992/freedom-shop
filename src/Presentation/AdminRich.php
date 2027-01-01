@@ -43,6 +43,11 @@ function cell(string|array|RichLabel $text,bool $header=false,string $align='cen
 function copyValue(string $value,?string $label=null): array {
     return ['type'=>'button','button'=>['text'=>$label??$value,'copy_text'=>['text'=>$value]]];
 }
+/** Keep the existing item route and any explicitly selected title emoji. */
+function itemButton(string|array|RichLabel $title,string $callback): array {
+    if ($callback==='' || strlen($callback)>64) throw new \LogicException('admin_rich_callback');
+    return ['type'=>'button','button'=>['text'=>$title,'callback_data'=>$callback,'style'=>'primary']];
+}
 function cellValue(mixed $value): string|array|RichLabel {
     return is_array($value) || $value instanceof RichLabel ? $value : (string)$value;
 }

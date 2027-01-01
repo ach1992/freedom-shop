@@ -70,6 +70,8 @@ if (isset($spec['callback_markup']) && isset($update->callback_query))
     $update->callback_query->message->reply_markup=json_decode($spec['callback_markup'],false,512,JSON_THROW_ON_ERROR);
 if (isset($spec['source_bot_id']) && isset($update->callback_query))
     $update->callback_query->message->from->id=(int)$spec['source_bot_id'];
+if (isset($spec['callback_rich'],$update->callback_query))
+    $update->callback_query->message->rich_message=json_decode(json_encode($spec['callback_rich'],JSON_THROW_ON_ERROR),false,512,JSON_THROW_ON_ERROR);
 if (!empty($spec['unproven_button']) && isset($update->callback_query)) unset($update->callback_query->message->reply_markup);
 if (($spec['op']??'')==='broadcast' && isset($update->message)) {
     foreach (($spec['broadcast_message']??[]) as $k=>$v) $update->message->$k=json_decode(json_encode($v));

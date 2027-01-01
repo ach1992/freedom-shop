@@ -5,6 +5,8 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     exit;
 }
 use AchBot\Telegram\Presentation\CatalogOffsets;
+use AchBot\Presentation\AdminRich as Rich;
+use AchBot\Telegram\Presentation\Authored;
 require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
 
 require_once __DIR__.'/../Admin/Access.php';
@@ -30,7 +32,7 @@ if (achbotAutomationHandle($connection,(int)$from_id,(int)$admin,$userInfo,$upda
  * Keep the unsigned SQL cursor as decimal text; only the route owns scope. */
 function achbotBroadcastActionProgressRows(mysqli_result $res,string $txt,int $page,int $maxPage,
     string $pagePrefix,string $back): array {
-    $kb=[];$txt=CatalogOffsets::escape($txt);
+    $kb=[];$items=[];$heading=CatalogOffsets::trimmed($txt);$txt=CatalogOffsets::escape($txt);
     while ($row=$res->fetch_assoc()) {
         $jid=(int)$row['id'];
         $act=$row['action'];
@@ -40,14 +42,20 @@ function achbotBroadcastActionProgressRows(mysqli_result $res,string $txt,int $p
         $offx=(string)$row['offset'];
         $okc=(int)($row['ok_cnt']??0);
         $failc=(int)($row['fail_cnt']??0);
-        $title=$row['title']?:\achbotMessage('broadcast.routes.broadcast_start.text.bddb5c40d4');
-        $group=achbotBroadcastJobLabel($row);
-        $txt=\achbotCompose($txt, \achbotMessage('broadcast.routes.pm_noop.txt.2fbdb8a0e8',['jid'=>$jid,'actFa'=>$actFa,'stFa'=>$stFa,'offx'=>$offx,'okc'=>$okc,'failc'=>$failc]));
-        if ((int)($row['unknown_markup_cnt']??0)>0) $txt=\achbotCompose($txt, achbotMessage('broadcast.cta.skipped_unknown',['count'=>(int)$row['unknown_markup_cnt']]), "\n");
-        $txt=\achbotCompose($txt, \achbotMessage('broadcast.routes.pm_noop.title_group.1f33f97a14',[
-            'title'=>\AchBot\Telegram\Presentation\Authored::html($title,achbotBroadcastTitleIcons(['id'=>$row['broadcast_id']])),
-            'group'=>htmlspecialchars($group,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8')]));
-        $txt=\achbotCompose($txt, \achbotMessage('broadcast.routes.pm_noop.txt.668fbd01f4'));
+        $title=(string)($row['title']??'');
+        if ($title==='') $title=achbotMessage('broadcast.routes.broadcast_start.text.bddb5c40d4');
+        $icons=achbotBroadcastTitleIcons(['id'=>$row['broadcast_id']]);
+        $subject=achbotMessage('fsdisplay.dispatch_id',['id'=>$row['broadcast_id']]).' — ';
+        $group=$row['parent_id']===null?achbotMessage('broadcast.auto.unavailable'):achbotBroadcastJobLabel($row);
+        $summary=achbotMessage('broadcast.routes.pm_noop.txt.2fbdb8a0e8',['jid'=>$jid,'actFa'=>$actFa,
+            'stFa'=>$stFa,'offx'=>$offx==='0'?achbotMessage('fsdisplay.no_claimed_row'):$offx,'okc'=>$okc,'failc'=>$failc]);
+        if ((int)($row['unknown_markup_cnt']??0)>0)
+            $summary=achbotCompose($summary,achbotMessage('broadcast.cta.skipped_unknown',['count'=>(int)$row['unknown_markup_cnt']]),"\n");
+        $items[]=[$summary,$subject,$title,$icons,$group];
+        $txt=achbotCompose($txt,$summary,achbotMessage('broadcast.routes.pm_noop.title_group.1f33f97a14',[
+            'title'=>achbotCompose($subject,Authored::html($title,$icons)),
+            'group'=>htmlspecialchars($group,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8')]),
+            achbotMessage('broadcast.routes.pm_noop.txt.668fbd01f4'));
         if ($st==1 || $st==2) {
             $kb[]=[\achbotInlineButton(\achbotMessage('broadcast.routes.pm_noop.button.446d9430a8',['jid'=>$jid]),"jobCancel_$jid")];
         }
@@ -57,7 +65,18 @@ function achbotBroadcastActionProgressRows(mysqli_result $res,string $txt,int $p
     if ($page<$maxPage) $nav[]=\achbotInlineButton(\achbotMessage('broadcast.routes.broadcast_start.button.876ba507e6'),$pagePrefix.($page+1));
     if ($nav) $kb[]=$nav;
     $kb[]=[\achbotInlineButton(\achbotMessage('legacy_buttons.back_button'),$back)];
-    return [$txt,$kb];
+    // Ten legitimate titles and audience names can exceed an ordinary
+    // Telegram message. Keep the same page and controls in a native report.
+    require_once __DIR__.'/../Subscription/Presentation.php';
+    $txt=CatalogOffsets::trimmed($txt);
+    if (\AchBot\Subscription\Presentation\textLength($txt)<=4096) return [$txt,$kb];
+    $blocks=[Rich\heading($heading,1)];
+    foreach ($items as [$summary,$subject,$title,$icons,$group]) {
+        $blocks[]=Rich\catalogParagraph(CatalogOffsets::trimmed($summary));
+        $blocks[]=Rich\facts([[Rich\label('title'),Authored::display($title,$icons,$subject),'right'],
+            [Rich\label('audience'),$group,'right']],'right');
+    }
+    return [Rich\document($blocks),$kb];
 }
 
 /** Enter an existing broadcast menu without accumulating transient cards.
@@ -105,7 +124,7 @@ if(preg_match('/^pinManageSelect_(\d+)(?:_p([0-9]+))?$/D', $data, $m) && ($from_
     $bid = (int)$m[1]; $detailPage=(int)($m[2]??0);
  
     $stmt = $connection->prepare(" 
-        SELECT `id`,`title`,`type`,`target_group`,`audience_snapshot`,`created_at`,`sample_userid`,`sample_message_id`, `text`,`history_summary`
+        SELECT `id`,`title`,`type`,`target_group`,`audience_snapshot`,UNIX_TIMESTAMP(created_at) AS created_epoch,`sample_userid`,`sample_message_id`, `text`,`history_summary`
         FROM `send_list` 
         WHERE `id`=? LIMIT 1 
     "); 
@@ -126,7 +145,7 @@ if(preg_match('/^pinManageSelect_(\d+)(?:_p([0-9]+))?$/D', $data, $m) && ($from_
     $title = $info['title'] ?: \achbotMessage('broadcast.routes.broadcast_start.text.bddb5c40d4');
     $tp = ($info['type']==='forwardall') ? \achbotMessage('broadcast.routes.broadcast_start.text.0dc38e658c') : \achbotMessage('broadcast.routes.broadcast_start.text.f910f3eee6');
     $g  = achbotBroadcastJobLabel($info);
-    $dt = $info['created_at'] ?? ''; 
+    $dt = achbotAutomationDate((int)$info['created_epoch'],true);
 	 
 	$previewText = trim((string)($info['text'] ?? '')); 
 	if($previewText === ''){ 
@@ -215,7 +234,7 @@ if(preg_match('/^jobsStatusBid_(\d+)_(\d+)$/', $data, $m) && ($from_id == $admin
  
     $stmt = $connection->prepare(" 
 		SELECT j.`id`, j.`broadcast_id`, j.`action`, j.`offset`, j.`ok_cnt`, j.`fail_cnt`, j.`unknown_markup_cnt`, j.`state`, j.`created_at`,
-               s.`title`, s.`target_group`, s.`audience_snapshot`
+               s.id AS parent_id, s.`title`, s.`target_group`, s.`audience_snapshot`
         FROM `bc_jobs` j 
         LEFT JOIN `send_list` s ON s.`id` = j.`broadcast_id` 
         WHERE j.`broadcast_id`=? 
@@ -239,7 +258,7 @@ if(preg_match('/^jobsStatusBid_(\d+)_(\d+)$/', $data, $m) && ($from_id == $admin
     $txt = \achbotCompose(\achbotMessage('broadcast.routes.pm_noop.txt.b846cf96a2', ['bid' => $bid]), ($page+1), \achbotMessage('broadcast.routes.pin_manage_all.text.a624a1e41f'), ($maxPage+1), "\n\n");
     [$txt,$kb]=achbotBroadcastActionProgressRows($res,$txt,$page,$maxPage,"jobsStatusBid_{$bid}_","pinManageSelect_$bid");
 
-    sendMessage(CatalogOffsets::trimmed($txt), json_encode(['inline_keyboard'=>$kb]), 'HTML');
+    sendMessage($txt, json_encode(['inline_keyboard'=>$kb]), 'HTML');
 }
 
 if(preg_match('/^editBroadcast(?:Ask|Policy)_(\d+)(?:_(keep|buy|none))?$/D', $data, $m) && ($from_id == $admin || $userInfo['isAdmin'] == true)){
@@ -426,7 +445,7 @@ if(preg_match('/^jobsStatus_(\d+)$/', $data, $m) && ($from_id == $admin || $user
 
     $stmt = $connection->prepare("
 		SELECT j.`id`, j.`broadcast_id`, j.`action`, j.`offset`, j.`ok_cnt`, j.`fail_cnt`, j.`unknown_markup_cnt`, j.`state`, j.`created_at`,
-               s.`title`, s.`target_group`, s.`audience_snapshot`
+               s.id AS parent_id, s.`title`, s.`target_group`, s.`audience_snapshot`
         FROM `bc_jobs` j
         LEFT JOIN `send_list` s ON s.`id` = j.`broadcast_id`
         ORDER BY j.`id` DESC
@@ -449,7 +468,7 @@ if(preg_match('/^jobsStatus_(\d+)$/', $data, $m) && ($from_id == $admin || $user
     $txt = \achbotCompose(\achbotMessage('broadcast.routes.pm_noop.txt.c79ae91fbd'), ($page+1), \achbotMessage('broadcast.routes.pin_manage_all.text.a624a1e41f'), ($maxPage+1), "\n\n");
     [$txt,$kb]=achbotBroadcastActionProgressRows($res,$txt,$page,$maxPage,"jobsStatus_",$historyBack);
 
-    sendMessage(CatalogOffsets::trimmed($txt), json_encode(['inline_keyboard'=>$kb]), 'HTML');
+    sendMessage($txt, json_encode(['inline_keyboard'=>$kb]), 'HTML');
 }
 
 if(preg_match('/^jobCancel_(\d+)$/', $data, $m) && ($from_id == $admin || $userInfo['isAdmin'] == true)){

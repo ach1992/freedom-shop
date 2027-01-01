@@ -2915,8 +2915,13 @@ def main():
                 # A recovered UNKNOWN remains original even after a later ACK.
                 assert php(mode,'deliver',id=delivery_ids[0])=='acknowledged'
                 assert php(mode,'deliver',id=delivery_ids[1],responses={2:None})=='unknown'
+                # One fully confirmed service item, a second with only its
+                # first part confirmed, and a third awaiting its first send.
+                conversion=php(mode,'delivery_conversion',id=op)
+                assert (conversion['recorded'],conversion['acknowledged'])==(3,1),conversion
                 token=php(mode,'preview_delivery',id=delivery_ids[1],part=2,actor=9001)
                 assert php(mode,'deliver',id=delivery_ids[1],part=2,actor=9001,confirmation=token)=='acknowledged'
+                assert php(mode,'delivery_conversion',id=op)['acknowledged']==2
                 assert php(mode,'deliver',id=delivery_ids[2])=='acknowledged'
                 d=intent(op,'service_delivered')
                 assert php(mode,'followup',id=f)=='acknowledged'

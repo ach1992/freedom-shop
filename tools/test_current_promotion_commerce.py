@@ -472,7 +472,8 @@ def verify_automation_review_snapshot():
             assert p.returncode==0,(p.stdout[-1000:],p.stderr[-2000:])
             return json.loads(p.stdout)
         def buttons(r):
-            return [b['callback_data'] for e in r['events'] if e[0] in ('send','edit') and e[2]
+            from rich_presentation_fixture import table_buttons
+            return [b['callback_data'] for b in table_buttons(r)] + [b['callback_data'] for e in r['events'] if e[0] in ('send','edit') and e[2]
                 for row in json.loads(e[2]).get('inline_keyboard',[]) for b in row if 'callback_data' in b]
         def review(rule,**kw):
             return route(f'broadcastAutoReview_{rule}',review_snapshot_fixture=True,**kw)
@@ -515,8 +516,12 @@ def verify_automation_review_snapshot():
         # promotion dependency view. Do not mask missing shared dependencies
         # by loading the complete Broadcast dispatcher in this fixture.
         listed=route('broadcastAutoList_0')
-        assert f'broadcastAutoRule_{rule}' in buttons(listed),listed
-        detail=route(f'broadcastAutoRule_{rule}')
+        action=f'broadcastAutoRule_{rule}'
+        assert buttons(listed).count(action)==1,listed
+        document=next(e[1] for e in listed['events'] if e[0] in ('edit','send') and isinstance(e[1],dict))
+        assert not buttons(route(action,unproven_button=True,callback_rich=document,source_bot_id=1))
+        assert not buttons(route(action,unproven_button=True,callback_rich={'blocks':[]}))
+        detail=route(action,unproven_button=True,callback_rich=document)
         assert f'broadcastRuleContent_{rule}' in buttons(detail),detail
         assert f'broadcastAutoReview_{rule}' in buttons(detail),detail
         assert 'broadcastAutoList_0' in buttons(detail),detail
@@ -581,7 +586,10 @@ def main():
             assert result.returncode==0,(op,kw,result.stdout[-3000:],result.stderr[-3000:])
             return json.loads(result.stdout)
         def buttons(r):
-            return [b['callback_data'] for e in r['events'] if e[0] in ('send','edit') and e[2] for row in json.loads(e[2]).get('inline_keyboard',[]) for b in row if 'callback_data' in b]
+            from rich_presentation_fixture import table_buttons
+            return [b['callback_data'] for b in table_buttons(r)] + [
+                b['callback_data'] for e in r['events'] if e[0] in ('send','edit') and e[2]
+                for row in json.loads(e[2]).get('inline_keyboard',[]) for b in row if 'callback_data' in b]
         def admin(**kw):return run('promotion_admin',actor=kw.pop('actor',9001),**kw)
         def next_button(r,suffix):return next(x for x in buttons(r) if x.endswith('_'+suffix))
         def guide(r,tail):
@@ -836,7 +844,7 @@ def main():
         assert sql(f"SELECT COUNT(*) FROM promotion_admin_drafts WHERE draft_key='{key}'")=='0'
         r=admin(callback='promoSearch_campaign')
         r=admin(text=long)
-        assert len(visible(r))==4096 and visible(r).endswith('…') and '&lt;ویژه&gt;' in body(r),r
+        assert isinstance(body(r),dict) and long in visible(r) and len(visible(r))<=32768,r
         assert json.loads(sql("SELECT temp FROM users WHERE userid=9001"))['draft']['query']==long
         admin(callback='promoHome')
         cases.append('actual_guided_long_text_and_search_display_budget_exact_storage_error_retry')
