@@ -9,6 +9,8 @@ checkout/message projection and the merchant configuration workflow.
 - Report purchase errors in the originating channel. Typed input has no
   callback to answer. Invalid custom units or an unavailable plan use the
   existing error message and retain the editor and Cancel until admission.
+  Previously offered catalogue buttons and standard input report closed
+  sales or withdrawn agency access without touching the current editor.
   Never create a payment draft for rejected input.
 - Keep the disposable plan or renewal screen until a distinct checkout
   selector is acknowledged for the buyer and registered. Payment evidence

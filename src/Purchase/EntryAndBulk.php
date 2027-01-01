@@ -17,11 +17,7 @@ if(in_array($data,['agentOneBuy','buySubscription','agentMuchBuy'],true)){
     $shortcut=($customerShortcut??null)==='buy';
     $buyType=match($data){'agentOneBuy'=>'one','agentMuchBuy'=>'much',default=>'none'};
     $agentShortcut=$shortcut && achbotAgencyActive($userInfo,$botState);
-    if (!achbotCustomerSaleAllowed($botState,(int)$from_id,(int)$admin)){
-        if ($shortcut) sendMessage(\achbotMessage('legacy_messages.selling_is_off'),null,'HTML');
-        else alert(\achbotMessage('legacy_messages.selling_is_off'));
-        return;
-    }
+    if (achbotPurchaseRouteDenied($update,(int)$from_id,(int)$admin,$userInfo,$botState,$buyType,$shortcut)) return;
     if ($agentShortcut) {
         $keyboard=[[
             ['text'=>\achbotMessage('legacy_buttons.agent_one_buy'),'callback_data'=>'agentOneBuy'],
@@ -30,7 +26,6 @@ if(in_array($data,['agentOneBuy','buySubscription','agentMuchBuy'],true)){
         sendMessage(\achbotMessage('admin_settings.config.get_callback_from_command.message.ce7759512b'),json_encode(['inline_keyboard'=>$keyboard]),'HTML');
         return;
     }
-    if (!achbotPurchaseModeAllowed($userInfo,$botState,$buyType)) return;
     $plans=achbotCustomerPurchasePlans($connection,$userInfo,$botState,$buyType,(int)$from_id,(int)$admin);
     $servers=[];
     foreach ($plans as $p) $servers[(int)$p['server_id']]=$p;

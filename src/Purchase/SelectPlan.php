@@ -14,9 +14,8 @@ $typedPlanInput=isset($update->message->text) && \AchBot\Telegram\Conversation\s
 $planSelectionCallback=preg_match('/\AselectPlan([1-9][0-9]*)_([1-9][0-9]*)_(?<buyType>none|one|much)\z/D',(string)$data,$match)===1;
 if(($planSelectionCallback ||
     ($typedPlanInput && preg_match('/\A(?:selectPlan|enterAccountName)([1-9][0-9]*)_([1-9][0-9]*)_(?<buyType>none|one|much)\z/D',$userInfo['step'],$match))) &&
-    achbotCustomerSaleAllowed($botState,(int)$from_id,(int)$admin) &&
     $text != \achbotMessage('legacy_buttons.cancel')){
-    if (!achbotPurchaseModeAllowed($userInfo,$botState,$match['buyType'])) return;
+    if (achbotPurchaseRouteDenied($update,(int)$from_id,(int)$admin,$userInfo,$botState,$match['buyType'])) return;
     require_once __DIR__.'/CheckoutPresentation.php';
     if (!achbotSupportsPlan($connection, (int)($match[1] ?? 0))) {
         achbotPurchaseFailure($planSelectionCallback,achbotMessage('purchase.entry_and_bulk.create_multiple_accounts.alert.d3fb64c4d9'));

@@ -1,5 +1,5 @@
 <?php
-/** AChBot V7: immutable V6.1 purchase helper definitions. */
+/** Shared purchase eligibility, catalogue and customer presentation. */
 if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     http_response_code(404);
     exit;
@@ -389,6 +389,28 @@ function achbotSaleablePlans(mysqli $db,?int $server=null,?int $category=null): 
 function achbotPurchaseModeAllowed(array $user,array $states,string $mode): bool {
     return $mode==='none' || (in_array($mode,['one','much'],true) &&
         achbotAgencyActive($user,$states));
+}
+
+/**
+ * A previously offered button or an open editor can outlive its access.
+ * A null mode leaves the existing custom template lookup in charge of its
+ * own mode error. Catalogue discovery and financial admission recheck access.
+ */
+function achbotPurchaseRouteDenied($update,int $actor,int $primary,array $user,array $states,?string $mode,bool $shortcut=false): bool {
+    if (!achbotCustomerSaleAllowed($states,$actor,$primary)) {
+        $error=achbotMessage('legacy_messages.selling_is_off');
+    } elseif ($mode!==null && !achbotPurchaseModeAllowed($user,$states,$mode)) {
+        $error=achbotMessage('purchase.catalogue.alert.10fd7f4fa9');
+    } else {
+        return false;
+    }
+
+    $callback=isset($update->callback_query);
+    if (\AchBot\Telegram\Conversation\source($update,$actor,$callback)) {
+        if ($callback && !$shortcut) alert($error);
+        else sendMessage($error,null,'HTML');
+    }
+    return true;
 }
 
 /** Custom purchase uses the same commercial templates as standard.

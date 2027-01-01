@@ -14,8 +14,8 @@ require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
 require_once __DIR__ . '/../Finance/PaymentLifecycle.php';
 require_once __DIR__.'/../Telegram/Conversation.php';
 
-if(preg_match('/\AselectServer(?<serverId>[1-9][0-9]*)_(?<buyType>none|one|much)\z/D',$data, $match) && achbotCustomerSaleAllowed($botState,(int)$from_id,(int)$admin) ) {
-    if (!achbotPurchaseModeAllowed($userInfo,$botState,$match['buyType'])) return;
+if(preg_match('/\AselectServer(?<serverId>[1-9][0-9]*)_(?<buyType>none|one|much)\z/D',$data, $match)){
+    if (achbotPurchaseRouteDenied($update,(int)$from_id,(int)$admin,$userInfo,$botState,$match['buyType'])) return;
     $sid = $match['serverId'];
         
     $categories=[];
@@ -36,8 +36,8 @@ if(preg_match('/\AselectServer(?<serverId>[1-9][0-9]*)_(?<buyType>none|one|much)
     }
 
 }
-if(preg_match('/\AselectCategory(?<categoryId>[1-9][0-9]*)_(?<serverId>[1-9][0-9]*)_(?<buyType>none|one|much)\z/D',$data,$match) && achbotCustomerSaleAllowed($botState,(int)$from_id,(int)$admin)) {
-    if (!achbotPurchaseModeAllowed($userInfo,$botState,$match['buyType'])) return;
+if(preg_match('/\AselectCategory(?<categoryId>[1-9][0-9]*)_(?<serverId>[1-9][0-9]*)_(?<buyType>none|one|much)\z/D',$data,$match)){
+    if (achbotPurchaseRouteDenied($update,(int)$from_id,(int)$admin,$userInfo,$botState,$match['buyType'])) return;
     $call_id = $match['categoryId'];
     $sid = $match['serverId'];
     $respd=achbotCustomerPurchasePlans($connection,$userInfo,$botState,$match['buyType'],(int)$from_id,(int)$admin,(int)$sid,(int)$call_id);
@@ -78,8 +78,8 @@ if(preg_match('/\AselectCategory(?<categoryId>[1-9][0-9]*)_(?<serverId>[1-9][0-9
     }
 
 }
-if(preg_match('/\AselectCustomPlan(?<categoryId>[1-9][0-9]*)_(?<serverId>[1-9][0-9]*)_(?<buyType>none|one)\z/D',$data,$match) && achbotCustomerSaleAllowed($botState,(int)$from_id,(int)$admin)) {
-    if (!achbotPurchaseModeAllowed($userInfo,$botState,$match['buyType'])) return;
+if(preg_match('/\AselectCustomPlan(?<categoryId>[1-9][0-9]*)_(?<serverId>[1-9][0-9]*)_(?<buyType>none|one)\z/D',$data,$match)){
+    if (achbotPurchaseRouteDenied($update,(int)$from_id,(int)$admin,$userInfo,$botState,$match['buyType'])) return;
     $call_id = $match['categoryId'];
     $sid = $match['serverId'];
     $respd=achbotCustomerCustomPlans($connection,$userInfo,$botState,$match['buyType'],(int)$from_id,(int)$admin,(int)$sid,(int)$call_id);
@@ -117,7 +117,8 @@ if (preg_match('/\AcatalogueDetail([1-9][0-9]*)_([1-9][0-9]*)_(none|one|much)_(s
     \AchBot\Telegram\Conversation\replaceTransient($actor,(int)$message_id,$body,$keys);
     return;
 }
-if(preg_match('/\AselectCustomePlan(?<planId>[1-9][0-9]*)_(?<categoryId>[1-9][0-9]*)_(?<buyType>none|one)\z/D',$data, $match) && achbotCustomerSaleAllowed($botState,(int)$from_id,(int)$admin)){
+if(preg_match('/\AselectCustomePlan(?<planId>[1-9][0-9]*)_(?<categoryId>[1-9][0-9]*)_(?<buyType>none|one)\z/D',$data, $match)){
+    if (achbotPurchaseRouteDenied($update,(int)$from_id,(int)$admin,$userInfo,$botState,null)) return;
     $plan=achbotCustomerCustomPlan($connection,$userInfo,$botState,$match['buyType'],(int)$from_id,(int)$admin,
         (int)$match['categoryId'],(int)$match['planId']);
     if (!$plan) {

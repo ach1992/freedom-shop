@@ -211,8 +211,36 @@ def check_shared_commerce_operations(sql, run):
         assert r['events']==[['alert',catalog_message('purchase.catalogue.alert.67fda139df'),True]] and r['user']['step']=='none',r
         capture('custom_open_'+label,r,2001)
     state(sellState='off')
-    r=run('catalogue',callback=start);assert not r['events'] and r['user']['step']=='none',r
+    r=run('catalogue',callback=start)
+    assert r['events']==[['alert',catalog_message('legacy_messages.selling_is_off')]] and r['user']['step']=='none',r
     capture('custom_sale_closed',r,2001)
+    # Exercise already visible controls after closing sales and after a
+    # role change. Neither the current editor nor the commercial state moves.
+    def denied_purchase(actor,mode,step,value,message):
+        editor(actor,step,{'fixture':'unchanged'})
+        snapshot=commercial()
+        original_editor=sql(f"SELECT step,temp FROM users WHERE userid={actor}")
+        buttons=[('catalogue','selectServer2_'),('catalogue','selectCategory1_2_'),
+                 ('catalogue','selectCustomPlan1_2_'),('standard','selectPlan7_1_')]
+        if mode=='one':
+            buttons.extend([('entry','agentOneBuy'),('entry','agentMuchBuy')])
+        for op,prefix in buttons:
+            button=prefix+mode if prefix.endswith('_') else prefix
+            r=run(op,actor=actor,callback=button,record_delete=True)
+            assert r['events']==[['alert',catalog_message(message)]],(op,button,r)
+            assert sql(f"SELECT step,temp FROM users WHERE userid={actor}")==original_editor
+        r=run('standard',actor=actor,text=value,record_delete=True)
+        assert r['events']==[['send',catalog_message(message),None,'HTML']],r
+        assert not run('standard',actor=actor,text=value,chat_type='group')['events']
+        assert not run('catalogue',actor=actor,callback='selectServer2_'+mode,chat=9999)['events']
+        assert sql(f"SELECT step,temp FROM users WHERE userid={actor}")==original_editor
+        assert commercial()==snapshot
+        editor(actor,'none')
+    denied_purchase(2001,'none','enterAccountName7_1_none','buyer123','legacy_messages.selling_is_off')
+    state()
+    sql('UPDATE users SET is_agent=0 WHERE userid=2002')
+    denied_purchase(2002,'one','selectPlan7_1_much','3','purchase.catalogue.alert.10fd7f4fa9')
+    sql('UPDATE users SET is_agent=1 WHERE userid=2002')
     for step,value in [(gb,'2'),(day,'3'),(name,'buyer123')]:
         state()
         editor(2001,step)
