@@ -5892,13 +5892,30 @@ DELIMITER ;
                     # The Native peer commits the create but loses its reply.
                     # Recovery must observe the original unlimited entitlement,
                     # even after the mutable catalogue is finite again.
-                    sql("UPDATE server_plans SET volume_bytes=0 WHERE id=7")
+                    uid=9461 if mode=='strict' else 9462
+                    sql(f"INSERT INTO users(userid,name,username,wallet,date,isAdmin,first_start) VALUES ({uid},'Unlimited','unlimited_{uid}',7000000,'1700000000',0,'sent')")
+                    sql("UPDATE server_plans SET volume_bytes=0,price=6000000 WHERE id=7")
+                    req=dict(customer_id=uid,route='standard',plan_id=7,quantity=1,purchase_mode='none')
+                    # Each independent numeric tier would match zero bytes.
+                    # None may discount or reward the unlimited purchase.
+                    def volume_rule(kind):
+                        code=mode+'-finite-'+kind
+                        cfg=dict(routes=['standard'],stack=True,scope=dict(plans=[7]),
+                            benefit_pattern=dict(kind='tiers',metric='volume',maximum=1073741824,
+                                tiers=[dict(threshold=0,effects=dict(money=dict(type='percent',amount=100)))]))
+                        sql(f"""INSERT INTO discounts(hash_id,rule_mode,title,rule_config,type,amount,expire_date,expire_count,can_use)
+                            VALUES ('{code}','{kind}','Finite','{json.dumps(cfg)}','percent',0,0,-1,-1)""")
+                        return code
+                    campaign,coupon,reward=[volume_rule(kind) for kind in ('campaign','coupon','reward')]
+                    q=php(mode,'commercial_quote',request=dict(req,coupon_code=coupon))['ordinary']
+                    assert q['unlimited_volume'] and q['final_price_toman']==6000000 and not any(q[k] for k in ('campaign','coupon','reward')),q
                     h=mode+'-unlimited-buy'
-                    pid=php(mode,'checkout_insert',hash=h,type='BUY_SUB',price=100)
+                    pid=php(mode,'checkout_insert',hash=h,type='BUY_SUB',price=6000000,actor=uid)
                     assert pid>0 and php(mode,'historical_checkout',pay=pid)
-                    before=int(sql("SELECT wallet FROM users WHERE userid=1001"))
+                    assert not php(mode,'checkout_discount',pay=pid,code=coupon,actor=uid)['success']
+                    assert sql(f"SELECT price FROM pays WHERE id={pid}")=='6000000'
                     remaining=int(sql("SELECT ucount FROM server_info WHERE id=2"))
-                    r=php(mode,'checkout_wallet',hash=h)
+                    r=php(mode,'checkout_wallet',hash=h,actor=uid)
                     assert r['status']=='funded',r
                     op=r['operation'];n=posts()
                     faults.append('lost_response')
@@ -5906,9 +5923,11 @@ DELIMITER ;
                     sql("UPDATE server_plans SET volume_bytes=2147483648 WHERE id=7")
                     retry(op);step(mode,op,'applied');step(mode,op,'completed')
                     assert php(mode,'historical_checkout',pay=pid)
-                    assert php(mode,'checkout_wallet',hash=h)['status']=='already_funded'
+                    assert php(mode,'checkout_wallet',hash=h,actor=uid)['status']=='already_funded'
                     assert posts()==n+1 and int(sql("SELECT ucount FROM server_info WHERE id=2"))==remaining-1
-                    assert int(sql("SELECT wallet FROM users WHERE userid=1001"))==before-100
+                    assert sql(f"SELECT wallet FROM users WHERE userid={uid}")=='1000000'
+                    assert sql(f"SELECT COUNT(*) FROM wallet_entries WHERE source_kind='service_debit' AND source_ref='{op}'")=='1'
+                    assert sql(f"SELECT COUNT(*) FROM discount_redemptions WHERE service_operation_id={op}")=='0'
                     order=int(sql(f"SELECT order_id FROM service_effects WHERE source_kind='service_operation' AND source_ref='{op}' AND state='local_recorded' AND requested_bytes=0"))
                     peer=native(order)
                     assert peer['data_limit']==0 and peer['expire']
@@ -5916,6 +5935,28 @@ DELIMITER ;
                     assert php(mode,'deliver',id=did)=='acknowledged'
                     assert 'نامحدود' in sql(f"SELECT caption FROM fixture_telegram WHERE intent_id={did}")
                     cases.append(mode+'_unlimited_buy_lost_create_response_exact_delivery_and_replay')
+                    # The finite boundary still qualifies. Verify coupon and
+                    # reward independently before enabling the full discount.
+                    sql(f"UPDATE discounts SET is_active=0 WHERE hash_id='{campaign}'")
+                    sql("UPDATE server_plans SET volume_bytes=1073741824 WHERE id=7")
+                    q=php(mode,'commercial_quote',request=req)['ordinary']
+                    assert q['reward'] and q['final_price_toman']==6000000,q
+                    q=php(mode,'commercial_quote',request=dict(req,coupon_code=coupon))['ordinary']
+                    assert q['coupon'] and q['final_price_toman']==0,q
+                    sql(f"UPDATE discounts SET is_active=(hash_id='{campaign}') WHERE hash_id IN ('{campaign}','{coupon}','{reward}')")
+                    q=php(mode,'commercial_quote',request=req)['ordinary']
+                    assert q['campaign'] and q['final_price_toman']==0,q
+                    h=mode+'-finite-buy'
+                    pid=php(mode,'checkout_insert',hash=h,type='BUY_SUB',price=6000000,actor=uid)
+                    assert pid>0 and sql(f"SELECT price FROM pays WHERE id={pid}")=='0'
+                    r=php(mode,'checkout_wallet',hash=h,actor=uid)
+                    assert r['status']=='funded',r
+                    op=r['operation']
+                    step(mode,op,'applied');step(mode,op,'completed')
+                    assert sql(f"SELECT wallet FROM users WHERE userid={uid}")=='1000000'
+                    assert sql(f"SELECT COUNT(*) FROM discount_redemptions WHERE service_operation_id={op} AND state='consumed'")=='1'
+                    sql(f"UPDATE discounts SET is_active=0 WHERE hash_id='{campaign}'; UPDATE server_plans SET volume_bytes=2147483648,price=100 WHERE id=7")
+                    cases.append(mode+'_finite_volume_tier_campaign_coupon_reward_boundary')
                     sql("""UPDATE users SET is_agent=1,discount_percent='{"normal":25}',step='none' WHERE userid=9002""")
                     for flag in (0,1):
                         sql(f"UPDATE orders_list SET agent_bought={flag} WHERE id={oid}")

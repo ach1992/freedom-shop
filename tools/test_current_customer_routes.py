@@ -2087,6 +2087,19 @@ def main():
         assert sql("SELECT COUNT(*) FROM discount_redemptions WHERE discount_id=(SELECT id FROM discounts WHERE hash_id='admin-list')")=='0'
         sql("DELETE FROM discounts WHERE hash_id='admin-list'; UPDATE server_plans SET descr='description' WHERE id=7")
         cases.append('admin_list_campaign_price_only_unchanged_free_quote')
+        # A capped byte tier must not treat unlimited as zero bytes.
+        cfg=json.dumps(dict(routes=['standard'],stack=False,scope=dict(plans=[7]),
+            benefit_pattern=dict(kind='tiers',metric='volume',maximum=1073741824,
+                tiers=[dict(threshold=0,effects=dict(money=dict(type='percent',amount=100)))])))
+        sql(f"""INSERT INTO discounts(hash_id,rule_mode,title,rule_config,type,amount,expire_date,expire_count,can_use)
+            VALUES ('finite-volume','campaign','List','{cfg}','percent',0,0,-1,-1)""")
+        for quota in (0,1073741824,2147483648):
+            sql(f"UPDATE server_plans SET volume_bytes={quota} WHERE id=7")
+            customer=price_button(2001)
+            label=catalog_message('labels.free_price') if quota==1073741824 else '6,000,000'+catalog_message('labels.currency_toman_suffix')
+            assert customer==price_button(9001) and customer['text'].endswith(label),customer
+        sql("DELETE FROM discounts WHERE hash_id='finite-volume'; UPDATE server_plans SET volume_bytes=0 WHERE id=7")
+        cases.append('admin_customer_list_numeric_tier_excludes_unlimited')
         # Invalid duration still fails closed. Only the failure may answer
         # this click, so a progress toast cannot obscure it.
         before=sql('SELECT COUNT(*) FROM pays')

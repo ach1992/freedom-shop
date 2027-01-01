@@ -282,6 +282,9 @@ use the normal activation owner.
   service rows can also use the ordinary fixed/ratio unit grants and caps.
   The existing rule-level monetary cap remains an additional ceiling.
   Seconds/bytes use native exact thresholds, not rounded catalogue labels.
+  For new standard purchases, unlimited volume has no numeric byte value
+  for campaign, coupon or reward tiers. Price, duration and quantity tiers
+  remain independent.
   While tiers are selected, simple benefits are inactive; clearing the
   tiers restores the editable simple configuration. Nothing is activated
   by editing a draft or viewing an example. Campaign price precedes coupon
