@@ -1,6 +1,6 @@
 {
-  "predecessor": "v0.21.0",
+  "predecessor": "v0.22.0",
   "predecessor_schema_sha256": "1caee92d3bcec06642016e9f3fb9cb9d703fbef62eef7634f704dc94777a334f",
   "migration": null,
-  "rollback_compatible": true
+  "rollback_compatible": false
 }

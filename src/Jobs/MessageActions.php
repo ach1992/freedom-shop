@@ -69,7 +69,8 @@ function achbotMessageActionRecord(mysqli $db,int $jobId,int $broadcastId,string
             achbotBroadcastQuery($db,'UPDATE bc_messages SET reply_markup=? WHERE id=CAST(? AS UNSIGNED)',[$replacement,$rowId]);
         $counter=$ok?'ok_cnt':'fail_cnt';
         $extra=$unknownMarkup?',unknown_markup_cnt=unknown_markup_cnt+1':'';
-        achbotBroadcastQuery($db,"UPDATE bc_jobs SET $counter=$counter+1$extra,updated_at=IF(state=4,NOW(),updated_at) WHERE id=?",[$jobId]);
+        achbotBroadcastQuery($db,"UPDATE bc_jobs SET $counter=$counter+1$extra,
+            updated_at=IF(state=4 AND (updated_at IS NULL OR updated_at<NOW()),NOW(),updated_at) WHERE id=?",[$jobId]);
         if ($db->warning_count!==0 || !$db->commit()) throw new RuntimeException('message_action_record_commit',$db->errno);
     } catch (Throwable $error) {
         try {$db->rollback();} catch (Throwable $ignored) {}
@@ -86,7 +87,13 @@ function achbotMessageActions(mysqli $connection): void {
     $claimed=false;
     $claim=null;
     try {
-        $job=achbotJobTake($connection,'bc_jobs');
+        // Share the same deadline with scheduled admission and sends.
+        $now=hrtime(true);
+        $sliceUntil=$now+intdiv(achbotBulkDeadline()-$now,3);
+        if ($sliceUntil<=$now || achbotBulkCooldownUs($connection)>0) return;
+        $identity=achbotNextMessageAction($connection);
+        if (!$identity || hrtime(true)>=$sliceUntil) return;
+        $job=achbotJobTake($connection,'bc_jobs',$identity);
         if (!$job) return;
         $jobId=(int)$job['id'];
         $broadcastId=(int)$job['broadcast_id'];
@@ -133,7 +140,6 @@ function achbotMessageActions(mysqli $connection): void {
         }
         $next='0';
         $claim=achbotJobClaimStatement($connection,'bc_jobs',$next,$jobId,$offset);
-        $sliceUntil=achbotJobSliceDeadline();
         while ($row=$rows->fetch_assoc()) {
             if (hrtime(true)>=$sliceUntil) break;
             $next=(string)$row['id'];$uid=(int)$row['userid'];$mid=(int)$row['message_id'];
@@ -171,6 +177,7 @@ function achbotMessageActions(mysqli $connection): void {
                     'delete'=>deleteOne($uid,$mid),
                     'edit'=> $sendType==='text'
                         ?bot('editMessageText',['chat_id'=>$uid,'message_id'=>$mid,
+                            'link_preview_options'=>'{"is_disabled":true}',
                             'text'=>(string)$job['new_html'],'reply_markup'=>$markup,'parse_mode'=>'HTML'])
                         :bot('editMessageCaption',['chat_id'=>$uid,'message_id'=>$mid,
                             'caption'=>(string)$job['new_html'],'reply_markup'=>$markup,'parse_mode'=>'HTML']),
@@ -193,6 +200,13 @@ function achbotMessageActions(mysqli $connection): void {
                 :($outcome['result']==='acknowledged' && ($res->result??null)===true);
             if (!$ok) error_log('achbot_message_action_unconfirmed job_id='.$jobId.' row_id='.$next.
                 ' result='.$outcome['result'].' code='.(int)($outcome['code']??0));
+            if ($outcome['code']===429) {
+                // Persist the shared wait before optional counters or pin
+                // evidence. Keep the already committed action cursor.
+                $delay=$outcome['retry_after']??\AchBot\Telegram\Response\retryBackoff(1);
+                $claimed=false;
+                achbotJobPause($connection,'bc_jobs','message_action',$jobId,$offset,$delay);
+            }
             try {
                 $saved=$ok && $replacement!==null
                     ?(\AchBot\Telegram\Response\isEditNoop($res)?$replacement:achbotBroadcastAcknowledgedMarkup($res,$replacement))
@@ -205,8 +219,7 @@ function achbotMessageActions(mysqli $connection): void {
                 error_log('achbot_message_action_record_failed job_id='.$jobId.' row_id='.$next.
                     ' acknowledged='.(int)$ok.' class='.get_class($error).' code='.(int)$error->getCode());
             }
-            if ($outcome['code']===429) {
-                $delay=$outcome['retry_after']??0;
+            if ($delay>0) {
                 error_log('achbot_message_action_rate_deferred job_id='.$jobId.' row_id='.$next.' retry_after='.$delay);
                 return;
             }

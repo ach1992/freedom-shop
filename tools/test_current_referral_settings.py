@@ -161,6 +161,7 @@ if (isset($spec['channel_route'])) {
 if ($spec['renewal_route']??false) {
     $botState=json_decode(achbotProviderRow($connection,"SELECT value FROM setting WHERE type='BOT_STATES'")['value']??'{}',true);
     require_once $root.'/src/Admin/RenewalSettings.php';
+    require_once $root.'/src/Admin/DeletionSettings.php';
     eval(str_replace('__DIR__',var_export($root,true),achbotExtractFunction($root.'/config.php','achbotMutateBotStates')));
     if ($data!=='' && !($spec['missing_source_keyboard']??false)) {
         $update->callback_query->message->from->id=999999;
@@ -266,7 +267,8 @@ if (isset($spec['ordinary_route'])) {
     return;
 }
 if ($spec['renewal_route']??false) {
-    $status=achbotAutoRenewSettingsRoute($connection,$from_id,$update,$userInfo,$cancelKey);
+    $status=achbotAutoRenewSettingsRoute($connection,$from_id,$update,$userInfo,$cancelKey) ||
+        achbotAutoDeleteSettingsRoute($connection,$from_id,$update,$userInfo,$cancelKey);
     if (!$status && ($spec['cancel']??false)) eval(section('// Final ordinary-editor cancellation',"
 ?>"));
     return;
@@ -810,6 +812,58 @@ def main():
             assert row(1001)==['none',''] and states()==expected,r
             sql("DELETE FROM setting WHERE type='BOT_STATES'; UPDATE setting SET value='manager' WHERE type='ADMIN_ROLE_9002'")
             case('automatic_renewal_settings_default_decimal_zero_stale_role_and_ownership')
+            # The deletion controls must also work with no BOT_STATES row.
+            def deletion_keys(result):
+                keys=json.loads(result['events'][-1]['keys'])['inline_keyboard']
+                assert keys[-1][0]['callback_data']=='botSettings' and len(keys)==3,keys
+                assert all(len(r)==1 and len(r[0]['callback_data'])<=64 for r in keys)
+                return keys[0][0],keys[1][0]
+            switch,duration=deletion_keys(renewal(callback='ad|m'))
+            assert switch['text']==catalog_message('admin_settings.auto_delete.on')
+            assert duration['text']==catalog_message('admin_settings.auto_delete.days',value='10')
+            assert count('BOT_STATES')==0
+            for actor,opts in [(1001,{}),(9002,{'missing_source_keyboard':True}),(9002,{'chat_type':'group'})]:
+                r=renewal(actor,callback=switch['callback_data'],**opts)
+                assert count('BOT_STATES')==0
+                assert [e['kind'] for e in r['events']]==(['ack'] if actor==1001 else []),r
+            paused,duration=deletion_keys(renewal(9002,callback=switch['callback_data']))
+            paused_state=states()
+            assert paused_state['autoDeleteEnabled']=='off' and 'autoDeleteDays' not in paused_state
+            assert paused['text']==catalog_message('admin_settings.auto_delete.off')
+            renewal(callback=duration['callback_data'])
+            opened=row();gen=int(opened[1].split(':')[0])
+            assert opened[0].startswith('autoDeleteDays_')
+            for invalid in ('-1','0','۱.۵','1e1','10 days','9223372036854775808','99999'):
+                r=renewal(text=invalid)
+                assert states()==paused_state and row()==opened and not succeeded(r),r
+            r=renewal(text='۱',update=gen-1)
+            assert row()==opened and not r['events'],r
+            r=renewal(text='۰۱۲')
+            assert row()==['none',''] and len(saved(r))==1,r
+            changed=states()
+            assert changed['autoDeleteDays']==12 and changed['autoDeleteEnabled']=='off'
+            fresh,days=deletion_keys(r)
+            assert days['text']==catalog_message('admin_settings.auto_delete.days',value='12')
+            renewal(9002,callback=paused['callback_data'])
+            assert states()==changed
+            renewal(9002,callback=days['callback_data'])
+            before=row(9002)
+            enabled,_=deletion_keys(renewal(callback=fresh['callback_data']))
+            current=states()
+            assert current['autoDeleteEnabled']=='on' and current['autoDeleteDays']==12
+            # Reject typed edits opened before a concurrent settings change,
+            # plus the original button even after the switch returns to on.
+            assert not succeeded(renewal(9002,text='22')) and row(9002)==before and states()==current
+            renewal(callback=switch['callback_data'])
+            assert states()==current
+            renewal(9002,cancel=True)
+            assert row(9002)==['none','']
+            sql("UPDATE setting SET value='operator' WHERE type='ADMIN_ROLE_9002'")
+            renewal(9002,callback=enabled['callback_data'])
+            assert states()==current
+            sql("DELETE FROM setting WHERE type='BOT_STATES'; UPDATE setting SET value='manager' WHERE type='ADMIN_ROLE_9002'")
+            case('automatic_deletion_settings_integer_stale_switch_role_and_ownership')
+
 
 
 

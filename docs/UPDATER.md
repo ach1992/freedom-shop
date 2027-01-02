@@ -333,6 +333,26 @@ original active recovery directory yourself. Once the new installation
 is verified, use its normal Updater. This procedure is not a recurring
 runtime dependency, a new updater admission gate, or a database restore.
 
+### Updating from v0.22.0
+
+The adjacent package keeps the same schema and needs no data migration.
+Use the normal adjacent update and preserve private configuration. Check
+for local fixes in the Cron coordinator, broadcast sender, content and
+checkpoint code before upgrading. Reconcile those files against the
+verified installed manifest under the normal maintenance fence. Preserve
+local backups, held deliveries and queue cursors. Never copy local patches
+over the new runtime or bypass the updater’s file checks.
+
+During a fenced interruption, use the verified recovery runtime to resume
+or return to the exact predecessor if the updater proves it safe. After
+reopening, runtime rollback to v0.22.0 is unsupported. That reader rejects
+new purchase views, QR captions and catalog offsets, lacks transfer review
+and ignores an automatic deletion pause. Keep the compatible reader,
+use the independent Rich presentation switches for display fallback and
+recover forward. Retain current financial and Native evidence, original
+parts, uncertain sends, queued edits, deferred recipients and deadlines.
+Never restore a pre-update database over later work.
+
 ## Release-owned transition
 
 Maintain update/transition.json in the matching source for each new

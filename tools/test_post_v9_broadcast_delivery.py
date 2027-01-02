@@ -23,6 +23,11 @@ DRIVER = r'''<?php
 $root=$argv[1];$mode=$argv[4];$trace=$argv[5];
 $connection=new mysqli('localhost','root','',$argv[3],0,$argv[2]);
 $connection->set_charset('utf8mb4');
+define('ACHBOT_BULK_WAIT_FILE',$trace.'.bulk-wait');
+if (str_starts_with($mode,'short:')) {
+    define('ACHBOT_BULK_UNTIL_NS',hrtime(true)+200000000);
+    $mode=substr($mode,6);
+}
 if (str_starts_with($mode,'strictsql:') || str_starts_with($mode,'loosesql:')) {
     $connection->query("SET SESSION sql_mode='".(str_starts_with($mode,'strictsql:')?'STRICT_TRANS_TABLES':'')."'");
     $mode=substr($mode,strpos($mode,':')+1);
@@ -41,7 +46,7 @@ function achbotNotifyAdmins($method,$payload,$options) {
     $target=$GLOBALS['actionMode']?'bc_jobs':'send_list';
     $id=$GLOBALS['actionMode']?18:8;
     file_put_contents($GLOBALS['trace'].'.notices',json_encode([
-        'method'=>$method,'phase'=>$phase,'text'=>$payload['text'],
+        'method'=>$method,'phase'=>$phase,'ref'=>$options['report_ref'],'text'=>$payload['text'],
         'state'=>(int)$GLOBALS['connection']->query("SELECT state FROM $target WHERE id=$id")->fetch_row()[0]
     ],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE)."\n",FILE_APPEND|LOCK_EX);
     if ($GLOBALS['mode']==='cancel_before_claim' && $phase==='started')
@@ -62,7 +67,8 @@ function bot($method,$payload) {
 }
 function fixtureWire($method,$payload) {
     $uid=(int)$payload['chat_id'];
-    $event=['method'=>$method,'uid'=>$uid,'payload'=>$payload];
+    $event=['method'=>$method,'uid'=>$uid,'payload'=>$payload,
+        'broadcast'=>$GLOBALS['achbotTelegramDiagnosticContext']['broadcast_id']??null];
     if ($GLOBALS['actionMode']) {
         // Read from a second connection before the fake external effect:
         // the claim must already be visible as an exact committed identity.
@@ -121,6 +127,9 @@ function fixtureWire($method,$payload) {
     if ($mode==='rate_limited' && $uid===1001)
         return (object)['ok'=>false,'error_code'=>429,'description'=>'Too Many Requests',
             'parameters'=>(object)['retry_after'=>120]];
+    if ($mode==='bad_wait' && $uid===1001)
+        return (object)['ok'=>false,'error_code'=>429,'description'=>'Too Many Requests',
+            'parameters'=>(object)['retry_after'=>'-2 seconds']];
     if ($mode==='rate_without_wait' && $uid===1001)
         return (object)['ok'=>false,'error_code'=>429,'description'=>'Too Many Requests'];
     if ($GLOBALS['actionMode']) {
@@ -250,7 +259,28 @@ if ($mode==='progress') {
     return;
 }
 if ($mode==='monotonic_pause') {markPaused($connection,'send_list',8);return;}
-if (str_starts_with($mode,'jobsStatus') || str_starts_with($mode,'pinManage')) {
+if ($mode==='blocked_checkpoint') {
+    $actionMode=true;$mode='rate_limited';$inlineStartKey='{"inline_keyboard":[]}';
+    try {require $root.'/src/Jobs/MessageActions.php';}
+    catch (RuntimeException $e) {
+        if ($e->getMessage()!=='message_action_worker_deferred') throw $e;
+        $actionMode=false;
+        require $root.'/src/Jobs/BroadcastSend.php';
+        return;
+    }
+    throw new RuntimeException('expected_checkpoint_failure');
+}
+if ($mode==='cancel_dispatch') {
+    $connection->begin_transaction();
+    if (!achbotBroadcastCancelLocked($connection,9001,9001,8)) throw new RuntimeException('fixture_cancel');
+    $connection->commit();
+    return;
+}
+if ($mode==='jobCancel_18') {
+    $message_id=91;
+    function editText(...$args) {}
+}
+if ($mode==='jobCancel_18' || str_starts_with($mode,'jobsStatus') || str_starts_with($mode,'pinManage')) {
     $data=$mode;$text='';$from_id=$admin=9001;$userInfo=['step'=>'none','isAdmin'=>true];
     require_once $root.'/src/Presentation/Labels.php';
     function groupFa($g) {return \AchBot\Presentation\Labels\audience($g);}
@@ -384,7 +414,7 @@ def main():
             assert admit(op='domain_confirm',id=8,token=preview['token'])=='confirmed'
         def completed(count,kind='text'):
             finished=[json.loads(line) for line in notices.read_text().splitlines()
-                      if json.loads(line)['phase']=='completed']
+                      if json.loads(line)['ref']=='broadcast:8:completed']
             title='فوروارد' if kind=='forwardall' else 'ارسال'
             expected=(f'📣 پردازش {title} همگانی به پایان رسید.\n\n'
                       f'✅ تعداد گیرندگان با پاسخ موفق ثبت‌شده از تلگرام: {count} نفر\n\n'
@@ -778,9 +808,11 @@ def main():
         sql('UPDATE send_list SET updated_at=NOW() WHERE id=8')
         run();run()
         completed(3)
-        assert [e['uid'] for e in events()]==[1001]+users
+        assert [e['uid'] for e in events() if e['broadcast']==8]==[1001]+users
+        assert [e['uid'] for e in events() if e['broadcast']==9]==users
         assert outcomes()['counts']['acknowledged']==3
-        assert sql('SELECT state FROM send_list WHERE id=9')=='1'
+        assert sql('SELECT state FROM send_list WHERE id=9')=='3'
+        assert sql('SELECT COUNT(*) FROM bc_messages WHERE broadcast_id=9')=='3'
         cases.append('rate_limit_checkpoint_survives_ticks_and_retries_exact_recipient')
         seed();freeze()
         log=run('prewire')
@@ -804,14 +836,22 @@ def main():
                 assert sql("SELECT content_fidelity FROM broadcast_recipients WHERE broadcast_id=8 AND userid=1001")==fidelity
                 e=[e['payload'] for e in events() if e['uid']==1001]
                 field='text' if kind=='text' else 'caption'
+                for payload in e:
+                    if kind=='text':
+                        assert json.loads(payload['link_preview_options'])=={'is_disabled':True}
+                    else:
+                        assert 'link_preview_options' not in payload
+                    assert payload.get('reply_markup')==e[0].get('reply_markup')
                 assert e[-1][field]==('<b>A &amp; B</b>' if fidelity=='emoji' else 'A & B'),e
                 assert outcomes()['downgraded']==1
         cases.append('definite_format_rejection_emoji_and_plain_text_media_fallback')
         seed();freeze()
         log=run('rate_without_wait')
-        assert 'rate_deferred broadcast_id=8 user_id=1001 retry_after=0' in log
+        assert 'rate_deferred broadcast_id=8 user_id=1001 retry_after=5' in log
         assert [e['uid'] for e in events()]==[1001]
         assert outcomes()=={'total':3,'counts':dict(pending=2,sending=0,deferred=1,acknowledged=0,rejected=0,unknown=0,skipped=0,cancelled=0)}
+        assert int(sql('SELECT TIMESTAMPDIFF(SECOND,NOW(),updated_at) FROM send_list WHERE id=8'))>0
+        sql('UPDATE send_list SET updated_at=NOW() WHERE id=8')
         run();run()
         completed(3)
         assert [e['uid'] for e in events()]==[1001]+users
@@ -819,6 +859,26 @@ def main():
         sql("UPDATE bc_messages SET deleted=1 WHERE broadcast_id=8")
         assert outcomes()['counts']['acknowledged']==3
         cases.append('explicit_rate_limit_without_wait_yields_one_tick_and_retries')
+        seed();freeze()
+        # SQL fails once while committing the definitive 429. Reconcile and
+        # finish only this checkpoint; a missing hint must not spin.
+        sql("""DELIMITER //\nCREATE TRIGGER fixture_once BEFORE UPDATE ON broadcast_recipients FOR EACH ROW
+            BEGIN IF NEW.delivery_state='deferred' AND @defer_failed IS NULL THEN
+            SET @defer_failed=1; SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='checkpoint'; END IF; END//\nDELIMITER ;\n""")
+        try:
+            log=run('bad_wait')
+        finally:
+            sql('DROP TRIGGER fixture_once')
+        assert 'checkpoint_retry broadcast_id=8' in log and 'retry_after=5' in log,log
+        assert outcomes()['counts']['deferred']==1 and len(events())==1
+        sql('UPDATE send_list SET updated_at=NOW() WHERE id=8')
+        log=run('bad_wait')
+        assert 'retry_after=10' in log and len(events())==2,log
+        sql('UPDATE send_list SET updated_at=NOW() WHERE id=8')
+        run();run()
+        assert [e['uid'] for e in events()]==[1001,1001]+users
+        completed(3)
+        cases.append('malformed_and_repeated_429_reconciled_checkpoint_no_extra_send')
         seed();freeze()
         run('mixed');run()
         assert outcomes()=={'total':3,'counts':dict(pending=0,sending=0,deferred=0,acknowledged=1,rejected=2,unknown=0,skipped=0,cancelled=0)}
@@ -933,6 +993,8 @@ def main():
             assert [e['uid'] for e in events()]==users
             assert all(e['method']==method and e['payload']['message_id']==e['uid']+10000 for e in events()),events()
             if action=='edit':
+                assert all(e['payload'].get('link_preview_options')==(
+                    '{"is_disabled":true}' if kind=='text' else None) for e in events())
                 field='text' if kind=='text' else 'caption'
                 assert all(e['payload'][field]=='<b>ویرایش</b> &amp;' and e['payload']['parse_mode']=='HTML' for e in events())
             if action=='pin':assert sql('SELECT SUM(pinned) FROM bc_messages')=='3'
@@ -1160,6 +1222,99 @@ def main():
             while cleanup('slice'):pass
             assert cleanup('status')['state']=='done'
             return p
+        def competitor():
+            sql("INSERT INTO send_list(id,type,state,text,text_html) VALUES(9,'text',1,'next','next')")
+        def check_boundary(table,job):
+            assert int(sql(f"SELECT TIMESTAMPDIFF(SECOND,NOW(),updated_at) FROM {table} WHERE id={job}"))>100
+            run('action:normal');run()
+            assert len(events())==1
+            sql(f"UPDATE {table} SET updated_at=NOW() WHERE id={job}")
+            run()
+            assert [e['uid'] for e in events() if e['broadcast']==9]==users
+        seed_action('pin')
+        sql("INSERT INTO bc_jobs(id,broadcast_id,action,state) VALUES(19,8,'delete',1)")
+        competitor()
+        sql("""DELIMITER //\nCREATE TRIGGER fixture_pause BEFORE UPDATE ON bc_jobs FOR EACH ROW
+            BEGIN IF NEW.updated_at>NOW() AND @pause_failed IS NULL THEN
+            SET @pause_failed=1; SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='pause'; END IF; END//\nDELIMITER ;\n""")
+        try: assert 'checkpoint_retry' in run('action:rate_limited')
+        finally: sql('DROP TRIGGER fixture_pause')
+        action_result(1,0,1)
+        run('jobCancel_18')
+        action_result(4,0,1)
+        check_boundary('bc_jobs',18)
+        run('action:normal')
+        assert all(e['method']=='deleteMessage' for e in events()[-3:])
+        cases.append('cancelled_action_retry_checkpoint_still_fences_both_lanes')
+        # When SQL remains unavailable for the checkpoint, the process
+        # still runs scheduled admission but cannot spend a second call.
+        seed_action('pin');competitor()
+        sql("""DELIMITER //\nCREATE TRIGGER fixture_block BEFORE UPDATE ON bc_jobs FOR EACH ROW
+            BEGIN IF NEW.updated_at>NOW() THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='pause';
+            END IF; END//\nDELIMITER ;\n""")
+        try: assert 'checkpoint_deferred' in run('blocked_checkpoint')
+        finally: sql('DROP TRIGGER fixture_block')
+        assert len(events())==1 and sql("SELECT `offset` FROM send_list WHERE id=9")=='0'
+        marker=Path(str(trace)+'.bulk-wait')
+        def restart_wait():
+            # Rebase only the absolute private clock. Real new processes
+            # at +60 and +119 must respect the remainder of the 120 s wait.
+            assert marker.stat().st_mode&0o077==0
+            assert 110000000<int(marker.read_text())-time.time_ns()//1000<=121000000
+            for elapsed in (60,119):
+                marker.write_text(str(time.time_ns()//1000+(120-elapsed)*1000000))
+                run('short:action:normal');run('short:normal')
+                assert len(events())==1 and marker.exists()
+            marker.write_text(str(time.time_ns()//1000-1))
+            run()
+            assert not marker.exists() and [e['uid'] for e in events() if e['broadcast']==9]==users
+        restart_wait()
+        run('action:normal')
+        assert [e['uid'] for e in events() if e['method']=='pinChatMessage']==users
+        cases.append('failed_action_checkpoint_fences_same_process_and_restart')
+        # Both recipient resolution and the fallback parent pause fail.
+        # Preserve the global wait but never reconstruct a missing ACK.
+        for mode in ('rate_limited','prewire'):
+            seed();freeze();competitor()
+            sql("""DELIMITER //\nCREATE TRIGGER fixture_no_parent BEFORE UPDATE ON send_list FOR EACH ROW
+                BEGIN IF NEW.updated_at>NOW() THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='parent';
+                END IF; END//\nDELIMITER ;\n""")
+            try: run(mode,failed=True)
+            finally: sql('DROP TRIGGER fixture_no_parent')
+            assert len(events())==1
+            if mode=='rate_limited':
+                restart_wait()
+            else:
+                assert not marker.exists()
+                run()
+                assert [e['uid'] for e in events() if e['broadcast']==9]==users
+            assert outcomes()['counts']['unknown']==1
+            assert [e['uid'] for e in events() if e['broadcast']==8]==users
+        cases.append('failed_broadcast_checkpoint_restart_flood_wait_not_prewire')
+        for error in ('rate_limited','prewire'):
+            seed();freeze()
+            run(error)
+            run('cancel_dispatch')
+            deep()
+            assert sql("SELECT COUNT(*) FROM broadcast_recipients WHERE broadcast_id=8")=='0'
+            competitor()
+            if error=='rate_limited':
+                check_boundary('send_list',8)
+            else:
+                run()
+                assert [e['uid'] for e in events() if e['broadcast']==9]==users
+            assert sql('SELECT state FROM send_list WHERE id=8')=='4'
+        cases.append('terminal_cleanup_preserves_shared_wait_only_for_flood_control')
+        seed();freeze();competitor()
+        sql("""DELIMITER //\nCREATE TRIGGER fixture_unresolved BEFORE UPDATE ON broadcast_recipients FOR EACH ROW
+            BEGIN IF NEW.delivery_state='deferred' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='defer';
+            END IF; END//\nDELIMITER ;\n""")
+        try: assert 'checkpoint_retry' in run('rate_limited',failed=True)
+        finally: sql('DROP TRIGGER fixture_unresolved')
+        check_boundary('send_list',8)
+        assert outcomes()['counts']['unknown']==1
+        assert [e['uid'] for e in events() if e['broadcast']==8]==users
+        cases.append('unresolved_recipient_wait_survives_restart_without_replaying_unknown')
         # Full source lifecycle: real Pin worker, recorded uncertainty,
         # cleanup, surviving management menu, exact Unpin, subsequent Deep.
         seed_action('pin')

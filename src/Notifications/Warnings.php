@@ -2,6 +2,7 @@
 /** AChBot common warning/grace/deletion lifecycle for every supported provider. */
 if (realpath($_SERVER['SCRIPT_FILENAME']??'')===__FILE__) {http_response_code(404);exit;}
 require_once __DIR__.'/WarningText.php';
+require_once __DIR__.'/../Subscription/AutomaticDeletion.php';
 require_once __DIR__.'/../Purchase/OrderWrites.php';
 
 $time=time();$limit=100;
@@ -20,6 +21,14 @@ foreach ($batch as $order) {
     if (!achbotSupportsOrder($connection,$id)) continue;
     $observation=achbotServiceObserve($serverId,$remark);$policy=achbotServiceLifecycle($observation,$time);
     if (!$observation['verified']) continue;
+    // Capture the duration when the end is observed, before notification I/O.
+    $deadline=null;
+    if ($policy['ended']) {
+        $settings=achbotAutoDeleteRead($connection);
+        if ($settings!==null)
+            $deadline=achbotAutoDeleteDeadline(achbotAutoDeletePolicy($settings)['days'],time());
+        if ($deadline===null) error_log('achbot_warning_deadline_unavailable order_id='.$id);
+    }
     $next=(int)$order['notif'];
     if (in_array($next,[0,-2],true) && $policy['warning']!=='') {
         $delivered=true;
@@ -38,7 +47,7 @@ foreach ($batch as $order) {
     }
     // Confirmed expiry/exhaustion starts the full grace independently of
     // Telegram delivery. Disabled/on-hold states never start this timer.
-    if ($policy['ended']) $next=$time+10*86400;
+    if ($deadline!==null) $next=$deadline;
     if ($next!==(int)$order['notif']) {
         $old=(int)$order['notif'];$cycle=(int)$order['expire_date'];
         $stmt=$connection->prepare('UPDATE orders_list SET notif=? WHERE id=? AND status=1 AND notif=? AND expire_date=?');
@@ -51,6 +60,9 @@ if ($cursorRow) $stmt=$connection->prepare("UPDATE setting SET value=? WHERE typ
 else $stmt=$connection->prepare("INSERT INTO setting(type,value) VALUES('warnLastOrderId',?)");
 $stmt->bind_param('s',$value);$stmt->execute();$stmt->close();
 
+// A paused policy leaves existing deadlines intact. The writer may still
+// change after this snapshot, so the final decision belongs to the claim.
+$allowDeletion=achbotAutoDeleteAllowed(achbotAutoDeleteRead($connection));
 // A deferred oldest row must not permanently hide later eligible services.
 // Scan due rows fairly by identity and advance even when every row defers.
 $stmt=$connection->prepare("SELECT value FROM setting WHERE type='deleteLastOrderId' LIMIT 1");
@@ -61,7 +73,7 @@ $stmt->bind_param('iii',$time,$deleteCursor,$deleteLimit);
 $stmt->execute();$deletions=$stmt->get_result()->fetch_all(MYSQLI_ASSOC);$stmt->close();
 foreach ($deletions as $order) {
     $id=(int)$order['id'];$serverId=(int)$order['server_id'];$remark=(string)$order['remark'];
-    if (!achbotServiceGraceValid($order)) {
+    if (!achbotAutoDeleteDue($order,$time)) {
         error_log('achbot_warning_delete_grace_unverified order_id='.$id);continue;
     }
     if (!achbotSupportsOrder($connection,$id)) continue;
@@ -77,6 +89,8 @@ foreach ($deletions as $order) {
         $stmt->bind_param('iii',$id,$old,$cycle);$stmt->execute();$stmt->close();
         continue;
     }
+    // Keep the existing reset of verified reactivations above, even while paused.
+    if (!$allowDeletion) continue;
     // A scheduled Native DELETE and a user/staff confirmation must have one
     // outbound owner. Manual recovery already uses this physical-account lease;
     // hold the SAME lease from the original Cron fence until remote/local

@@ -210,15 +210,15 @@ function achbotBroadcastConfirmDraftLocked(mysqli $db,int $actor,int $primary,in
 function achbotBroadcastJobRecipients(mysqli $db,array $job,int $after,int $limit): mysqli_result {
     $id=(int)$job['id'];
     if ($job['audience_frozen_at']!==null)
-        return achbotBroadcastQuery($db,"SELECT r.user_row_id AS id,r.userid FROM broadcast_recipients r
+        return achbotBroadcastQuery($db,"SELECT r.user_row_id AS id,r.userid,r.error_code AS prior_error FROM broadcast_recipients r
             WHERE r.broadcast_id=? AND ((r.user_row_id>? AND r.delivery_state='pending')
                 OR r.delivery_state='deferred') ORDER BY r.user_row_id LIMIT ?",[$id,$after,$limit]);
     $audience=achbotBroadcastAudienceSql($job['target_group']??'all');
-    return achbotBroadcastQuery($db,"SELECT id,userid FROM (
-        (SELECT r.user_row_id AS id,r.userid FROM broadcast_recipients r
+    return achbotBroadcastQuery($db,"SELECT id,userid,prior_error FROM (
+        (SELECT r.user_row_id AS id,r.userid,r.error_code AS prior_error FROM broadcast_recipients r
             WHERE r.broadcast_id=? AND r.delivery_state='deferred' ORDER BY r.user_row_id LIMIT ?)
         UNION ALL
-        (SELECT u.id,u.userid FROM users u WHERE u.id>? AND $audience
+        (SELECT u.id,u.userid,NULL AS prior_error FROM users u WHERE u.id>? AND $audience
             AND NOT EXISTS (SELECT 1 FROM bc_messages m WHERE m.broadcast_id=? AND m.userid=u.userid AND m.message_id>0)
             ORDER BY u.id LIMIT ?)
         ) AS candidates ORDER BY id LIMIT ?",[$id,$limit,$after,$id,$limit,$limit]);
@@ -287,7 +287,12 @@ function achbotBroadcastCancelLocked(mysqli $db,int $actor,int $primary,int $id)
     $job=achbotProviderRow($db,'SELECT state FROM send_list WHERE id=? FOR UPDATE','i',[$id]);
     if (!$job) throw new DomainException('broadcast_cancel_missing');
     if (!in_array((int)$job['state'],[1,2],true)) return false;
-    achbotBroadcastQuery($db,'UPDATE send_list SET state=4,history_observed_at=NOW(6) WHERE id=? AND state IN (1,2)',[$id]);
+    // A cancelled pre-wire retry has no shared cooldown. Clear its due
+    // before terminal cleanup can remove the evidence distinguishing it.
+    achbotBroadcastQuery($db,"UPDATE send_list s SET state=4,history_observed_at=NOW(6),
+        updated_at=IF(updated_at>NOW() AND EXISTS (SELECT 1 FROM broadcast_recipients r
+            WHERE r.broadcast_id=s.id AND r.user_row_id=s.`offset` AND r.delivery_state='deferred'
+            AND r.error_code IS NULL),NOW(),updated_at) WHERE id=? AND state IN (1,2)",[$id]);
     if ($db->affected_rows!==1 || $db->warning_count!==0) throw new RuntimeException('broadcast_cancel_write');
     return true;
 }
@@ -316,15 +321,40 @@ function achbotBroadcastResolveRecipient(mysqli $db,int $id,int $row,int $uid,st
         achbotBroadcastQuery($db,"UPDATE broadcast_recipients SET delivery_state=?,resolved_at=UTC_TIMESTAMP(6),error_code=?,content_fidelity=?
             WHERE broadcast_id=? AND user_row_id=? AND userid=? AND delivery_state='sending'",[$state,$code,$fidelity,$id,$row,$uid]);
         if ($db->affected_rows!==1 || $db->warning_count!==0) throw new RuntimeException('broadcast_resolution_unconfirmed');
-        if ($state==='deferred' && (int)$job['state']===2) {
-            achbotBroadcastQuery($db,"UPDATE send_list SET state=1,updated_at=DATE_ADD(NOW(),INTERVAL ? SECOND)
-                WHERE id=? AND state=2",[$delay,$id]);
+        if ($state==='deferred' && ((int)$job['state']===2 || $code===429)) {
+            // DATETIME has second precision. Always round a positive wait up.
+            // A late 429 still protects the shared transport after cancellation.
+            achbotBroadcastQuery($db,"UPDATE send_list SET state=IF(state=4,4,1),
+                updated_at=DATE_ADD(NOW(),INTERVAL (?+IF(?>0 AND MICROSECOND(NOW(6))>0,1,0)) SECOND)
+                WHERE id=? AND state IN (2,4)",[$delay,$delay,$id]);
             if ($db->affected_rows!==1 || $db->warning_count!==0) throw new RuntimeException('broadcast_retry_checkpoint');
         }
         if (!$db->commit()) throw new RuntimeException('broadcast_resolution_commit');
     } catch (Throwable $error) {
         if ($begun) try {$db->rollback();} catch (Throwable $ignored) {}
         throw $error;
+    }
+}
+
+/** Reconcile an uncertain SQL outcome before retrying a local checkpoint.
+ * This never performs another Telegram call. Only the original committed
+ * sending identity under the exclusive lease can still need resolution. */
+function achbotBroadcastDefer(mysqli $db,int $id,int $row,int $uid,int $delay,
+    ?\AchBot\Telegram\Response\PreSendFailure $notSent=null): void {
+    $code=$notSent===null?429:null;
+    try {
+        achbotBroadcastResolveRecipient($db,$id,$row,$uid,'deferred',$code,null,$delay,notSent:$notSent);
+    } catch (Throwable $error) {
+        $proof=achbotProviderRow($db,"SELECT r.delivery_state,r.error_code,s.state FROM broadcast_recipients r
+            JOIN send_list s ON s.id=r.broadcast_id AND s.`offset`=r.user_row_id
+            WHERE r.broadcast_id=? AND r.user_row_id=? AND r.userid=? AND @@in_transaction=0",
+            'iii',[$id,$row,$uid]);
+        if (!$proof) throw $error;
+        if ($proof['delivery_state']==='deferred' && (int)$proof['error_code']===(int)$code &&
+            in_array((int)$proof['state'],[1,4],true)) return;
+        if ($proof['delivery_state']!=='sending') throw $error;
+        error_log('achbot_broadcast_checkpoint_retry broadcast_id='.$id.' row_id='.$row.' code='.(int)$error->getCode());
+        achbotBroadcastResolveRecipient($db,$id,$row,$uid,'deferred',$code,null,$delay,notSent:$notSent);
     }
 }
 

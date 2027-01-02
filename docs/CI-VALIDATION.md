@@ -126,8 +126,13 @@ The plan records both selected and skipped checks and affected lint files.
   Coordinator-only changes run the actual coordinator fixture; changes to
   warning/deletion and broadcast checkpoint worker bodies select the actual
   worker suites, not coordinator tests that replace those bodies with stubs.
+- The broadcast cadence fixture runs the actual coordinator and queue SQL
+  with controlled clocks, fake Telegram and simulated service durations.
+  The distinct financial load fixture runs all four jobs with disposable
+  MariaDB and loopback peers. It verifies payment credit, renewal debit,
+  Native results, notices and overlap rejection with deletion on and off.
 - DELETE reconfirmation has independent callback, recovery, claims and
-  scheduled-Cron units. Full invocation retains all 40 case occurrences;
+  scheduled-Cron units. Full validation runs all sections.
   CI verifies each section's exact named multiset. Actual timeout cases
   remain; lost-ACK-only cases use real interrupted loopback responses.
 - Gateway checks separate original-source differential evaluation from the

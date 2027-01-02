@@ -19,6 +19,7 @@ require_once __DIR__.'/../Panel/ProviderRuntime.php';
 require_once __DIR__.'/../Purchase/OrderWrites.php';
 require_once __DIR__.'/../Services/Ownership.php';
 require_once __DIR__.'/../Subscription/RenewalConsent.php';
+require_once __DIR__.'/../Subscription/AutomaticDeletion.php';
 
 
 if (!function_exists('payTypeToDescription')) {
@@ -722,9 +723,19 @@ function achbotSharedAccountWorkSettledLocked(mysqli $db,array $peers): bool {
 function achbotAutoRenewPrepareDeletion(mysqli $db, int $orderId,?array $expected=null,?callable $nativeClaim=null,
     bool $expiredPhysical=false): bool {
     if ($orderId<=0) return false;
+    $settingsLease=null;
     try {
-        $db->begin_transaction();
-        $stmt=$db->prepare("SELECT id,userid,server_id,remark,status,notif,expire_date FROM orders_list
+        // Only Cron supplies its observed row. Exclude the settings writer
+        // even on the very first settings insert. Yield on contention rather
+        // than blocking other service work. Never hold this lock across HTTP.
+        if ($expected!==null) {
+            $name=achbotDatabaseLockName($db,'settings:BOT_STATES');
+            if ((int)achbotProviderRow($db,'SELECT GET_LOCK(?,0) AS acquired','s',[$name])['acquired']!==1)
+                return false;
+            $settingsLease=$name;
+        }
+        if (!$db->begin_transaction()) throw new RuntimeException('delete_guard_begin');
+        $stmt=$db->prepare("SELECT id,userid,server_id,remark,status,date,notif,expire_date FROM orders_list
             WHERE id=? FOR UPDATE");
         $stmt->bind_param('i',$orderId);
         $stmt->execute();
@@ -736,6 +747,10 @@ function achbotAutoRenewPrepareDeletion(mysqli $db, int $orderId,?array $expecte
                 (int)$order['server_id']!==(int)$expected['server_id'] ||
                 $order['remark']!==$expected['remark']))) {
             $db->rollback(); return false;
+        }
+        if ($expected!==null && (!achbotAutoDeleteDue($order,time()) ||
+            !achbotAutoDeleteAllowed(achbotAutoDeleteRead($db,true)))) {
+            $db->rollback();return false;
         }
         $peerOrders=achbotSharedAccountReferencesLocked($db,$orderId,
             (int)$order['server_id'],(string)$order['remark']);
@@ -774,6 +789,11 @@ function achbotAutoRenewPrepareDeletion(mysqli $db, int $orderId,?array $expecte
         error_log('achbot_auto_renew_deletion_guard_deferred order_id='.$orderId.
             ' native_claim='.($nativeClaim===null?'no':'yes').' code='.$reason);
         return false;
+    } finally {
+        if ($settingsLease!==null) {
+            try {achbotProviderRow($db,'SELECT RELEASE_LOCK(?)','s',[$settingsLease]);}
+            catch (Throwable $error) {error_log('achbot_delete_settings_release_unconfirmed order_id='.$orderId);}
+        }
     }
 }
 

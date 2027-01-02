@@ -158,13 +158,34 @@ renewal uses the independently configurable policy (defaults: 2 hours or 0.2 GiB
 trigger values. Genuine imported subscriptions receive normal warnings,
 including while planless; true free trials retain their established silent
 warning policy. Failed warning delivery does not prevent a verified expiry/
-exhaustion from starting the full 10-day deletion grace. The approved
-customer warning wording is three days, independent of that actual grace.
-Change neither timing nor copy without Owner approval. A positive deletion deadline must be valid and after
-the original order creation; unknown observations or unresolved ownership
-defer. Scheduled traversal rotates deferred rows so they cannot starve
-other eligible work. Never turn a notification flag into permission to
-charge or delete. Administrator stage/deadline is read-only.
+exhaustion from starting the full grace. The approved customer warning
+wording remains three days, independent of the configured grace.
+
+In bot settings, authorized administrators can switch automatic deletion
+on or off and set the grace in whole days. Missing `BOT_STATES` keys
+`autoDeleteEnabled` and `autoDeleteDays` default to `on` and 10.
+Each edit changes `autoDeleteRevision` to reject stale controls and input.
+The minimum is one day. A day is 86,400 seconds. Saving and observing both
+check the signed INT capacity of `orders_list.notif`. Never clamp or wrap
+an unrepresentable new deadline. This limit leaves existing deadlines valid.
+
+A confirmed end starts a deadline even while deletion is off. Editing the
+duration applies only to new deadlines. Pausing preserves elapsed time
+and existing deadlines. Re-enabling permits overdue work on its next
+eligible scan, without a fresh grace. A deadline must be after the original
+order creation and strictly earlier than the scan time. Verified reactivation
+can still clear a due deadline while paused. Administrator stage/deadline is
+read-only and indicates a pause.
+
+The scheduled claim rechecks the current setting and deadline while holding
+the settings writer lock through commit. A pause committed first prevents
+a new automatic claim. A previously committed claim retains its original
+owner, final verification and recovery rules, including uncertain Native
+effects. Manual deletion and renewal are independent. Ambiguous settings,
+unknown observations and unresolved ownership defer automatic deletion.
+Scheduled traversal rotates deferred rows so they cannot starve other
+eligible work. Never turn a notification flag into permission to charge
+or delete.
 
 Automatic renewal uses one consenting funded claimant for a physical cycle,
 the same service engine and current agency pricing. The actual readback,

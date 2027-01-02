@@ -187,9 +187,14 @@ function achbotOrderWarningPresentation(array $order): array {
         $label=\achbotMessage('admin_settings.management.warning_retry');
         $detail=$label;
     } elseif (achbotServiceGraceValid($order)) {
-        $label=\achbotMessage('admin_settings.management.warning_grace_state');
+        $state=achbotAutoDeleteRead($GLOBALS['connection']);
+        $enabled=achbotAutoDeleteAllowed($state);
+        $label=$enabled
+            ?\achbotMessage('admin_settings.management.warning_grace_state')
+            :\achbotMessage('admin_settings.auto_delete.paused');
         $detail=\achbotMessage('admin_settings.management.warning_grace',[
             'date'=>jdate('Y-m-d H:i',$value,'','Asia/Tehran','en')]);
+        if (!$enabled) $detail=\achbotCompose($label,"\n",$detail);
     } else {
         $label=\achbotMessage('admin_settings.management.warning_unknown');
         $detail=$label;

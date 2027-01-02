@@ -33,6 +33,7 @@ TARGETS = (
     "src/Admin/Unban.php",
     "src/Admin/ReferralSettings.php",
     "src/Admin/RenewalSettings.php",
+    "src/Admin/DeletionSettings.php",
     "src/Agent/Applications.php",
     "src/Agent/Discounts.php",
     "src/Broadcast/Routes.php",

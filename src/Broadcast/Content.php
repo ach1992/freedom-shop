@@ -80,6 +80,8 @@ function achbotBroadcastSendExact(array $job,int $recipient,?string $keys,?strin
     $html=(string)$job['text_html'];
     $payload=['chat_id'=>$recipient,$field=>$html,'parse_mode'=>'HTML','reply_markup'=>$keys];
     if ($media!==null) $payload[$media]=$job['file_id'];
+    // The ordinary form transport needs one JSON field, including on fallback.
+    else $payload['link_preview_options']='{"is_disabled":true}';
     $res=bot($method,$payload);
     $ordinarySent=!empty($GLOBALS['achbotTelegramDiagnosticContext']['ordinary_sent']);
     if ($ordinarySent) $fidelity='emoji';

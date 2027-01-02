@@ -752,16 +752,17 @@ A failed database claim cannot authorize sending; failed audience/ACK reads
 cannot claim an empty successful completion. The next admitted Cron tick can
 recover after the database is available.
 
-A confirmed Telegram 429 defers the broadcast queue until the provider's
-valid `retry_after`, using the existing paused `send_list.updated_at` checkpoint
-as the earliest eligible time (normally NOW; future only during the pause).
-A rejected recipient is not automatically re-sent. Do not sleep for the
-provider's wait while holding the shared Cron lease; without a usable wait,
-yield to the next tick. Preserve FIFO across broadcasts. Keep the existing
-400-row page and normal pacing; stop claiming new recipients after a 45-second
-dispatch slice so slower sends cannot indefinitely occupy the other Cron
-jobs. An in-flight request may finish beyond the slice. This is not a total
-audience cap or a new scheduler. No new schema or state is required.
+Disable URL cards with `link_preview_options.is_disabled=true` on every
+text broadcast, including pending text, its private preview, formatting
+fallbacks and subsequent text edits. Preserve the URL and exact buttons.
+Media, copy, forward and unrelated messages keep their own transport rules.
+
+A definite 429 defers the exact broadcast recipient and persists the
+earliest retry in `send_list.updated_at`. The two bulk lanes respect a
+shared cooldown, even if the source is cancelled or cleaned. A proven
+pre-send failure delays only its own dispatch. Preserve the 400-row budget
+and normal pacing. Use [the bounded dispatch policy](SALES-PROMOTIONS.md#dispatch-timing-and-recovery)
+for fair selection, short waits, backoff and the shared Cron deadline.
 
 Dispatch and live progress use the same current audience predicate. The
 remaining count is eligible rows after the durable cursor, not current group
@@ -800,9 +801,10 @@ lease does not establish remote exactly-once delivery.
 Pin/unpin/delete/edit jobs use the same lease, claim and pause/finish
 checkpoints, independently of the send queue. They also continue past a
 recipient-specific failure and resume from the next unclaimed message
-after interruption. Each queue gets its own dispatch slice. A worker-level
-exception is reported to the coordinator but cannot suppress the other
-queue or the remaining Cron jobs. Confirmed pin/unpin/delete outcomes
+after interruption. Message actions and broadcasts share one time budget.
+Report worker exceptions to the coordinator. If a known wait cannot be
+saved, stop new bulk claims for the turn. Keep scheduled admission,
+maintenance and remaining Cron jobs independent. Confirmed pin/unpin/delete outcomes
 update the corresponding exact message flags and existing action counter
 in one local transaction; an edit ACK must identify the original message
 or confirm the identical edit via the shared Telegram no-op classifier.

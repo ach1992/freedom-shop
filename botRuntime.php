@@ -439,6 +439,8 @@ require __DIR__ . '/src/Admin/Roles.php';
 if (achbotHandleInstanceContent($update ?? null,$data ?? null,$text ?? null,$userInfo ?? [])) return;
 require_once __DIR__.'/src/Admin/RenewalSettings.php';
 if (achbotAutoRenewSettingsRoute($connection,(int)$from_id,$update,$userInfo,$cancelKey)) return;
+require_once __DIR__.'/src/Admin/DeletionSettings.php';
+if (achbotAutoDeleteSettingsRoute($connection,(int)$from_id,$update,$userInfo,$cancelKey)) return;
 if(($data=="botSettings" or preg_match('/^changeBot([A-Za-z0-9_]+)$/D',$data,$match)) && ($from_id == $admin || $userInfo['isAdmin'] == true)){
     if (!achbotAdminCanFor($connection,(int)$from_id,(int)$admin,'bot_settings')) return;
 

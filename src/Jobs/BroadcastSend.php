@@ -12,27 +12,58 @@ require_once __DIR__.'/../Broadcast/Automation.php';
 require_once __DIR__.'/../Broadcast/Content.php';
 
 function achbotBroadcastSend(mysqli $connection,string $botUsername,int $primary): void {
-    $batchLimit=400;
-    $sleepUs=80000;
-    // The existing minute-based, sequential Cron has other business jobs.
-    // Bound one slice of work, not the total audience or number of slices.
-    // An in-flight request can finish; never kill it to satisfy this budget.
-    $sendId=0;
-    $offset=0;
-    $delay=0;
-    $claimed=false;$automationFailed=false;
+    $remaining=400;
+    $deadline=achbotBulkDeadline();
+    $automationFailed=false;
     try {
-        // Admission only; the ordinary queue below remains the sole sender.
-        // A bounded slice yields to existing manual and other Cron work.
-        $until=hrtime(true)+3_000_000_000;
-        while (hrtime(true)<$until && achbotAutomationSlice($connection,$primary,time())) {}
+        // Even an overrun gets one independent scheduled admission check.
+        $until=min($deadline,hrtime(true)+3_000_000_000);
+        do {
+            if (!achbotAutomationSlice($connection,$primary,time())) break;
+        } while (hrtime(true)<$until);
     } catch (Throwable $e) {
         $automationFailed=true;
         error_log('achbot_automation_worker_deferred class='.get_class($e).' code='.(int)$e->getCode());
     }
     try {
         achbotBroadcastRecoverInterrupted($connection);
-        $info=achbotJobTake($connection,'send_list');
+        $waited=false;
+        while ($remaining>0 && hrtime(true)<$deadline) {
+            $wait=achbotBulkCooldownUs($connection);
+            if ($wait>0) {
+                // At most one wait in this minute. Never sleep through the
+                // remaining financial reserve or assume that sleep was exact.
+                if ($waited || $wait>=intdiv($deadline-hrtime(true),1000)) break;
+                $waited=true;
+                usleep($wait);
+                continue;
+            }
+            $ready=achbotReadyBroadcasts($connection,$remaining);
+            $left=count($ready);
+            $rate=null;
+            foreach ($ready as $identity) {
+                $now=hrtime(true);
+                if ($remaining<=0 || $now>=$deadline) break;
+                $sliceUntil=$now+intdiv($deadline-$now,$left--);
+                achbotBroadcastTurn($connection,$botUsername,$primary,$identity,$sliceUntil,$remaining,$rate);
+                if ($rate!==null) break; // Re-select after durable cooldown, never carry a dispatch's batch.
+            }
+            if (!$rate || $waited) break;
+        }
+    } finally {
+        if ($automationFailed) throw new RuntimeException('automation_worker_deferred');
+    }
+}
+
+function achbotBroadcastTurn(mysqli $connection,string $botUsername,int $primary,array $identity,
+    int $sliceUntil,int &$remaining,?int &$rate): void {
+    $sleepUs=80000;
+    $sendId=0;
+    $offset=0;
+    $delay=0;
+    $claimed=false;
+    try {
+        $info=achbotJobTake($connection,'send_list',$identity);
         if (!$info) return;
         $sendId=(int)$info['id'];
         $offset=(int)$info['offset'];
@@ -47,7 +78,7 @@ function achbotBroadcastSend(mysqli $connection,string $botUsername,int $primary
 
         $tracking=achbotAdDispatchWindows($info);
         $keys=achbotBroadcastButtonMarkup($info,$botUsername);
-        $usersList=achbotBroadcastJobRecipients($connection,$info,$offset,$batchLimit);
+        $usersList=achbotBroadcastJobRecipients($connection,$info,$offset,$remaining);
 
         if ($usersList->num_rows===0) {
             $usersList->free();
@@ -71,9 +102,9 @@ function achbotBroadcastSend(mysqli $connection,string $botUsername,int $primary
         // The cursor is not proof of ACK. Never replay an uncertain dispatch.
         $next=0;
         $needsSample=(int)($info['sample_message_id']??0)<=0;
-        $sliceUntil=achbotJobSliceDeadline();
         while ($user=$usersList->fetch_assoc()) {
             if (hrtime(true)>=$sliceUntil) break;
+            --$remaining;
             $next=(int)$user['id'];
             $uid=(int)$user['userid'];
             $authorized=achbotBroadcastDispatchAuthorized($connection,$info,$primary);
@@ -121,8 +152,10 @@ function achbotBroadcastSend(mysqli $connection,string $botUsername,int $primary
             }
             $outcome=achbotBroadcastContentOutcome($info,$sendRes,$uid);
             if ($sendRes instanceof \AchBot\Telegram\Response\PreSendFailure) {
-                $delay=\AchBot\Telegram\Response\deliveryOutcome($sendRes)['retry_after'];
-                achbotBroadcastResolveRecipient($connection,$sendId,$next,$uid,'deferred',null,null,$delay,notSent:$sendRes);
+                // Only the recipient transaction can establish a local-only
+                // delay. Never promote this to a shared 429 on SQL failure.
+                $localDelay=\AchBot\Telegram\Response\deliveryOutcome($sendRes)['retry_after'];
+                achbotBroadcastDefer($connection,$sendId,$next,$uid,$localDelay,$sendRes);
                 $claimed=false;
                 error_log('achbot_broadcast_pre_send_deferred broadcast_id='.$sendId.' user_id='.$uid.' curl_errno='.$sendRes->errno);
                 return;
@@ -143,8 +176,15 @@ function achbotBroadcastSend(mysqli $connection,string $botUsername,int $primary
                     // Telegram definitely did not accept this request.
                     // Commit retryable state AND the queue's due time before
                     // returning; unknown transport results are never retried.
-                    $delay=$outcome['retry_after']??0;
-                    achbotBroadcastResolveRecipient($connection,$sendId,$next,$uid,'deferred',429,null,$delay);
+                    $rate=$outcome['retry_after']??0;
+                    $delay=$outcome['retry_after']??\AchBot\Telegram\Response\retryBackoff(1);
+                    // A retry of a definite rejection gets a longer fallback.
+                    // Do not immediately loop on a repeatedly rejected identity.
+                    if ((int)($user['prior_error']??0)===429) {
+                        $delay=max($delay,\AchBot\Telegram\Response\retryBackoff(2));
+                        $rate=0;
+                    }
+                    achbotBroadcastDefer($connection,$sendId,$next,$uid,$delay);
                     $claimed=false;
                     error_log('achbot_broadcast_rate_deferred broadcast_id='.$sendId.
                         ' user_id='.$uid.' retry_after='.$delay);
@@ -200,7 +240,6 @@ function achbotBroadcastSend(mysqli $connection,string $botUsername,int $primary
         throw new RuntimeException('broadcast_worker_deferred',(int)$error->getCode());
     } finally {
         if ($claimed) achbotJobPause($connection,'send_list','broadcast',$sendId,$offset,$delay);
-        if ($automationFailed) throw new RuntimeException('automation_worker_deferred');
     }
 }
 

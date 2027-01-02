@@ -1155,8 +1155,10 @@ function getBotSettingKeys(){
             ($on?\achbotMessage('legacy_buttons.on'):\achbotMessage('legacy_buttons.off'));
         $toggles[]=[achbotInlineButton($label,'changeBot'.$field),
             \achbotInlineButton(\achbotMessage($definition['label']),'wizwizch')];
-        if ($field==='renewAutoState')
+        if ($field==='renewAutoState') {
             $toggles[]=[achbotInlineButton(achbotMessage('admin_settings.auto_renew.menu'),'ar|m')];
+            $toggles[]=[achbotInlineButton(achbotMessage('admin_settings.auto_delete.menu'),'ad|m')];
+        }
     }
     return json_encode(['inline_keyboard'=>[
         $storageRow,

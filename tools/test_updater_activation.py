@@ -450,7 +450,11 @@ def ordinary_update(work,env,www,base,ctx,zipped,source,checks,predecessor=None)
                     with (storage/'operation.lock').open('rb') as lease:
                         try:
                             fcntl.flock(lease,fcntl.LOCK_EX|fcntl.LOCK_NB)
-                            return op
+                            # The worker may publish cleanup evidence after
+                            # the terminal phase. Read it under the lease.
+                            final=json.loads((storage/'operation.json').read_text())
+                            if final['phase'] in phases and not (storage/'activation.pending').exists():
+                                return final
                         except BlockingIOError:pass
                 if op['phase']=='recovery_required':raise AssertionError(op['error'])
             time.sleep(.05)
@@ -537,10 +541,18 @@ def ordinary_update(work,env,www,base,ctx,zipped,source,checks,predecessor=None)
     assert not (storage/'check.json').exists()
     checks.append('actual_completed_receipt_preserved_before_subsequent_check')
     if predecessor:
-        # The v0.18.2 worker removed its obsolete recovery directory; the
-        # separately verified evidence copy survives, without the redundant
-        # executable stage/backup. New recovery remains available.
-        assert preserved is not None and not rd.exists()
+        # Lifecycle-aware predecessors keep unique evidence in place.
+        # Older workers retired this whole directory after preservation.
+        lifecycle='src/Updater/ArtifactLifecycle.php' in prior['files']
+        assert preserved is not None
+        if lifecycle:
+            assert (rd/'worker.log').read_bytes()==b'predecessor diagnostic evidence'
+            assert (rd/'backup/operator-note.txt').read_bytes()==b'unmanaged predecessor evidence'
+            assert (rd/'stage/operator-note.txt').read_bytes()==b'unclassified local evidence'
+            assert (rd/dbdir/'database.sql').read_bytes()==dump
+            assert not (rd/'backup/update/cli.php').exists() and not (rd/'stage/update/cli.php').exists()
+        else:
+            assert not rd.exists()
         assert (evidence/'worker.log').read_bytes()==b'predecessor diagnostic evidence'
         assert (evidence/dbdir/'database.sql').read_bytes()==dump
         assert (evidence/'stage/operator-note.txt').read_bytes()==b'unclassified local evidence'
@@ -562,7 +574,16 @@ def ordinary_update(work,env,www,base,ctx,zipped,source,checks,predecessor=None)
         assert displaced in rollback['deferred_diagnostics']
         assert any(d['error']=='worker_php_cli_unavailable' for d in
             rollback['deferred_diagnostics'][displaced].values())
-        assert rollback['cleanup_warning']=='retirement_record_failed:'+displaced
+        if lifecycle:
+            # Retirement keeps the first warning in directory name order.
+            # The corrupt download has a random ID. Both it and the unsafe
+            # receipt must survive whichever operation was scanned first.
+            expected=('artifact_member_unproven:download/runtime.zip' if failed['id']<displaced
+                      else 'private_storage_file_unsafe')
+            assert rollback['cleanup_warning']==expected,rollback['cleanup_warning']
+            assert (storage/('operation-'+failed['id'])/'download/runtime.zip').read_bytes()==corrupted.read_bytes()
+        else:
+            assert rollback['cleanup_warning']=='retirement_record_failed:'+displaced
         assert (displacedDir/'retirement.json').is_symlink()
         checks.append('actual_rollback_preserves_displaced_launch_error_when_receipt_write_fails')
         assert rollback['id']==done['id'] and installed()['manifest']['candidate']==prior['candidate']
@@ -579,7 +600,7 @@ def ordinary_update(work,env,www,base,ctx,zipped,source,checks,predecessor=None)
         assert 'Rollback completed' in rollback_card and 'Previous installation verified' in rollback_card
         assert 'Up to date' not in rollback_card and 'Update completed' not in rollback_card
         assert 'Artifact cleanup is incomplete' in rollback_card
-        assert 'retirement_record_failed:'+displaced in rollback_html
+        assert rollback['cleanup_warning'] in rollback_html
         assert 'value="update"' in rollback_html and 'value="9901"' in rollback_html
         assert current['id'] in rollback_html
         checks.append('rollback_receipt_and_cleanup_warning_survive_fresh_check')
