@@ -555,18 +555,20 @@ function achbotPromotionChooseLocked(mysqli $db,int $uid,array $q,array $plan,in
 /** Batch catalogue projection over actual saleable local plan rows.
  * Each applicable rule's audience/capacity is read once per customer,
  * regardless of plan count. Unknown bulk/custom amounts are conditional.
- * No writes, reservation, new operation or provider request.
- * Admission still locks and verifies the exact actual rule and price. */
-function achbotPromotionCatalogue(mysqli $db,int $uid,int $primary,array $user,array $states,array $plans,string $mode,string $variant,int $now): array {
+ * Use the list's per-plan prices when supplied. A preview has no effect
+ * on admission, which locks and verifies the actual rule and price. */
+function achbotPromotionCatalogue(mysqli $db,int $uid,int $primary,array $user,array $states,array $plans,string $mode,string $variant,int $now,?array $listPrices=null): array {
     if ($uid<=0 || !in_array($variant,['standard','custom'],true) ||
         !in_array($mode,['none','one','much'],true) || ($variant==='custom' && $mode==='much') ||
         !achbotCustomerSaleAllowed($states,$uid,$primary) || !achbotPurchaseModeAllowed($user,$states,$mode)) return [];
     $conditional=$variant==='custom'||$mode==='much';$pending=[];$results=[];
     foreach ($plans as $p) {
         $id=(int)$p['id'];$sid=(int)$p['server_id'];
-        $price=achbotStandardPurchasePrice($user,$states,$id,$sid,(int)$p['price'],1,$uid,$primary);
+        $price=$listPrices===null
+            ?achbotStandardPurchasePrice($user,$states,$id,$sid,(int)$p['price'],1,$uid,$primary)
+            :$listPrices[$id];
         $days=achbotPlanUnit($p,'days',false,$now);
-        $volume=achbotPlanUnit($p,'volume',false,$now);
+        $volume=achbotPlanUnit($p,'volume',true,$now);
         if ($price===null || (!$conditional && ($days===null || $volume===null))) continue;
         $pending[$id]=['plan'=>$p,'quote'=>['kind'=>'BUY','variant'=>$variant,'plan_id'=>$id,
             'server_id'=>$sid,'price'=>$conditional?null:$price,'quantity'=>$conditional?null:1,

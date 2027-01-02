@@ -242,6 +242,8 @@ SERVICE_REQUIRED_CASES = {
         'promotion_managed_current_base_price_before_admission',
         'campaign_auto_renewal_uses_same_funding_and_native_pipeline',
         'zero_commercial_actual_checkout_native_delivery_reports',
+        'unlimited_buy_lost_create_response_exact_delivery_and_replay',
+        'finite_volume_tier_campaign_coupon_reward_boundary',
         'actual_addon_current_agency_pricing_and_draft_guard',
         'positive_addons_shared_configured_method_eligibility',
         'addon_admin_semantic_conflicts_and_concurrent_writes',
@@ -1129,6 +1131,10 @@ REQUIRED_SCENARIOS = {
         "actual_trial_only_and_mixed_catalogue_purpose_and_custom_gate",
         "actual_trial_conversion_refuses_existing_unfunded_standard_and_custom_drafts",
         "actual_zero_agent_single_bulk_and_primary_commercial_no_money_or_trial",
+        "admin_list_price_unlimited_free_confirm_and_no_debit_both_presentations",
+        "admin_list_campaign_price_only_unchanged_free_quote",
+        "admin_customer_list_numeric_tier_excludes_unlimited",
+        "invalid_standard_plan_single_failure_answer_no_draft",
         "zero_commercial_catalogue_without_any_monetary_method",
         "zero_commercial_current_agency_authorization_rechecked_before_reservation",
         "zero_commercial_synchronized_role_plan_policy_revocation_before_reservation",
@@ -1178,6 +1184,7 @@ REQUIRED_SCENARIOS = {
     ),
     "customer_route_shared_commerce": (
         'shared_commerce_routes_exact_wire_and_global_capacity',
+        'purchase_input_navigation_and_renewal_acknowledgement',
     ),
     "current_sales_discount": (
         'boundary:percent-cap',

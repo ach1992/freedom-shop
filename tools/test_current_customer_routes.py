@@ -198,7 +198,7 @@ def check_shared_commerce_operations(sql, run):
         callback=f'selectCustomePlan7_1_{mode}'
         r=run('catalogue',actor=actor,callback=callback,record_delete=True)
         expected=catalog_message('legacy_messages.customer_custome_plan_volume').replace('VOLUME-PRICE','10')
-        assert r['events']==[['send',expected,cancel_keys,'HTML'],['delete']] and r['user']['step']==f'selectCustomPlanGB7_1_{mode}',r
+        assert r['events']==[['send',expected,cancel_keys,'HTML'],['delete',81,actor]] and r['user']['step']==f'selectCustomPlanGB7_1_{mode}',r
         capture('custom_open_'+mode,r,actor)
         editor(actor,'none')
         r=run('catalogue',actor=actor,callback=callback,record_delete=True,send_result=None)
@@ -211,8 +211,44 @@ def check_shared_commerce_operations(sql, run):
         assert r['events']==[['alert',catalog_message('purchase.catalogue.alert.67fda139df'),True]] and r['user']['step']=='none',r
         capture('custom_open_'+label,r,2001)
     state(sellState='off')
-    r=run('catalogue',callback=start);assert not r['events'] and r['user']['step']=='none',r
+    r=run('catalogue',callback=start)
+    assert r['events']==[['alert',catalog_message('legacy_messages.selling_is_off')]] and r['user']['step']=='none',r
     capture('custom_sale_closed',r,2001)
+    # Exercise already visible controls after closing sales and after a
+    # role change. Neither the current editor nor the commercial state moves.
+    def denied_purchase(actor,mode,step,value,message):
+        editor(actor,step,{'fixture':'unchanged'})
+        snapshot=commercial()
+        original_editor=sql(f"SELECT step,temp FROM users WHERE userid={actor}")
+        buttons=[('catalogue','selectServer2_'),('catalogue','selectCategory1_2_'),
+                 ('catalogue','selectCustomPlan1_2_'),('standard','selectPlan7_1_')]
+        if mode=='one':
+            buttons.extend([('entry','agentOneBuy'),('entry','agentMuchBuy')])
+        for op,prefix in buttons:
+            button=prefix+mode if prefix.endswith('_') else prefix
+            r=run(op,actor=actor,callback=button,record_delete=True)
+            assert r['events']==[['alert',catalog_message(message)]],(op,button,r)
+            assert sql(f"SELECT step,temp FROM users WHERE userid={actor}")==original_editor
+        r=run('standard',actor=actor,text=value,record_delete=True)
+        assert r['events']==[['send',catalog_message(message),None,'HTML']],r
+        assert not run('standard',actor=actor,text=value,chat_type='group')['events']
+        assert not run('catalogue',actor=actor,callback='selectServer2_'+mode,chat=9999)['events']
+        assert sql(f"SELECT step,temp FROM users WHERE userid={actor}")==original_editor
+        assert commercial()==snapshot
+        editor(actor,'none')
+    denied_purchase(2001,'none','enterAccountName7_1_none','buyer123','legacy_messages.selling_is_off')
+    state()
+    sql('UPDATE users SET is_agent=0 WHERE userid=2002')
+    denied_purchase(2002,'one','selectPlan7_1_much','3','purchase.catalogue.alert.10fd7f4fa9')
+    sql('UPDATE users SET is_agent=1 WHERE userid=2002')
+    for step,value in [(gb,'2'),(day,'3'),(name,'buyer123')]:
+        state()
+        editor(2001,step)
+        state(sellState='off')
+        r=run('catalogue',text=value)
+        assert r['events']==[['send',catalog_message('purchase.catalogue.alert.10fd7f4fa9'),None,'HTML']],r
+        assert r['user']['step']==step and commercial()==original,r
+        assert not run('catalogue',text=cancel)['events']
     state()
     for step,kind in [(gb,'gb'),(day,'day')]:
         prefix='purchase.catalogue.message.'
@@ -222,7 +258,8 @@ def check_shared_commerce_operations(sql, run):
             ('overflow','99999999999999999999999999999',None),('cancel',cancel,None)]:
             editor(2001,step)
             r=run('catalogue',text=value)
-            assert r['events']==([['send',catalog_message(prefix+message),None,'HTML']] if message else []) and r['user']['step']==step,(kind,label,r)
+            error=catalog_message(prefix+message if message else 'legacy_messages.numeric_service_units')
+            assert r['events']==([] if label=='cancel' else [['send',error,None,'HTML']]) and r['user']['step']==step,(kind,label,r)
             capture('custom_'+kind+'_'+label,r,2001)
         r=run('catalogue',callback='wizwizch',text='2')
         assert not r['events'] and r['user']['step']==step,r
@@ -232,12 +269,12 @@ def check_shared_commerce_operations(sql, run):
         capture('custom_'+kind+'_group',r,2001)
         sql('UPDATE server_plans SET active=0 WHERE id=7')
         r=run('catalogue',text='2')
-        assert not r['events'] and r['user']['step']==step,r
+        assert r['events']==[['send',catalog_message('purchase.catalogue.alert.10fd7f4fa9'),None,'HTML']] and r['user']['step']==step,r
         capture('custom_'+kind+'_inactive',r,2001)
         sql('UPDATE server_plans SET active=1 WHERE id=7')
         state(plandelkhahState='off')
         r=run('catalogue',text='2')
-        assert not r['events'] and r['user']['step']==step,r
+        assert r['events']==[['send',catalog_message('purchase.catalogue.alert.10fd7f4fa9'),None,'HTML']] and r['user']['step']==step,r
         capture('custom_'+kind+'_disabled',r,2001)
         state()
     editor(2001,gb)
@@ -252,8 +289,13 @@ def check_shared_commerce_operations(sql, run):
     capture('custom_invalid_name',r,2001)
     editor(2001,'enterCustomPlanName7_999_2_3_none')
     r=run('catalogue',text='valid123')
-    assert r['events']==[['alert',catalog_message('purchase.catalogue.alert.10fd7f4fa9'),True]] and r['user']['step']=='enterCustomPlanName7_999_2_3_none',r
+    assert r['events']==[['send',catalog_message('purchase.catalogue.alert.10fd7f4fa9'),None,'HTML']] and r['user']['step']=='enterCustomPlanName7_999_2_3_none',r
     capture('custom_name_wrong_category',r,2001)
+    for op,step,error in [('standard','enterAccountName7_999_none','purchase.select_plan.alert.789af84a82'),
+                          ('catalogue','enterCustomPlanName7_1_2147483647_3_none','purchase.catalogue.alert.201380d8bf')]:
+        editor(2001,step)
+        r=run(op,text='buyer123')
+        assert r['events']==[['send',catalog_message(error),None,'HTML']] and r['user']['step']==step,r
     assert commercial()==original,'custom route changed commercial state before name admission'
     editor(2001,'none')
     original_discounts=sql('SELECT * FROM discounts ORDER BY id')
@@ -289,7 +331,7 @@ def check_shared_commerce_operations(sql, run):
         k=next(b['callback_data'] for e in r['events'] if e[0] in ('send','edit') and e[2]
                for row in json.loads(e[2])['inline_keyboard'] for b in row if b['callback_data'].startswith('change'+kind+'PlanPrice51_'))
         r=run('addon_admin',actor=actor,callback=k,update_id=302,record_delete=True)
-        assert r['user']['step']==k and r['events']==[['delete'],['send',catalog_message('plans.intervals.add_new_day_plan.message.b9989bb7c2'),cancel_keys,'HTML']],r
+        assert r['user']['step']==k and r['events']==[['send',catalog_message('plans.intervals.add_new_day_plan.message.b9989bb7c2'),cancel_keys,'HTML'],['delete',81,actor]],r
         capture('interval_'+kind+'_open',r,actor)
         for j,value in enumerate(['invalid','1.5','2147483648']):
             r=run('addon_admin',actor=actor,text=value,update_id=303+j)
@@ -345,6 +387,51 @@ def check_shared_commerce_operations(sql, run):
                 assert p['unique']==0 and report_state()==before,r
                 report[f'capacity_{mode}_{remaining}_{label}']=p
     return report
+
+
+def check_purchase_navigation(sql,run):
+    rate=dict(ok=False,error_code=429,description='Too Many Requests',parameters=dict(retry_after=45))
+    missing=dict(ok=False,error_code=400,description='Bad Request: message to edit not found')
+    foreign=dict(ok=True,result=dict(chat=dict(id=2002),message_id=104))
+    same=dict(ok=True,result=dict(chat=dict(id=2001),message_id=81))
+    # Only a target-specific rejection permits one replacement of a
+    # disposable screen. No-op, uncertain and rate-limited edits never do.
+    for op,button in [('entry','buySubscription'),('catalogue','selectServer2_none'),
+                      ('catalogue','selectCategory1_2_none'),('catalogue','selectCustomPlan1_2_none')]:
+        for outcome in [missing,rate,None,dict(ok=False,error_code=400,description='Bad Request: message is not modified')]:
+            r=run(op,callback=button,record_delete=True,edit_result=outcome,sent_id=101)
+            events=[e for e in r['events'] if e[0]!='alert']
+            assert [e[0] for e in events]==(['edit','send','delete'] if outcome==missing else ['edit']),(button,r)
+            if outcome==missing:
+                assert events[0][1:4]==events[1][1:4] and events[2]==['delete',81,2001],r
+    # A sent prompt needs a distinct new ID in the right chat.
+    for outcome in (None,rate,foreign,same):
+        sql("UPDATE users SET step='none',temp=NULL WHERE userid=2001")
+        r=run('catalogue',callback='selectCustomePlan7_1_none',record_delete=True,send_result=outcome)
+        assert [e[0] for e in r['events']]==['send'] and r['user']['step']=='selectCustomPlanGB7_1_none',r
+    for op,button,actor in [('wallet_transfer','transferMyWallet',2001),
+                            ('entry','createAccPlan7',9001),('plan_admin','wizwizplanname7',9001)]:
+        accepted=dict(ok=True,result=dict(chat=dict(id=actor),message_id=123))
+        for idx,reply in enumerate([None,rate,accepted]):
+            sql(f"UPDATE users SET step='none',temp=NULL WHERE userid={actor}")
+            r=run(op,actor=actor,callback=button,record_delete=True,send_result=reply,update_id=4200+idx)
+            assert [e[0] for e in r['events']]==(['send','delete'] if reply==accepted else ['send']),r
+            if reply==accepted:
+                assert r['events'][-1]==['delete',81,actor],r
+        sql(f"UPDATE users SET step='none',temp=NULL WHERE userid={actor}")
+    oid=run('seed_order')['events'][0][1]
+    def effects():
+        return [sql('SELECT COUNT(*) FROM '+t) for t in ('service_operations','wallet_entries','payment_attempts','service_effects')]
+    before=effects()
+    for outcome in (None,rate,foreign,same,dict(ok=False,error_code=400,description='Bad Request: invalid markup')):
+        r=run('renew',callback=f'renewAccount{oid}',record_delete=True,send_result=outcome)
+        assert [e[0] for e in r['events']]==['send','alert'],r
+        assert r['events'][1]==['alert',catalog_message('purchase.catalogue.alert.201380d8bf'),True],r
+        assert sql("SELECT COUNT(*) FROM payment_message_refs WHERE pay_row_id=(SELECT MAX(id) FROM pays)")=='0'
+    r=run('renew',callback=f'renewAccount{oid}',record_delete=True,sent_id=109,rich_customer=True)
+    assert [e[0] for e in r['events']]==['send','delete'] and r['events'][1]==['delete',81,2001],r
+    assert sql("SELECT COUNT(*) FROM payment_message_refs WHERE pay_row_id=(SELECT MAX(id) FROM pays) AND message_id=109 AND chat_id=2001 AND purpose='selector'")=='1'
+    assert effects()==before
 
 
 def bind_icon(sql, kind, subject, title, icon):
@@ -523,6 +610,9 @@ def main():
                     continue
                 assert line.startswith('[AChBot] '),(op,line)
                 diagnostic=json.loads(line[len('[AChBot] '):])
+                if op=='standard' and kw.get('expect_invalid_plan'):
+                    assert diagnostic['event']=='achbot.finance.draft_creation_deferred' and diagnostic['reason']=='checkout_displayed_plan_changed',diagnostic
+                    continue
                 assert (op in ('discount_admin','promotion_admin') and diagnostic['event']=='achbot.finance.discount_history_invalid'
                     and diagnostic.get('discount_id')==990 and diagnostic.get('reason')=='discount_history_invalid') or (op=='addon_admin' and diagnostic['event']=='achbot.addon.admin_scope_deferred') or (op=='addon_admin' and kw.get('expected_addon_conflict') and diagnostic['event']=='achbot.addon.admin_write_deferred' and diagnostic['reason']=='addon_admin_duplicate_scope') or (
                     op=='extensions' and diagnostic['event']=='achbot.addon.route_deferred' and
@@ -549,6 +639,8 @@ def main():
                     ensure_ascii=False,separators=(',',':')))
                 return
             cases.append('shared_commerce_routes_exact_wire_and_global_capacity')
+            check_purchase_navigation(lambda q:sql(q,focused_db),lambda op,**kw:run(op,db_name=focused_db,**kw))
+            cases.append('purchase_input_navigation_and_renewal_acknowledgement')
             if args.section=='shared-commerce': return finish()
         def callbacks(r):
             out=[]
@@ -2049,6 +2141,66 @@ def main():
         free_checkout(2002,run('standard',actor=2002,text='3'),3)
         free_checkout(9001,run('standard',actor=9001,callback='selectPlan7_1_none'),1)
         cases.append('actual_zero_agent_single_bulk_and_primary_commercial_no_money_or_trial')
+        # The customer amount is a list-only reference for the primary
+        # admin. An agency's actual 100% price must still read as free.
+        def price_button(uid):
+            listing=run('catalogue',actor=uid,callback='selectCategory1_2_none')
+            keys=next(json.loads(e[2]) for e in listing['events'] if e[0] in ('edit','send'))
+            return next(b for row in keys['inline_keyboard'] for b in row
+                        if b.get('callback_data') in ('catalogueDetail7_1_none_standard_0','selectPlan7_1_none'))
+        for description in ('','description'):
+            sql(f"UPDATE server_plans SET descr='{description}',volume_bytes=0,price=6000000 WHERE id=7")
+            admin_button=price_button(9001)
+            assert admin_button==price_button(2001) and admin_button['text'].endswith('6,000,000'+catalog_message('labels.currency_toman_suffix'))
+            assert price_button(2002)['text'].endswith(catalog_message('labels.free_price'))
+            assert admin_button['callback_data']==('catalogueDetail7_1_none_standard_0' if description else 'selectPlan7_1_none')
+        for rich in (False,True):
+            detail=run('catalogue',actor=9001,callback=admin_button['callback_data'],rich_customer=rich)
+            assert 'نامحدود' in str(detail['events']) and catalog_message('labels.free_price') in str(detail['events'])
+            assert callbacks(detail)==['selectPlan7_1_none','selectCategory1_2_none']
+            r=run('standard',actor=9001,callback=callbacks(detail)[0],rich_customer=rich)
+            assert 'نامحدود' in str(r['events']) and sum(e[0]=='alert' for e in r['events'])==1,r
+            free_checkout(9001,r,1)
+        cases.append('admin_list_price_unlimited_free_confirm_and_no_debit_both_presentations')
+        # A price-only campaign may be the sole reason a details button
+        # exists. Use the same projected discount, then the real free quote.
+        cfg=json.dumps(dict(routes=['standard'],stack=False,scope=dict(plans=[7])))
+        sql(f"""INSERT INTO discounts(hash_id,rule_mode,title,rule_config,type,amount,expire_date,expire_count,can_use)
+            VALUES ('admin-list','campaign','List','{cfg}','percent',20,0,-1,-1)""")
+        sql("UPDATE server_plans SET descr='' WHERE id=7")
+        discounted=price_button(9001)
+        assert discounted==price_button(2001) and discounted['text'].endswith('4,800,000'+catalog_message('labels.currency_toman_suffix')),discounted
+        for rich in (False,True):
+            detail=run('catalogue',actor=9001,callback=discounted['callback_data'],rich_customer=rich)
+            body=next(e[1] for e in detail['events'] if e[0]=='edit')
+            assert isinstance(body,dict)==rich and 'نامحدود' in str(body) and catalog_message('labels.free_price') in str(body),detail
+            assert '4,800,000' not in str(body) and callbacks(detail)==['selectPlan7_1_none','selectCategory1_2_none'],detail
+            free_checkout(9001,run('standard',actor=9001,callback=callbacks(detail)[0],rich_customer=rich),1)
+        assert sql("SELECT COUNT(*) FROM discount_redemptions WHERE discount_id=(SELECT id FROM discounts WHERE hash_id='admin-list')")=='0'
+        sql("DELETE FROM discounts WHERE hash_id='admin-list'; UPDATE server_plans SET descr='description' WHERE id=7")
+        cases.append('admin_list_campaign_price_only_unchanged_free_quote')
+        # A capped byte tier must not treat unlimited as zero bytes.
+        cfg=json.dumps(dict(routes=['standard'],stack=False,scope=dict(plans=[7]),
+            benefit_pattern=dict(kind='tiers',metric='volume',maximum=1073741824,
+                tiers=[dict(threshold=0,effects=dict(money=dict(type='percent',amount=100)))])))
+        sql(f"""INSERT INTO discounts(hash_id,rule_mode,title,rule_config,type,amount,expire_date,expire_count,can_use)
+            VALUES ('finite-volume','campaign','List','{cfg}','percent',0,0,-1,-1)""")
+        for quota in (0,1073741824,2147483648):
+            sql(f"UPDATE server_plans SET volume_bytes={quota} WHERE id=7")
+            customer=price_button(2001)
+            label=catalog_message('labels.free_price') if quota==1073741824 else '6,000,000'+catalog_message('labels.currency_toman_suffix')
+            assert customer==price_button(9001) and customer['text'].endswith(label),customer
+        sql("DELETE FROM discounts WHERE hash_id='finite-volume'; UPDATE server_plans SET volume_bytes=0 WHERE id=7")
+        cases.append('admin_customer_list_numeric_tier_excludes_unlimited')
+        # Invalid duration still fails closed. Only the failure may answer
+        # this click, so a progress toast cannot obscure it.
+        before=sql('SELECT COUNT(*) FROM pays')
+        sql('UPDATE server_plans SET duration_seconds=0 WHERE id=7')
+        r=run('standard',callback='selectPlan7_1_none',expect_invalid_plan=True)
+        assert r['events']==[['alert',catalog_message('purchase.catalogue.alert.201380d8bf'),True]],r
+        assert sql('SELECT COUNT(*) FROM pays')==before
+        sql('UPDATE server_plans SET duration_seconds=2592000,volume_bytes=2147483648,price=100 WHERE id=7')
+        cases.append('invalid_standard_plan_single_failure_answer_no_draft')
         # An originally authorized zero commercial draft is not a grant after
         # its configured agency entitlement changes before reservation.
         r=run('standard',actor=2002,callback='selectPlan7_1_one')

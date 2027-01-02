@@ -282,6 +282,9 @@ function achbotBenefitPatternValidate(array $pattern,string $mode,array $routes=
  * unavailable hypothetical base is unknown, not a zero threshold. */
 function achbotBenefitPatternCurrentValue(array $pattern,array $base): ?int {
     $metric=$pattern['metric'];$value=$base[$metric]??null;
+    // An unlimited standard purchase has no numeric byte tier.
+    if ($metric==='volume' && $value===0 && ($base['kind']??null)==='BUY' && ($base['variant']??null)==='standard')
+        return null;
     if (in_array($metric,['days','volume'],true))
         return achbotUnitDecode($value,$metric);
     return is_int($value)&&$value>=0?$value:null;

@@ -38,7 +38,7 @@ function achbotPurchaseRenderPacket(string $provider,array $native,array $botSta
     );
     $qrLink = $presentation['qr_link'];
     $safeRemark = \AchBot\Subscription\Presentation\escape($remark);
-    $safeVolume = \AchBot\Subscription\Presentation\escape(achbotUnitLabel($volume,'volume',true));
+    $safeVolume = \AchBot\Subscription\Presentation\escape(achbotSubscriptionVolumeLabel($volume,true));
     $dayLabel=achbotUnitLabel($days,'days');
     $safeDays = \AchBot\Subscription\Presentation\escape($dayLabel);
     $compose = static function(array $presentation) use ($safeRemark, $safeVolume, $safeDays): string {
@@ -65,7 +65,7 @@ function achbotPurchaseRenderPacket(string $provider,array $native,array $botSta
     $extra=[];
     if (($GLOBALS['achbotTelegramPresentation']['rich_customer_enabled']??false)===true) {
         // Snapshot before the ordinary text budget removes trailing configs.
-        $extra['purchase']=achbotDeliveryView($presentation,$remark,achbotUnitLabel($volume,'volume'),$dayLabel);
+        $extra['purchase']=achbotDeliveryView($presentation,$remark,achbotSubscriptionVolumeLabel($volume),$dayLabel);
         if ($qrLink!=='') $extra['qr_caption']=$presentation['qr_mode']==='first_config'
             ?achbotMessage('delivery.qr_config'):achbotMessage('delivery.qr_subscription');
     }

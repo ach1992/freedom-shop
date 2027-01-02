@@ -10,6 +10,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
 }
 use AchBot\Telegram\Presentation\CatalogOffsets;
 require_once __DIR__ . '/../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
+require_once __DIR__.'/../Telegram/Conversation.php';
 require_once __DIR__.'/../Telegram/Presentation.php';
 
 require_once __DIR__.'/State.php';
@@ -148,13 +149,13 @@ if(preg_match('/^editAgentDiscount(Server|Plan|Normal)([1-9][0-9]*)_(0|userinfo|
     $uid=achbotAgencyPositive($match[2]);
     if (!$source || !$uid || ($match[1]==='Normal'?!in_array($match[3],['0','userinfo'],true):achbotAgencyPositive($match[3])===null)) return;
     if (!\AchBot\Telegram\Conversation\transitionEditor($connection,(int)$from_id,$userInfo,$data.'_'.$source->message_id,update:$update)) return;
-    try {delMessage();}catch(Throwable $ignored){}
     $fromUserInfo = $match[1] === 'Normal' && $match[3] === 'userinfo';
     $editorKeys = $fromUserInfo ? json_encode(['inline_keyboard'=>[[
         ['text'=>\achbotMessage('legacy_buttons.back_button'), 'callback_data'=>'userInfoDetails'.$match[2]]
     ]]], JSON_UNESCAPED_UNICODE) : $cancelKey;
-    sendMessage($fromUserInfo ? \achbotMessage('admin_settings.user_info.agent_percent_prompt')
-        : \achbotMessage('legacy_messages.send_agent_discount_percent'), $editorKeys, 'html');
+    $promptReply=sendMessage($fromUserInfo ? \achbotMessage('admin_settings.user_info.agent_percent_prompt')
+        : \achbotMessage('legacy_messages.send_agent_discount_percent'), $editorKeys,'html');
+    \AchBot\Telegram\Conversation\retireTransientAfterSend($promptReply,(int)$from_id,(int)$message_id);
     return;
 }
 if(preg_match('/^editAgentDiscount(Server|Plan|Normal)([1-9][0-9]*)_(0|userinfo|[1-9][0-9]*)_([1-9][0-9]*)$/D',(string)$userInfo['step'],$match) && $agentDiscountAccess && !isset($update->callback_query) && $text != \achbotMessage('legacy_buttons.cancel')){

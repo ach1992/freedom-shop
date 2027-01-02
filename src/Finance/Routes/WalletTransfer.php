@@ -10,6 +10,7 @@ use AchBot\Telegram\Conversation;
 use AchBot\Telegram\Presentation\RichLabel;
 
 require_once __DIR__ . '/../../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
+require_once __DIR__.'/../../Telegram/Conversation.php';
 
 
 require_once dirname(__DIR__) . '/WalletTransferFlow.php';
@@ -70,8 +71,8 @@ if ($data === 'transferMyWallet') {
     if ($start===null) { achbotWalletTransferRestart(); return; }
     $status=achbotWalletTransferAdvance($connection,$start,'start');
     if ($status==='ready') {
-        try {delMessage();} catch(Throwable $ignored){}
-        sendMessage(\achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.message.60862c92c3'),$cancelKey, 'HTML');
+        $promptReply=sendMessage(\achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.message.60862c92c3'),$cancelKey,'HTML');
+        \AchBot\Telegram\Conversation\retireTransientAfterSend($promptReply,(int)$from_id,(int)$message_id);
     } elseif ($status==='insufficient') {
         alert(\achbotMessage('wallet.wallet_transfer.wallet_transfer_restart.alert.e05ab0cee3'));
     } else achbotWalletTransferRestart($status==='review');

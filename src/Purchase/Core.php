@@ -1,5 +1,5 @@
 <?php
-/** AChBot V7: immutable V6.1 purchase helper definitions. */
+/** Shared purchase eligibility, catalogue and customer presentation. */
 if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     http_response_code(404);
     exit;
@@ -386,9 +386,40 @@ function achbotSaleablePlans(mysqli $db,?int $server=null,?int $category=null): 
     return achbotAvailablePlans($db,$server,$category,'standard');
 }
 
+function achbotPurchaseEntryMode(string $action): ?string {
+    return match ($action) {
+        'buySubscription'=>'none',
+        'agentOneBuy'=>'one',
+        'agentMuchBuy'=>'much',
+        default=>null,
+    };
+}
+
 function achbotPurchaseModeAllowed(array $user,array $states,string $mode): bool {
     return $mode==='none' || (in_array($mode,['one','much'],true) &&
         achbotAgencyActive($user,$states));
+}
+
+/**
+ * A previously offered button or an open editor can outlive its access.
+ * A null mode leaves the existing custom template lookup in charge of its
+ * own mode error. Catalogue discovery and financial admission recheck access.
+ */
+function achbotPurchaseRouteDenied($update,int $actor,int $primary,array $user,array $states,?string $mode,bool $shortcut=false): bool {
+    if (!achbotCustomerSaleAllowed($states,$actor,$primary)) {
+        $error=achbotMessage('legacy_messages.selling_is_off');
+    } elseif ($mode!==null && !achbotPurchaseModeAllowed($user,$states,$mode)) {
+        $error=achbotMessage('purchase.catalogue.alert.10fd7f4fa9');
+    } else {
+        return false;
+    }
+
+    $callback=isset($update->callback_query);
+    if (\AchBot\Telegram\Conversation\source($update,$actor,$callback)) {
+        if ($callback && !$shortcut) alert($error);
+        else sendMessage($error,null,'HTML');
+    }
+    return true;
 }
 
 /** Custom purchase uses the same commercial templates as standard.
@@ -405,11 +436,6 @@ function achbotCustomerCustomPlan(mysqli $db,array $user,array $states,string $m
     return null;
 }
 
-/** Discover eligible commercial offerings even with no monetary method:
- * a valid discount can make the final command free. Admission still owns
- * sales policy, identity, capacity, quote and actual funding. */
-/** The presentation consumes the same projected offer facts as checkout.
- * Inspection never creates/reserves a quote or mutates an entitlement. */
 /** Shared presentation helpers: consume observed amounts/units only. */
 function achbotPurchaseCardMoney(int $amount): string {
     return $amount===0?achbotMessage('labels.free_price'):
@@ -421,7 +447,7 @@ function achbotPurchaseCardSections(array $sections): string {
 /**
  * Unit grants are per subscription. Compare the original and effective
  * dimensions of the same verified quote, including fractional base plans.
- * Zero is unlimited only on an actual renewal, never a missing add-on.
+ * Zero is unlimited only for a plan-backed subscription, never an absent add-on.
  */
 function achbotPurchaseCardUnits(array $base,array $total,bool $checkout=false): array {
     $units=[];$gifts=[];$comparison=[];
@@ -430,9 +456,9 @@ function achbotPurchaseCardUnits(array $base,array $total,bool $checkout=false):
         $value=$total[$field];$original=$base[$field];
         if ($value===null || $original===null) continue;
         $unlimited=$field==='volume' && $original===0 && $value===0 &&
-            ($total['kind']??null)==='RENEW' && ($total['order_id']??0)>0;
+            achbotQuotePlanBacked($total) && ($total['kind']!=='RENEW' || ($total['order_id']??0)>0);
         if ($value===0 && $original===0 && !$unlimited) continue;
-        $final=$unlimited?achbotMessage('subscription.account_deletion.no_dont_delete.text.5e6ee5eaa1'):achbotUnitLabel($value,$field);
+        $final=$field==='volume'?achbotSubscriptionVolumeLabel($value):achbotUnitLabel($value,$field);
         $bonus=achbotUnitWholeDelta($value,$original,$field);
         if ($compare) {
             $comparison[$field]=[
@@ -509,7 +535,7 @@ function achbotCatalogueContextLines(?string $service,?string $category,array $p
             'category'=>Authored::html($category,Authored::get('category',(int)($plan['catid']??0)))])
     ];
 }
-function achbotCataloguePlanPresentation(array $plan,int $price,?array $offer,?array $rates=null,bool $detail=false): array {
+function achbotCataloguePlanPresentation(array $plan,int $price,?array $offer,?array $rates=null,bool $detail=false,bool $includeBasePlan=false): array {
     $name=(string)$plan['title'];
     $description=trim((string)($plan['descr']??''));
     $conditional=$offer!==null && ($offer['conditional']??true);
@@ -518,7 +544,7 @@ function achbotCataloguePlanPresentation(array $plan,int $price,?array $offer,?a
     $marker=$fact!==null?'🎁 ':($hasDetails?'📃 ':'');
     $final=$fact!==null?$fact['base']-$fact['saving']:$price;
     $suffix=$rates===null?' - '.achbotPurchaseCardMoney($final):'';
-    if (!$hasDetails) return ['prefix'=>$marker,'suffix'=>$suffix,'pages'=>[]];
+    if (!$hasDetails && !$includeBasePlan) return ['prefix'=>$marker,'suffix'=>$suffix,'pages'=>[]];
     $planId=(int)($plan['id']??0);
     $promoId=(int)($fact['id']??0);
     $title=achbotMessage('purchase.catalogue.detail_title',['name'=>Authored::html($name,Authored::get('plan',$planId))]);
@@ -532,7 +558,8 @@ function achbotCataloguePlanPresentation(array $plan,int $price,?array $offer,?a
     } else {
         $base=['volume'=>$fact['base_volume']??achbotPlanUnit($plan,'volume',true,0),
             'days'=>$fact['base_days']??achbotPlanUnit($plan,'days',true,0)];
-        $total=['volume'=>$fact['volume']??$base['volume'],'days'=>$fact['days']??$base['days']];
+        $total=['kind'=>'BUY','variant'=>'standard',
+            'volume'=>$fact['volume']??$base['volume'],'days'=>$fact['days']??$base['days']];
         [$units,$gifts]=achbotPurchaseCardUnits($base,$total);
         if ($fact!==null && $fact['saving']>0) {
             $prices[]=achbotMessageHtml('purchase.catalogue.detail_base',['price'=>achbotPurchaseCardMoney($fact['base'])]);
@@ -557,6 +584,9 @@ function achbotCataloguePlanPresentation(array $plan,int $price,?array $offer,?a
     return $result;
 }
 
+/** Discover eligible commercial offerings even with no monetary method:
+ * a valid discount can make the final command free. Admission still owns
+ * sales policy, identity, capacity, quote and actual funding. */
 function achbotCustomerPurchasePlans(mysqli $db,array $user,array $states,string $mode,int $actor,int $primary,?int $server=null,?int $category=null): array {
     if (!achbotCustomerSaleAllowed($states,$actor,$primary) || !achbotPurchaseModeAllowed($user,$states,$mode)) return [];
     return achbotSaleablePlans($db,$server,$category);

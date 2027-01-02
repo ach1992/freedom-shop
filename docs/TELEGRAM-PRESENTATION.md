@@ -419,10 +419,20 @@ service, separate from checkout savings.
 
 Keep the amount and coupon guidance when no method is available and
 omit the instruction to choose one. Keep free confirmation and use the
-actual action label in a discounted checkout. Show unlimited volume only
-for a verified unlimited renewal. Identify the original subscription in
+actual action label in a discounted checkout. Show unlimited volume for
+a verified unlimited catalogue plan, purchase or renewal. An absent add-on
+dimension carries no such label. Identify the original subscription in
 the renewal warning and newly generated add-on results when verified.
 Do not rewrite stored delivery packets.
+
+The primary admin sees the ordinary customer price in the standard
+purchase list, including applicable catalogue promotions. Evaluate audience,
+history and availability for that same account. Keep the admin's actual
+free price in details, confirmation and payment. Preserve all other
+buyers’ effective prices.
+Answer a standard purchase callback once the local draft result is known.
+On failure send the existing error as the sole alert, or as a message
+when the buyer entered a name or quantity.
 
 A selector keeps its existing owner, lease, replacement and acknowledgement
 rules. Record the digest of the accepted presentation. Build checkout
@@ -846,6 +856,17 @@ old disposable prompt cleanup is best effort. Do not remove evidence or
 introduce a global history registry. Telegram reply-keyboard removal and
 inline markup are mutually exclusive; keep the necessary removal separate
 where used. Callback acknowledgements use the normal Bot API transport.
+
+For an admitted editor that sends a new prompt, pass its reply to
+`retireTransientAfterSend`. Only a distinct message ID confirmed in the
+actor's chat permits cleanup of the disposable screen. Keep the source
+on a missing response, rejection, ambiguous result or mismatched ID.
+Checkout selectors have their own registration and retirement rules.
+
+A removed purchase action on a signed Rich Home can answer with the existing
+closed-sale or unavailable-plan message only after checking the original
+bot, chat, actor, message and body button. It remains rejected before
+navigation and cannot consume a current editor.
 
 When an older Home is still visible during customer text input, verified
 top-level navigation retires only the actor's current disposable input

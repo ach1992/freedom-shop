@@ -744,13 +744,14 @@ function achbotPromotionSample(mysqli $db,array $row,array $config,int $now): st
             $route=null;
             foreach ($routes as $candidate) {
                 $standard=$candidate==='standard';
-                if (($standard && ($volume===0 || (int)$plan['capacity']<=0)) ||
+                if (($standard && (int)$plan['capacity']<=0) ||
                     !achbotServerCommerceAvailable($db,(int)$plan['server_id'],$standard) ||
                     !achbotSupportsPlan($db,$cursor,(int)$plan['server_id'])) continue;
                 $route=$candidate;break;
             }
             if ($route===null) continue;
-            $base=['price'=>$price,'quantity'=>1,'days'=>$days,'volume'=>$volume];
+            $base=['kind'=>$standard?'BUY':'RENEW','variant'=>$standard?'standard':'managed',
+                'price'=>$price,'quantity'=>1,'days'=>$days,'volume'=>$volume];
             $selected=achbotBenefitPatternResolve($terms,$base);
             if (isset($config['benefit_pattern'])&&$selected===null) continue;
             $effects=achbotPromotionEffects($terms,$config,$selected);

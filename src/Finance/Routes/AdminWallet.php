@@ -11,6 +11,7 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     exit;
 }
 require_once __DIR__ . '/../../../messages/loader.php'; // ACHBOT_TEXT_CATALOG
+require_once __DIR__.'/../../Telegram/Conversation.php';
 
 
 require_once dirname(__DIR__) . '/WalletAdjustments.php';
@@ -471,8 +472,8 @@ if ($achbotWalletCanAdmin && isset($achbotWalletModes[$data]) &&
         sendMessage(\achbotMessage('wallet.admin_wallet.admin_wallet_report_result.message.7f5443f0df'), null, 'HTML');
     } else {
         if (!setUser($data)) return;
-        try {delMessage();} catch(Throwable $ignored){}
-        sendMessage(\achbotMessage('legacy_messages.send_user_id'), $cancelKey, 'HTML');
+        $promptReply=sendMessage(\achbotMessage('legacy_messages.send_user_id'), $cancelKey,'HTML');
+        \AchBot\Telegram\Conversation\retireTransientAfterSend($promptReply,(int)$from_id,(int)$message_id);
         return;
     }
 }
